@@ -195,7 +195,7 @@ for (const [name, site, west, north] of [['Oklahoma', KTLX, -98.4, 36.1], ['past
     expect(pixels.filter((p) => !inside(p, a, b) && !inside(p, one, two))).toEqual([])
     expect(pixels.filter((p) => inside(p, a, b)).length).toBeGreaterThan((b.x - a.x) * (b.y - a.y) * 0.75) // Roads cover some.
     // The reading agrees at the very edge.
-    for (const [off, text] of [[0.6, '1.97 in hail'], [-0.6, 'No hail found']] as const) {
+    for (const [off, text] of [[0.6, 'about 2.0 in hail (50 mm)'], [-0.6, 'No hail found']] as const) {
       await page.mouse.move(box.x + a.x + off, box.y + (a.y + b.y) / 2)
       await expect(page.getByTestId('readout')).toContainText(text)
     }

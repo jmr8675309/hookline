@@ -112,11 +112,17 @@ const SPIN_STEPS: readonly Step[] = [
   { from: -Infinity, name: 'Little or no spin', short: 'Little' }, { from: 6, name: 'Some spin', short: 'Some' },
   { from: 10, name: 'Clear spin', short: 'Clear' }, { from: 16, name: 'Strong spin', short: 'Strong' },
 ]
-// The limits are Hookline's own choice.
+// Each name starts at the size of the thing it names, as given in the National Weather
+// Service's hail size comparison chart ("Estimating Hail Size", weather.gov/boi/hailsize, read on
+// 2026-12-25): pea 1/4 inch, penny 3/4 inch, quarter 1 inch, golf ball 1 3/4 inches and baseball
+// 2 3/4 inches across. Which of the chart's sizes get a step is Hookline's own choice.
+// Palettes hold millimeters. Every one of these sizes is a whole number of hundredths of a
+// millimeter, so rounding to those only takes away the error of the multiplication.
+const hailMm = (inches: number): number => Math.round(inches * MM_PER_INCH * 100) / 100
 const HAIL_STEPS: readonly Step[] = [
-  { from: -Infinity, name: 'Tiny hail at most', short: 'Tiny' }, { from: 6, name: 'Pea-size hail possible', short: 'Pea' },
-  { from: 19, name: 'Penny-size hail possible', short: 'Penny' }, { from: 25, name: 'Quarter-size hail possible', short: 'Quarter' },
-  { from: 44, name: 'Golf-ball-size hail possible', short: 'Golf ball' }, { from: 70, name: 'Baseball-size hail possible', short: 'Baseball' },
+  { from: -Infinity, name: 'Tiny hail at most', short: 'Tiny' }, { from: hailMm(0.25), name: 'Pea-size hail possible', short: 'Pea' },
+  { from: hailMm(0.75), name: 'Penny-size hail possible', short: 'Penny' }, { from: hailMm(1), name: 'Quarter-size hail possible', short: 'Quarter' },
+  { from: hailMm(1.75), name: 'Golf-ball-size hail possible', short: 'Golf ball' }, { from: hailMm(2.75), name: 'Baseball-size hail possible', short: 'Baseball' },
 ]
 // The limits, 30 and 60 mph, are Hookline's own choice.
 const WIND_STEPS: readonly Step[] = [

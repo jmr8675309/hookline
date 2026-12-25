@@ -143,7 +143,7 @@ describe('what can be colored', () => {
       expect([bands[0]!.from, bands.at(-1)!.to], info.slot).toEqual([ticks[0], ticks.at(-1)])
       for (const band of bands) expect(Number.isFinite(band.from) && Number.isFinite(band.to) && band.to > band.from, `${info.slot} ${band.name}`).toBe(true)
     }
-    expect(bandsOf(slotInfo('hail')).at(-1)).toEqual({ from: 70, to: 101.6, name: 'Baseball-size hail possible', open: 'above' })
+    expect(bandsOf(slotInfo('hail')).at(-1)).toEqual({ from: 69.85, to: 101.6, name: 'Baseball-size hail possible', open: 'above' })
     expect(bandsOf(slotInfo('reflectivity'))[0]).toEqual({ from: 0, to: 20, name: 'Very weak echo: drizzle, flurries, or not weather at all', open: 'below' })
     expect(bandsOf(slotInfo('reflectivity'))[1]).toEqual({ from: 20, to: 35, name: 'Light rain or snow' })
     expect(stepAt(slotInfo('reflectivity').steps!, 44.9).short).toBe('Steady')

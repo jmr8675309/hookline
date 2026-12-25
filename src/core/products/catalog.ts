@@ -100,7 +100,8 @@ function inUnits(product: Product, reading: Reading): string {
     case 'VIL': return v >= 79.4 ? '80 kg/m² or more' : `${v.toFixed(1)} kg/m²`
     case 'RATE': return `${v.toFixed(2)} in/h`
     case 'RAIN1': case 'RAINT': return `${v.toFixed(2)} in`
-    case 'MESH': case 'MESHMAX': return `${(v / MM_PER_INCH).toFixed(2)} in hail (${v.toFixed(0)} mm)`
+    // An estimate from the echo aloft, not a measured stone: a tenth of an inch is as fine as it can honestly be given.
+    case 'MESH': case 'MESHMAX': return `about ${(v / MM_PER_INCH).toFixed(1)} in hail (${v.toFixed(0)} mm)`
     case 'SHEAR': case 'ROTATION': return `${(v / 1000).toFixed(4)} per second`
     case 'DEBRIS': return v >= 2 ? 'Strong signs of debris' : 'Possible debris, worth a look'
   }

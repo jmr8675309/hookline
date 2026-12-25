@@ -173,9 +173,9 @@ describe('the marks under the bar', () => {
     expect(legendMarks(info, false)).toEqual(ticks.map((t) => shareOf(ticks, t)))
     expect(legendMarks(info, true)).toEqual([20, 35, 45, 55, 65].map((v) => shareOf(ticks, v)))
     expect(legendMarks(slotInfo('velocity'), true)).toEqual(legendMarks(slotInfo('velocity'), false))
-    // Hail steps are in millimetres, the bar is in inches.
+    // Hail steps are in millimetres, the bar is in inches. The steps start at 1/4, 3/4, 1, 1 3/4 and 2 3/4 inches.
     const hail = nativeTicks(slotInfo('hail'))
-    expect(legendMarks(slotInfo('hail'), true)).toEqual([6, 19, 25, 44, 70].map((v) => shareOf(hail, v)))
+    expect(legendMarks(slotInfo('hail'), true)).toEqual([6.35, 19.05, 25.4, 44.45, 69.85].map((v) => shareOf(hail, v)))
     for (const s of BARS) for (const simple of [false, true]) for (const m of legendMarks(s, simple)) expect(m >= 0 && m <= 1, s.slot).toBe(true)
   })
 })

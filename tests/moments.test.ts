@@ -131,6 +131,41 @@ describe('a value that the palette on the map does not draw', () => {
   })
 })
 
+describe('hail sizes', () => {
+  // National Weather Service hail size comparison chart: inches across.
+  const SIZES = [['Pea', 0.25], ['Penny', 0.75], ['Quarter', 1], ['Golf ball', 1.75], ['Baseball', 2.75]] as const
+  const { steps, units } = slotInfo('hail')
+  const inch = units.find((u) => u.name === 'in')!
+
+  it('get their names from the real size on, not from just under it', () => {
+    expect(steps!.slice(1).map((s) => [s.short, s.from])).toEqual(SIZES.map(([name, inches]) => [name, Number((inches * 25.4).toFixed(2))]))
+    SIZES.forEach(([name, inches], i) => {
+      const step = steps![i + 1]!
+      expect(step.name).toBe(`${name}-size hail possible`.replace('Golf ball', 'Golf-ball'))
+      // The size as someone types it in inches is the very start of the step.
+      expect(inch.toNative(inches), name).toBe(step.from)
+      expect(simply('MESH', inch.toNative(inches)), name).toBe(step.name)
+      expect(simply('MESHMAX', inch.toNative(inches) - 0.1), name).toBe(steps![i]!.name)
+    })
+    // 25.0 mm is 0.98 inches: not yet a quarter.
+    expect(simply('MESH', 25)).toBe('Penny-size hail possible')
+    expect(simply('MESH', 44)).toBe('Quarter-size hail possible')
+  })
+  it('are an estimate, so the full view says "about" and stops at a tenth of an inch', () => {
+    expect(say('MESH', 25.4)).toBe('about 1.0 in hail (25 mm)')
+    expect(say('MESHMAX', 44.45)).toBe('about 1.8 in hail (44 mm)')
+    expect(say('MESH', 50)).toBe('about 2.0 in hail (50 mm)')
+    for (const product of ['MESH', 'MESHMAX'] as const) expect(say(product, 31.7)).not.toMatch(/\d\.\d\d/)
+  })
+  it('where the simple view names a size, the full view gives no smaller number', () => {
+    for (const [name, inches] of SIZES) {
+      const said = Number(/^about ([\d.]+) in hail/.exec(say('MESH', inch.toNative(inches)))![1])
+      expect(said, name).toBeGreaterThanOrEqual(Number(inches.toFixed(1)) - 0.051)
+      expect(Math.abs(said - inches), name).toBeLessThanOrEqual(0.05 + 1e-9)
+    }
+  })
+})
+
 describe('the colors that the reflectivity help names', () => {
   /** Where each color word lies on the color wheel, in degrees. Red runs past 360. */
   const HUES: Record<string, readonly [from: number, to: number]> = { green: [75, 170], yellow: [45, 75], orange: [15, 45], red: [335, 375], purple: [260, 335] }
