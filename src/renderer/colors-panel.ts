@@ -18,7 +18,13 @@ import { WARNING_SETS } from '../core/warning-sets'
 import type { ColorStore } from './color-store'
 import { make } from './dom'
 
-export interface ColorsLook { product: Product; simple: boolean; satellite: SatelliteBand | null }
+export interface ColorsLook {
+  product: Product
+  simple: boolean
+  satellite: SatelliteBand | null
+  /** The products of the other maps on screen, when there are several. */
+  others?: readonly Product[]
+}
 
 export interface ColorsPanelDeps {
   panel: HTMLElement
@@ -954,15 +960,20 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
       node,
       update() {
         const settings = store.get()
-        const { product } = deps.look()
+        const { product, simple, others = [] } = deps.look()
         const [palette, info] = [paletteFor(settings, product), slotInfo(SLOT_OF[product])]
+        // The other maps on screen, each kind of colors once, and not the ones already spoken of.
+        const beside = others.filter((p, i) => SLOT_OF[p] !== SLOT_OF[product] && others.findIndex((q) => SLOT_OF[q] === SLOT_OF[p]) === i)
         for (const { set, pick } of sets) pick.setAttribute('aria-pressed', String(ALERT_KINDS.every(({ kind }) => warningColorOf(settings, kind) === set.colors[kind])))
         for (const r of rows) {
           const color = warningColorOf(settings, r.kind)
           showColor(r.well, color)
           hold(r.usualPlace, r.usual, color !== usualWarningColor(r.kind))
           // Advice only. The choice is theirs.
-          const advice = clashLine(color, palette, info)
+          const elsewhere = beside.filter((p) => clashes(color, paletteFor(settings, p)).length > 0).map((p) => infoOf(p)[simple ? 'plain' : 'name'])
+          const here = clashLine(color, palette, info)
+          const there = elsewhere.length > 0 ? `Hard to see on the map of ${listOf(elsewhere)}${here ? ' too' : ''}.` : ''
+          const advice = [here, there].filter(Boolean).join(' ')
           if (r.clash.textContent !== advice) r.clash.textContent = advice
           hold(r.row, r.clash, advice !== '')
           // Whoever cannot see the line hears it with the color it is about.

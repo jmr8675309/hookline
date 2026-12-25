@@ -339,7 +339,7 @@ async function start(): Promise<void> {
   const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player)
   const colorsPanel = createColorsPanel({
     panel: el('colors'), button: el('colors-open'), store: colors,
-    look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite }),
+    look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite, others: products.filter((_, i) => i !== active) }),
     openFile: async () => {
       const file = await window.hookline.openColorFile()
       if (file && 'error' in file) throw new Error(file.error)

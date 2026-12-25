@@ -445,3 +445,23 @@ test('the full view colors by name as well, and the simple view never shows the 
   expect(errors).toEqual([])
   await app.close()
 })
+
+test('the hint about an outline that is hard to see speaks of every map on screen', async () => {
+  const { app, page, errors } = await open({ view: { panes: 2, products: ['REF', 'CLEAN'] }, answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } } })
+  await drawn(page, 1, 'made-KTLX|CLEAN|0')
+  await page.getByTestId('heading-1').click()
+  await openColors(page)
+  await page.getByTestId('colors-tab-warnings').click()
+  await expect(page.getByTestId('warning-clash-severe')).toHaveCount(0)
+  // The very color of 50 dBZ, which is all over the map beside the chosen one. The wind colors have an orange like it too.
+  await paint(page, 'warning-color-severe', `#${HEAVY.map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+  await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* mph on this map\. Hard to see on the map of Reflectivity too\.$/)
+  await page.getByTestId('heading-0').click()
+  await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* dBZ on this map\. Hard to see on the map of Velocity too\.$/)
+  // A color that only the other map has: pure magenta is far from every wind color and is Hookline's heaviest echo.
+  await page.getByTestId('heading-1').click()
+  await paint(page, 'warning-color-severe', '#b82f7c')
+  await expect(page.getByTestId('warning-clash-severe')).toHaveText('Hard to see on the map of Reflectivity.')
+  expect(errors).toEqual([])
+  await app.close()
+})
