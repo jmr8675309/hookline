@@ -33,8 +33,12 @@ describe('satellite colors', () => {
 })
 
 describe('satellite texts', () => {
-  test('say cloud top only where it is colder than nearly any ground', () => {
-    expect(describeSatellite('IR', value(-58.2))).toBe('Cloud top -58 °C')
+  test('say cloud top only where it is colder than nearly any ground, and never as a fact', () => {
+    expect(describeSatellite('IR', value(-58.2))).toBe('Likely cloud top -58 °C')
+    // Very cold ground can look like cloud, as the help says, so no reading may state "Cloud top" outright.
+    for (const c of [-90, -70, -41, -40, -20, 30]) expect(describeSatellite('IR', value(c))).toMatch(/^(Likely cloud top|Ground or cloud) /)
+    expect(describeSatellite('IR', value(-40))).toBe('Ground or cloud -40 °C')
+    expect(BANDS.IR.help).toMatch(/very cold ground can look like cloud/)
     expect(describeSatellite('IR', value(12))).toBe('Ground or cloud 12 °C')
     expect(describeSatellite('IR', value(-0.2))).toBe('Ground or cloud 0 °C')
     expect(describeSatellite('VAPOR', value(-41))).toBe('Water vapor layer -41 °C')
@@ -48,7 +52,7 @@ describe('satellite texts', () => {
     expect(buildColors('IR')[3]).toBe(255)
   })
   test('say so where the picture is left clear, and nowhere else', () => {
-    expect(describeSatellite('IR', value(-58.2), -40)).toBe('Cloud top -58 °C (not drawn)')
+    expect(describeSatellite('IR', value(-58.2), -40)).toBe('Likely cloud top -58 °C (not drawn)')
     expect(describeSatellite('IR', value(-40), -40)).toBe('Ground or cloud -40 °C')
     expect(describeSatellite('VAPOR', value(-60), -55)).toBe('Water vapor layer -60 °C (not drawn)')
     expect(describeSatellite('VISIBLE', value(0.04), 0.1)).toBe('Sunlight reflected 4% (not drawn)')

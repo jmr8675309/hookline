@@ -30,7 +30,7 @@ test('a satellite picture lies beneath the radar on every map, says its time and
   expect(await countOf(app, page, HOT)).toBeGreaterThan(hot * 0.95) // The radar stays on top.
   const box = (await page.locator('#map').boundingBox())!
   await page.mouse.move(box.x + 200, box.y + box.height / 2)
-  await expect(page.getByTestId('readout')).toContainText('Cloud top -50 °C')
+  await expect(page.getByTestId('readout')).toContainText('Likely cloud top -50 °C')
   expect((await saved(app)).at(-1)).toMatchObject({ satellite: 'IR', lightning: false })
   await setPanes(page, 4)
   for (let i = 0; i < 4; i++) {

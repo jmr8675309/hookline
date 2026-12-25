@@ -2,7 +2,11 @@ import { rgbaAt, type Palette } from './colors'
 import type { Reading } from './sample'
 import type { SatelliteBand } from './satellite'
 
-/** Colder than nearly any ground, so what the satellite sees is a cloud top. Colors start here. */
+/**
+ * Colder than nearly any ground, so what the satellite sees is most likely a cloud top. The
+ * limit is Hookline's own choice, and very cold ground can be colder still, so the reading
+ * says "likely". Colors start here.
+ */
 const CLOUD_TOP_C = -40
 
 /**
@@ -83,6 +87,6 @@ export function describeSatellite(band: SatelliteBand, reading: Reading, lowest?
   if (reading.kind !== 'value') return 'No satellite data'
   const hidden = lowest !== undefined && reading.value < lowest ? ' (not drawn)' : ''
   if (band === 'VISIBLE') return `Sunlight reflected ${Math.round(reading.value * 100)}%${hidden}`
-  const what = band === 'VAPOR' ? 'Water vapor layer' : reading.value < CLOUD_TOP_C ? 'Cloud top' : 'Ground or cloud'
+  const what = band === 'VAPOR' ? 'Water vapor layer' : reading.value < CLOUD_TOP_C ? 'Likely cloud top' : 'Ground or cloud'
   return `${what} ${Math.round(reading.value) || 0} °C${hidden}` // Never "-0".
 }
