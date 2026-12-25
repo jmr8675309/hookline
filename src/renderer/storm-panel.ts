@@ -83,7 +83,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
-    const content = JSON.stringify([key, utc, units, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement), asTable, sort, asTable && radar()])
+    const content = JSON.stringify([key, utc, units, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status?.rotationLoaded, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement), asTable, sort, asTable && radar()])
     if (!panel.hidden && content !== built) {
       built = content
       build(now)
@@ -289,7 +289,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       top.append(th)
     }
     head.append(top)
-    for (const { storm: s, tvs, cells } of sortTable(stormTable(now, radar(), units), sort)) {
+    for (const { storm: s, tvs, cells } of sortTable(stormTable(now, radar(), units, status!.rotationLoaded ? status!.rotations : null), sort)) {
       const row = make('tr', '', 'storm-row')
       row.dataset['key'] = s.id
       row.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')

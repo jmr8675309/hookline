@@ -112,6 +112,8 @@ export interface StormStatus {
   timeMs: number | null
   /** Whether details were loaded. The radar gives them for the 32 strongest storms only. */
   detailed: boolean
+  /** Whether the radar's rotation was loaded. Until then `rotations` is empty, which does not say that nothing rotates. */
+  rotationLoaded: boolean
   storms: Storm[]
   rotations: Rotation[]
   /** The time now, by the checked clock. */

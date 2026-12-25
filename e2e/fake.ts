@@ -293,5 +293,5 @@ export const sendAlerts = (app: ElectronApplication, alerts: Alert[], checkedAgo
 
 export const sendStorms = (app: ElectronApplication, status: Partial<StormStatus> & { site: string }) =>
   app.evaluate(({ BrowserWindow }, status) => {
-    BrowserWindow.getAllWindows()[0]!.webContents.send('storms:status', { timeMs: Date.now() - 300_000, nowMs: Date.now(), loading: false, detailed: true, storms: [], rotations: [], problem: null, ...status })
+    BrowserWindow.getAllWindows()[0]!.webContents.send('storms:status', { timeMs: Date.now() - 300_000, nowMs: Date.now(), loading: false, detailed: true, rotationLoaded: true, storms: [], rotations: [], problem: null, ...status })
   }, status)

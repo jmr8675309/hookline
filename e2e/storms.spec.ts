@@ -485,9 +485,23 @@ test('in the full view the storms can be shown as a table, sorted by any column,
   await sendStorms(app, { site: 'KTLX', timeMs: null })
   await expect(table).toHaveCount(0)
   await expect(page.getByTestId('storm-note')).toHaveText('No storms are being tracked.')
-  // Back to the list.
   await sendStorms(app, status)
   await expect(rows).toHaveCount(3)
+  // "None" is only said of a storm for which the radar gave no rotation. One that is switched off is not shown, as "Weaker rotation" is at the start.
+  const rotationOf = (id: string) => page.locator(`[data-testid="storm-row"][data-key="${id}"] td`).last()
+  await sendStorms(app, { ...status, rotations: [...status.rotations, spin('A1', -98.2, 34.6, 4)] })
+  await expect(rotationOf('A1')).toHaveText('not shown')
+  await expect(rotationOf('C3')).toHaveText('none')
+  await page.getByTestId('part-weakRotation').check()
+  await expect(rotationOf('A1')).toHaveText('4')
+  await page.getByTestId('part-weakRotation').uncheck()
+  // And while the radar's rotation has not arrived, nothing is known.
+  await sendStorms(app, { ...status, rotations: [], rotationLoaded: false, problem: 'Rotation missing for the newest scan. Trying again.' })
+  for (const id of ['A1', 'B2', 'C3']) await expect(rotationOf(id)).toHaveText('no data')
+  await expect(rotationOf('A1')).toHaveClass('none')
+  // Back to the list.
+  await sendStorms(app, status)
+  await expect(rotationOf('B2')).toHaveText('12 TVS')
   await page.getByTestId('storms-as-list').click()
   await expect(page.getByTestId('storm-item')).toHaveCount(3)
   await expect(table).toHaveCount(0)

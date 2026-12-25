@@ -9,7 +9,7 @@ const storm = (id: string, maxDbz: number, more: Partial<Storm> = {}, details: P
   details: { tvs: false, hail: { chance: 0, severeChance: 0, maxInches: 0, under: false }, vil: 5, maxDbz, topKft: 30, ...details }, ...more,
 })
 const spin = (id: string, rank: number, tvs = false): Rotation => ({ lat: 35, lon: -97, rank, number: 1, lowLevel: false, storm: id, lowKnots: 30, maxKnots: 40, baseKft: 5, tvs })
-const status = (storms: Storm[], rotations: Rotation[] = []): StormStatus => ({ site: 'KTLX', timeMs: 1, nowMs: 2, loading: false, detailed: true, storms, rotations, problem: null })
+const status = (storms: Storm[], rotations: Rotation[] = []): StormStatus => ({ site: 'KTLX', timeMs: 1, nowMs: 2, loading: false, detailed: true, rotationLoaded: true, storms, rotations, problem: null })
 const on = (...parts: StormPart[]) => new Set(parts)
 const hail = { chance: 80, severeChance: 30, maxInches: 1.25, under: false }
 
@@ -285,11 +285,35 @@ describe('the storms as a table', () => {
     expect([nowhere.cells.bearing, nowhere.cells.distance]).toEqual([{ text: 'no data', value: null }, { text: 'no data', value: null }])
   })
 
-  it('speaks only of rotation that the map shows, as the list does', () => {
-    expect(stormTable({ storms, rotations: [] }, RADAR).map((r) => r.cells.rotation.text)).toEqual(['none', 'none', 'none', 'none', 'none'])
+  it('gives the strength only of rotation that the map shows, as the list does', () => {
+    expect(stormTable({ storms, rotations: [spin('A1', 7)] }, RADAR, undefined, shown).map((r) => r.cells.rotation.text)).toEqual(['7', 'none', 'none', 'none', 'not shown'])
     const table = stormTable({ storms: [storm('T1', 50, {}, { tvs: true })], rotations: [] }, RADAR)[0]!
     expect(table.cells.rotation.text).toBe('TVS') // From the storm table, without a rotation of its own.
     expect(table.tvs).toBe(true)
+  })
+
+  it('says "none" under rotation only when the radar gave none: not for one that is switched off, and not while its rotation has not arrived', () => {
+    const rotation = (view: Rotation[], all: Rotation[] | null) => stormTable({ storms, rotations: view }, RADAR, undefined, all).map((r) => r.cells.rotation)
+    // The radar's rotation was loaded, and it has none for these storms.
+    expect(rotation([], []).map((c) => c.text)).toEqual(['none', 'none', 'none', 'none', 'none'])
+    // "Weaker rotation" is off, as it starts: B2 has a rotation of strength 4, which the details of the storm give.
+    const weak = spin('B2', 4)
+    const hidden = stormTable({ storms, rotations: [] }, RADAR, undefined, [weak])
+    expect(hidden.map((r) => r.cells.rotation.text)).toEqual(['none', 'not shown', 'none', 'none', 'none'])
+    expect(stormFacts(storms[1]!, status(storms, [weak]), false)).toContain('Rotation: strength 4 of 25, up to 46 mph, base 5,000 ft')
+    // It is still rotation, so it comes before the storms without any, and after every strength on the map.
+    expect(sortTable(stormTable({ storms, rotations: [spin('E5', 1)] }, RADAR, undefined, [weak, spin('E5', 1)]), { column: 'rotation', down: true }).map((r) => r.storm.id).join(' ')).toBe('E5 B2 A1 C3 D4')
+    // The rotation has not arrived: nothing is known, which is not "none". Such rows go last either way.
+    expect(rotation([], null)).toEqual(Array(5).fill({ text: 'no data', value: null }))
+    const late = stormTable({ storms: [storms[0]!, storm('T1', 50, {}, { tvs: true }), storms[1]!], rotations: [] }, RADAR, undefined, null)
+    expect(late.map((r) => r.cells.rotation.text)).toEqual(['no data', 'TVS', 'no data']) // The storm table still gives its tornado signature.
+    for (const down of [true, false]) expect(sortTable(late, { column: 'rotation', down }).map((r) => r.storm.id)).toEqual(['T1', 'A1', 'B2'])
+    // Left out, the map shows all there is.
+    expect(stormTable({ storms, rotations: [] }, RADAR).map((r) => r.cells.rotation.text)).toEqual(['none', 'none', 'none', 'none', 'none'])
+  })
+
+  it('says under the rotation heading what "not shown" means', () => {
+    expect(columnHelp('rotation')).toBe('Strength of its strongest rotation on the map, from 1 to 25. TVS marks a tornado signature. "Not shown": it has rotation that is switched off above.')
   })
 
   it('sorts by any column, both ways, with rows without a value last either way', () => {

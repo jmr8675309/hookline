@@ -186,7 +186,7 @@ export const STORM_COLUMNS = [
   { key: 'severe', name: 'Severe hail', down: true, help: 'Chance of severe hail', said: ['chance of severe hail', 'highest first', 'lowest first'] },
   { key: 'size', name: 'Hail size', down: true, help: 'Largest hail expected', said: ['hail size', 'largest first', 'smallest first'] },
   { key: 'movement', name: 'Moves from', down: true, help: 'Where it comes from, as with wind, and its speed. Sorted by speed.', said: ['speed', 'fastest first', 'slowest first'] },
-  { key: 'rotation', name: 'Rotation', down: true, help: 'Strength of its strongest rotation on the map, from 1 to 25. TVS marks a tornado signature.', said: ['rotation strength', 'strongest first', 'weakest first'] },
+  { key: 'rotation', name: 'Rotation', down: true, help: 'Strength of its strongest rotation on the map, from 1 to 25. TVS marks a tornado signature. "Not shown": it has rotation that is switched off above.', said: ['rotation strength', 'strongest first', 'weakest first'] },
 ] as const
 export type StormColumn = (typeof STORM_COLUMNS)[number]['key']
 export interface StormSort { column: StormColumn; down: boolean }
@@ -210,14 +210,23 @@ const cell = (text: string, value: number | string): StormCell => ({ text, value
  * The rows of the table, in the order of the list: the most dangerous first. `radar` is where the
  * radar stands, for the bearing and the distance. As in the list, rotation counts only while the map shows it.
  * `units`: the ones that the distance and the speed are written in.
+ * `all`: every rotation that the radar gave, also what a switch keeps off the map, so that a storm
+ * with such a one is not said to have none. Null while the radar's rotation has not arrived, when
+ * nothing is known. Left out, the map shows all there is.
  */
-export function stormTable({ storms, rotations }: StormView, radar: { lat: number; lon: number } | null, units: Units = USUAL_UNITS): StormTableRow[] {
+export function stormTable({ storms, rotations }: StormView, radar: { lat: number; lon: number } | null, units: Units = USUAL_UNITS, all: readonly Rotation[] | null = rotations): StormTableRow[] {
   return storms.map((s) => {
     const from = radar && rangeAzimuth(radar, s)
     const d = s.details
     const hail = d?.hail
     const tvs = hasTvs(s, rotations)
     const rank = Math.max(0, ...rotations.filter((r) => r.storm === s.id).map((r) => r.rank))
+    const rotation = (): StormCell => {
+      if (rank || tvs) return cell([rank || '', tvs ? 'TVS' : ''].filter(Boolean).join(' '), rank + (tvs ? 100 : 0))
+      if (!all) return NONE
+      // Rotation that is switched off is still rotation: it sorts after every strength on the map, and before the storms without any.
+      return all.some((r) => r.storm === s.id) ? cell('not shown', 0.5) : cell('none', 0)
+    }
     const cells: Record<StormColumn, StormCell> = {
       id: cell(s.id, s.id),
       // Sorted by what the cell says: 359.7 degrees reads 0, and belongs with north.
@@ -232,7 +241,7 @@ export function stormTable({ storms, rotations }: StormView, radar: { lat: numbe
       size: hail ? cell(hail.maxInches === 0 && !hail.under ? 'none' : hailSize(hail), hail.maxInches - (hail.under ? 0.001 : 0)) : NONE,
       // By the knots that the radar gave, in whatever unit the cell says them.
       movement: s.movement ? cell(s.movement.knots === 0 ? 'not moving' : `${Math.round(s.movement.fromDeg) % 360}° ${speed(s.movement.knots * MS_PER_KNOT, units.speed)}`, s.movement.knots) : NONE,
-      rotation: rank || tvs ? cell([rank || '', tvs ? 'TVS' : ''].filter(Boolean).join(' '), rank + (tvs ? 100 : 0)) : cell('none', 0),
+      rotation: rotation(),
     }
     return { storm: s, tvs, cells }
   })

@@ -118,7 +118,7 @@ export class StormService {
   }
 }
 
-const none = (site: string): Status => ({ site, loading: false, timeMs: null, detailed: false, storms: [], rotations: [], problem: null })
+const none = (site: string): Status => ({ site, loading: false, timeMs: null, detailed: false, rotationLoaded: false, storms: [], rotations: [], problem: null })
 
 function build(site: string, tracks: Held['tracks'], table: Held['table'], rotation: Held['rotation']): Status {
   const at = (p: Polar) => destination(tracks.lat, tracks.lon, p.azDeg, p.km)
@@ -134,5 +134,5 @@ function build(site: string, tracks: Held['tracks'], table: Held['table'], rotat
     return { ...r, storm: id, ...place }
   })
   const missing = [table ? '' : 'Hail details', rotation ? '' : 'Rotation'].filter(Boolean).join(' and ')
-  return { site, loading: false, timeMs: tracks.timeMs, detailed: table !== null, storms, rotations, problem: missing ? `${missing} missing for the newest scan. Trying again.` : null }
+  return { site, loading: false, timeMs: tracks.timeMs, detailed: table !== null, rotationLoaded: rotation !== null, storms, rotations, problem: missing ? `${missing} missing for the newest scan. Trying again.` : null }
 }

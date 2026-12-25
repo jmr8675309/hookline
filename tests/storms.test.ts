@@ -112,7 +112,7 @@ describe('StormService', () => {
   it('puts tracks, hail and rotation together', async () => {
     const t = setup()
     t.service.select('KDIX')
-    expect(t.last()).toEqual({ site: 'KDIX', nowMs: T, loading: true, detailed: false, timeMs: null, storms: [], rotations: [], problem: null })
+    expect(t.last()).toEqual({ site: 'KDIX', nowMs: T, loading: true, detailed: false, rotationLoaded: false, timeMs: null, storms: [], rotations: [], problem: null })
     await settle()
     expect(t.last().loading).toBe(false)
     expect(t.last().problem).toBeNull()
@@ -137,12 +137,15 @@ describe('StormService', () => {
     await settle()
     expect(t.last().storms.filter((x) => !x.alone)).toHaveLength(3)
     expect(t.last().problem).toMatch(problem)
+    // What has not arrived is not known, which differs from a radar that gives none.
+    expect([t.last().detailed, t.last().rotationLoaded]).toEqual([code !== 'NCR', code !== 'NMD'])
+    if (code === 'NMD') expect(t.last().rotations).toEqual([])
     expect(t.delays.at(-1)).toBe(15_000)
     await t.again()
     expect(t.last().problem).toMatch(problem)
     t.files[code] = real
     await t.again()
-    expect(t.last()).toMatchObject({ problem: null, detailed: true, storms: [{ details: { maxDbz: 48 } }, {}, {}, {}, {}, {}], rotations: [{}, {}, {}] })
+    expect(t.last()).toMatchObject({ problem: null, detailed: true, rotationLoaded: true, storms: [{ details: { maxDbz: 48 } }, {}, {}, {}, {}, {}], rotations: [{}, {}, {}] })
     expect(t.world.fetched.filter((k) => k.includes('_NST_'))).toHaveLength(1)
     expect(t.delays.at(-1)).toBe(60_000)
   })
@@ -196,10 +199,10 @@ describe('StormService', () => {
     t.files['NMD'] = new HttpError(404, new URL('https://x.test/a'))
     t.world.key = 'DIX_NST_2026_12_24_22_21_00'
     await t.again()
-    expect(t.last()).toMatchObject({ rotations: before.rotations, storms: before.storms, problem: null })
+    expect(t.last()).toMatchObject({ rotations: before.rotations, rotationLoaded: true, storms: before.storms, problem: null })
     expect(t.delays.at(-1)).toBe(15_000)
     for (let i = 0; i < 6; i++) await t.again()
-    expect(t.last()).toMatchObject({ rotations: [], problem: expect.stringMatching(/^Rotation missing/) })
+    expect(t.last()).toMatchObject({ rotations: [], rotationLoaded: false, problem: expect.stringMatching(/^Rotation missing/) })
     t.files['NMD'] = real
     await t.again()
     expect(t.last()).toMatchObject({ rotations: [{}, {}, {}], problem: null })
