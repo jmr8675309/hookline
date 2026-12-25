@@ -172,7 +172,8 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .kinds i { width: 14px; height: 3px; }
 .kinds b { margin-left: auto; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .kinds input { accent-color: var(--text); margin: 0; }
-.kinds small { margin-top: 8px; }
+/* Set apart from the last switch. Named by the panel, or the rule for every small line of a panel below wins. */
+#alerts .kinds small { margin-top: 8px; }
 /* Near the radar, then elsewhere: each part of the list has a heading with its count. */
 #alerts .reach { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px 6px; font-size: 14px; }
 #alerts .reach b { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }

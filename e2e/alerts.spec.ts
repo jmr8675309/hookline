@@ -397,6 +397,7 @@ test('the panel and the About text say which kinds are left out, in both views',
     await page.getByTestId('alerts-open').click()
     await expect(page.getByTestId('alerts-not-shown')).toBeVisible()
     await expect(page.getByTestId('alerts-not-shown')).toContainText('does not show watches')
+    await expect(page.getByTestId('alerts-not-shown')).toHaveCSS('margin-top', '8px') // Set apart from the last switch.
     await expect(page.getByTestId('alerts').getByText('Special marine', { exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await page.getByTestId('about-open').click()
