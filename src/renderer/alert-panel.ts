@@ -1,4 +1,4 @@
-import { ALERT_KINDS, NOT_SHOWN, colorOf, isActive, type Alert, type AlertKind } from '../core/alerts'
+import { ALERT_KINDS, NOT_SHOWN, colorOf, hasStarted, isActive, type Alert, type AlertKind, type Outline } from '../core/alerts'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { make, refill } from './dom'
@@ -15,6 +15,13 @@ function when(ms: number, nowMs: number): string {
   return day + clockTime(ms)
 }
 const until = (ms: number | null, nowMs: number) => (ms === null ? 'Until further notice' : `Until ${when(ms, nowMs)}`)
+/** A start is days away at most, so the day of the week says which day. */
+function starts(ms: number, nowMs: number): string {
+  const days = Math.abs(ms - nowMs) / 86_400_000
+  if (days >= 6) return `Starts ${when(ms, nowMs)}`
+  const day = new Date(ms).toDateString() === new Date(nowMs).toDateString() ? '' : `${new Date(ms).toLocaleDateString([], { weekday: 'short' })} `
+  return `Starts ${day}${clockTime(ms)}`
+}
 function left(ms: number | null, nowMs: number): string {
   if (ms === null) return ''
   const minutes = Math.ceil((ms - nowMs) / 60_000)
@@ -29,7 +36,7 @@ export interface AlertPanelDeps {
   button: HTMLButtonElement
   notice: HTMLElement
   /** The outlines to draw, or the chosen warning, have changed. */
-  changed(shown: Alert[], selected: string | null): void
+  changed(shown: Outline[], selected: string | null): void
   goTo(alert: Alert): void
   opened(): void
   /** The outline color of a kind, when it is not the usual one. */
@@ -56,7 +63,12 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   const nowMs = () => time?.now() ?? Date.now()
   /** The clocks disagree, for example after the PC's clock was changed. New data settles it. */
   const maybeOver = (a: Alert) => !isActive(a, nowMs())
-  const endsText = (a: Alert) => until(a.endsMs, nowMs()) + (maybeOver(a) ? ', may have ended' : '')
+  /**
+   * Sent ahead of its time. By the later of the two clocks: one that may have started
+   * must not be passed off as still to come.
+   */
+  const waiting = (a: Alert) => !hasStarted(a, nowMs())
+  const endsText = (a: Alert) => (waiting(a) ? starts(a.startsMs!, nowMs()) : until(a.endsMs, nowMs()) + (maybeOver(a) ? ', may have ended' : ''))
   /** How long ago the list was received. */
   const age = () => (agoMs === null || !time ? null : agoMs + time.elapsed())
   const active = () => all.filter((a) => isActive(a, sure?.atLeast() ?? Date.now()))
@@ -77,10 +89,11 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       }).filter((p, i, list) => list.findIndex((q) => q.alert.id === p.alert.id) === i)
     }
     const selected = picked[0]?.alert.id ?? null
-    const key = JSON.stringify([visible.map((a) => a.id), selected])
+    const outlines: Outline[] = visible.map((a) => (waiting(a) ? { ...a, waiting: true } : a))
+    const key = JSON.stringify([outlines.map((a) => [a.id, a.waiting]), selected])
     if (key !== drawn) {
       drawn = key
-      changed(visible, selected)
+      changed(outlines, selected)
     }
     button.querySelector('b')!.textContent = agoMs !== null ? String(visible.length) : ''
     const worst = visible[0]
@@ -90,7 +103,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     showNotice()
     // Only what is on show. Most changes are about warnings elsewhere.
     const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => a.kind), [...hidden]]
-    const view = JSON.stringify([picked, content, agoMs !== null, ended, past])
+    const soon = (picked.length > 0 ? picked.map((p) => p.alert) : visible).map(waiting)
+    const view = JSON.stringify([picked, content, soon, agoMs !== null, ended, past])
     if (!panel.hidden && view !== built) {
       built = view
       build(known, visible)
@@ -114,7 +128,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     close.addEventListener('click', () => show(false))
     // In the header, which stays in sight for someone who has scrolled.
     const news: HTMLElement[] = []
-    if (past) news.push(make('p', 'These are the warnings in effect now, not at the time of the past scan on the map.', 'alerts-past'))
+    const some = (picked.length > 0 ? picked.map((p) => p.alert) : visible).some(waiting)
+    if (past) news.push(make('p', `These are the warnings ${some ? 'in effect now or still to start' : 'in effect now'}, not at the time of the past scan on the map.`, 'alerts-past'))
     const updated = picked.filter((p) => p.updated).map((p) => p.alert)
     const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)))
     if (ended.length === 1) news.push(make('p', `${ended[0]} is no longer in effect.`, 'alerts-ended'))
@@ -178,7 +193,9 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     const ends = make('p')
     ends.className = 'ends'
     const line = () => {
-      const text = [endsText(a), maybeOver(a) ? '' : left(a.endsMs, nowMs())].filter(Boolean).join(', ')
+      // One that has not started says when it will, and then until when, not how long is left.
+      const rest = waiting(a) ? until(a.endsMs, nowMs()).toLowerCase() : maybeOver(a) ? '' : left(a.endsMs, nowMs())
+      const text = [endsText(a), rest].filter(Boolean).join(', ')
       if (ends.textContent !== text) ends.textContent = text
     }
     line()

@@ -51,10 +51,18 @@ export interface Alert {
   instruction: string
   sender: string
   sentMs: number
+  /** When it takes effect, which can be days after it was sent. Null or left out when the feed does not say. */
+  startsMs?: number | null
   /** Null when it lasts until further notice. */
   endsMs: number | null
   /** Outer rings. Empty when the warning has no outline. */
   rings: Ring[]
+}
+
+/** A warning as the map draws it. */
+export interface Outline extends Alert {
+  /** Not in effect yet: a dashed line. */
+  waiting?: boolean
 }
 
 type Fields = Record<string, unknown>
@@ -113,6 +121,8 @@ function readAlert(feature: unknown): Alert | null {
     text: unwrap(text(p['description'], 20_000).replace(/^[A-Z0-9]{5,6}\s*\n\s*\n/, '')),
     instruction: unwrap(text(p['instruction'], 5000)),
     sender: text(p['senderName'], 200),
+    // `onset` is when the weather is expected, `effective` when the message counts. Most warnings start as they are sent.
+    startsMs: time(p['onset']) ?? time(p['effective']),
     endsMs: time(p['ends']) ?? (openEnded ? null : time(p['expires'])),
   }
 }
@@ -159,6 +169,9 @@ function readRings(geometry: unknown): Ring[] {
 
 /** Also true for old warnings when the connection is gone, so an expired one never stays. */
 export const isActive = (a: Alert, nowMs: number): boolean => a.endsMs === null || a.endsMs > nowMs
+
+/** False for a warning that was sent ahead of its time, as flood warnings for the days to come are. */
+export const hasStarted = (a: Alert, nowMs: number): boolean => a.startsMs == null || a.startsMs <= nowMs
 
 /** Warnings whose outline holds this point, most urgent first. */
 export function alertsAt(alerts: Alert[], lon: number, lat: number): Alert[] {

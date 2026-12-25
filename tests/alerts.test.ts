@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_EVENTS, ALERT_KINDS, alertsAt, isActive, parseAlerts } from '../src/core/alerts'
+import { ALERT_EVENTS, ALERT_KINDS, alertsAt, hasStarted, isActive, parseAlerts } from '../src/core/alerts'
 
 const box = (x: number, y: number, s = 1) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
 let n = 0
@@ -81,6 +81,15 @@ describe('parseAlerts', () => {
     expect(ends({ ends: null }, vtec('NEW', '0001', '000000T0000Z'))).toBeNull() // Until further notice.
   })
 
+  it('knows when a warning starts, which can be long after it was sent', () => {
+    const starts = (more: object) => parse(feature('Flood Warning', more))[0]!.startsMs
+    expect(starts({ onset: '2026-12-26T13:00:00-05:00', effective: '2026-12-24T17:00:00-05:00' })).toBe(Date.UTC(2026, 11, 26, 18))
+    expect(starts({ effective: '2026-12-24T17:05:00-05:00' })).toBe(Date.UTC(2026, 11, 24, 22, 5)) // No onset: when the message counts.
+    expect(starts({ onset: 'soon', effective: '2026-12-24T17:05:00-05:00' })).toBe(Date.UTC(2026, 11, 24, 22, 5))
+    expect(starts({})).toBeNull()
+    expect(starts({ onset: 7 })).toBeNull()
+  })
+
   it('keeps a warning without an outline, but not a general statement', () => {
     expect(parse(feature('Tornado Warning', {}, {}, null), feature('Special Weather Statement', {}, {}, null))).toMatchObject([{ kind: 'tornado', rings: [] }])
   })
@@ -119,4 +128,13 @@ it('drops a warning when its time is up, but not one until further notice', () =
   expect(isActive(a!, a!.endsMs! - 1)).toBe(true)
   expect(isActive(a!, a!.endsMs!)).toBe(false)
   expect(isActive({ ...a!, endsMs: null }, 9e15)).toBe(true)
+})
+
+it('tells a warning that was sent ahead of its time from one in effect', () => {
+  const [a] = parse(feature('Flood Warning', { onset: '2026-12-26T13:00:00-05:00' }))
+  expect(hasStarted(a!, a!.startsMs! - 1)).toBe(false)
+  expect(hasStarted(a!, a!.startsMs!)).toBe(true)
+  expect(hasStarted({ ...a!, startsMs: null }, 0)).toBe(true)
+  const { startsMs: _none, ...old } = a!
+  expect(hasStarted(old, 0)).toBe(true) // Nothing said about the start: as before.
 })

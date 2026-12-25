@@ -251,3 +251,22 @@ test('the panel and the About text say which kinds are left out, in both views',
   }
   await app.close()
 })
+
+test('a warning that has not started says when it starts, and its outline is dashed until then', async () => {
+  const HOUR = 3_600_000
+  const later = alert('flash', { startsMs: Date.now() + 26 * HOUR, endsMs: Date.now() + 40 * HOUR })
+  const { app, page } = await open([later])
+  await expect.poll(() => countOf(app, page, rgb('flash'))).toBeGreaterThan(100)
+  await page.waitForTimeout(500)
+  const dashed = await countOf(app, page, rgb('flash'))
+  // The same outline once it has started: whole, so with more of its color. The map has not moved.
+  await sendAlerts(app, [{ ...later, startsMs: Date.now() - 60_000 }])
+  await expect.poll(() => countOf(app, page, rgb('flash'))).toBeGreaterThan(dashed * 1.4)
+  await page.getByTestId('alerts-open').click()
+  await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Until /)
+  await sendAlerts(app, [later])
+  await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Starts \w{3} \d/)
+  await page.getByTestId('alert-item').click()
+  await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/^Starts \w{3} \d.*, until \w{3}, \w{3} \d+, /)
+  await app.close()
+})

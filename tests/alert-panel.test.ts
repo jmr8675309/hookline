@@ -132,3 +132,75 @@ describe('what the panel leaves out', () => {
     expect(t.get('kind-marine').parentElement!.textContent).toBe('Special marine')
   })
 })
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const weekday = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'short' })
+const HOUR = 60 * MIN
+
+describe('a warning that has not started yet', () => {
+  const start = NOW + 19 * HOUR // Sunday afternoon.
+  const later = () => alert('flash', { startsMs: start, endsMs: start + 6 * HOUR })
+
+  it('says when it starts in place of until when it lasts, and is marked for a dashed outline', () => {
+    const t = open()
+    t.send([alert('severe'), later()])
+    expect(t.drawn.at(-1)!.alerts).toMatchObject([{ kind: 'severe' }, { kind: 'flash', waiting: true }])
+    expect(t.drawn.at(-1)!.alerts[0]).not.toHaveProperty('waiting')
+    t.toggle()
+    const [severe, flash] = t.items().map((i) => i.querySelector('small')!.textContent)
+    expect(severe).toBe(`Until ${clock(NOW + 25 * MIN)}`)
+    expect(flash).toBe(`Starts ${weekday(start)} ${clock(start)}`)
+    expect(flash).toMatch(/^Starts \S+ \S+/)
+  })
+
+  it('needs no day when it starts today, and gets its date when it is a week away', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('flash', { startsMs: NOW + 2 * HOUR, endsMs: NOW + 5 * HOUR })])
+    expect(t.items()[0]!.querySelector('small')!.textContent).toBe(`Starts ${clock(NOW + 2 * HOUR)}`)
+    t.send([alert('flash', { startsMs: NOW + 8 * 24 * HOUR, endsMs: NOW + 9 * 24 * HOUR })])
+    expect(t.items()[0]!.querySelector('small')!.textContent).toMatch(/^Starts \S+, \S+ \d+, /)
+  })
+
+  it('says in its full text when it starts and until when, not how long is left', () => {
+    const t = open()
+    t.send([later()])
+    t.made.pick([later()])
+    const line = t.get('alert').querySelector('p')!.textContent
+    expect(line).toMatch(new RegExp(`^Starts ${weekday(start)} \\S+ \\S+, until `))
+    expect(line).not.toContain('left')
+  })
+
+  it('counts as in effect from the moment it starts, without a new list', () => {
+    const t = open()
+    t.send([later()])
+    t.toggle()
+    vi.advanceTimersByTime(19 * HOUR + 5000)
+    expect(t.drawn.at(-1)!.alerts[0]).not.toHaveProperty('waiting')
+    expect(t.items()[0]!.querySelector('small')!.textContent).toMatch(/^Until /)
+  })
+
+  it('goes by the later clock, so that one that may have started is never held back', () => {
+    const t = open()
+    t.send([later()])
+    vi.setSystemTime(start + MIN) // The PC's clock alone says that it has started.
+    vi.advanceTimersByTime(5000)
+    expect(t.drawn.at(-1)!.alerts[0]).not.toHaveProperty('waiting')
+  })
+
+  it('is not called "in effect now" over a past scan', () => {
+    const t = open()
+    t.send([alert('severe')])
+    t.toggle()
+    t.made.setPast(true)
+    expect(t.get('alerts-past').textContent).toBe('These are the warnings in effect now, not at the time of the past scan on the map.')
+    t.send([alert('severe'), later()])
+    expect(t.get('alerts-past').textContent).toBe('These are the warnings in effect now or still to start, not at the time of the past scan on the map.')
+  })
+
+  it('is as before when the feed gives no start', () => {
+    const t = open()
+    t.send([alert('severe', { startsMs: null }), alert('flash')])
+    expect(t.drawn.at(-1)!.alerts.some((a) => 'waiting' in a)).toBe(false)
+  })
+})
