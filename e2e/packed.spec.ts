@@ -168,11 +168,21 @@ test('the finished app opens and draws live radar', async () => {
     await expect(page.locator('#notices')).toContainText('This computer cannot draw the map')
     const read = await page.evaluate(async () => {
       const api = (window as unknown as { hookline: HooklineApi }).hookline
-      const scan = new Promise<ScanInfo>((resolve) => api.onStatus((s) => s.site === 'KMHX' && s.scan && resolve(s.scan)))
+      // A scan that is still coming in gets a new name with each circle, and the one before it is then no longer held.
+      // So the picture is asked of the newest scan that was told of, and asked again when the answer is "no longer held".
+      const told: { scan: ScanInfo | null } = { scan: null }
+      const first = new Promise<void>((resolve) => api.onStatus((s) => { if (s.site === 'KMHX' && s.scan) { told.scan = s.scan; resolve() } }))
       await api.selectSite('KMHX')
-      const { id, startMs, tilts } = await scan
+      await first
       const sky = await api.getSatellite('KMHX', 'IR', null)
-      return { ageMin: (Date.now() - startMs) / 60_000, tilts: tilts.length, radar: await api.getProduct(id, 0, 'REF').then((a) => !!a && 'picture' in a), satellite: Object.keys(sky ?? {}) }
+      let radar = false
+      for (let tries = 0; tries < 20 && !radar; tries++) {
+        const answer = await api.getProduct(told.scan!.id, 0, 'REF')
+        radar = !!answer && 'picture' in answer
+        if (!radar) await new Promise((wait) => setTimeout(wait, 500))
+      }
+      const { startMs, tilts } = told.scan!
+      return { ageMin: (Date.now() - startMs) / 60_000, tilts: tilts.length, radar, satellite: Object.keys(sky ?? {}) }
     })
     console.log(JSON.stringify(read))
     expect(read.radar).toBe(true)
