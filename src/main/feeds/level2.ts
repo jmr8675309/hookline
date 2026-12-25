@@ -14,7 +14,7 @@ const SCAN_TIMEOUT_MS = 60_000
 /** Room for the scans of a long loop of a few radars: one scan takes 3 to 10 MB. */
 export const MAX_CACHE_BYTES = 500_000_000
 /** A saved scan is only of use while a loop can still reach it, which is a few hours. Two days leaves room for a radar that was down. */
-export const MAX_CACHE_AGE_MS = 2 * 86_400_000
+export const MAX_CACHE_AGE_MS = 2 * DAY_MS
 /** One connection to the bucket can be slow, so large scans arrive in pieces. */
 const FIRST_PIECE_BYTES = 512 * 1024
 const CONNECTIONS = 6
