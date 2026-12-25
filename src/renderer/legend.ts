@@ -210,7 +210,11 @@ interface Drawn { info: SlotInfo; palette: Palette; simple: boolean; wide: numbe
 const drawn = new WeakMap<HTMLElement, Drawn>()
 let watcher: ResizeObserver | undefined
 
-/** Draws a bar again when its width changes: with the number of maps, the size of the window, or when it comes into view. */
+/**
+ * Draws a bar again when the screen's pixels under it change: with the number of maps, the size of the window, when
+ * it comes into view, and when the window goes to a screen with another pixel ratio, where its width in CSS pixels
+ * stays the same (developer.mozilla.org/en-US/docs/Web/API/ResizeObserver/observe, `device-pixel-content-box`).
+ */
 function watch(bar: HTMLElement): void {
   watcher ??= new ResizeObserver((entries) => {
     for (const { target } of entries) {
@@ -223,7 +227,7 @@ function watch(bar: HTMLElement): void {
       }
     }
   })
-  watcher.observe(bar)
+  watcher.observe(bar, { box: 'device-pixel-content-box' })
 }
 
 function write(node: HTMLElement, text: string): void {

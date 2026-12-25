@@ -120,6 +120,26 @@ test('one map across a very wide window stops at the largest canvas, and the lin
   await app.close()
 })
 
+test('the color bar is drawn again in the pixels of the screen when only the screen\'s pixel ratio changes', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
+  const bar = () => page.getByTestId('legend-bar').evaluate((drawn: HTMLCanvasElement) => {
+    // The bar is drawn column by column, so its last column is only colored when all of it was drawn at this size.
+    const last = drawn.getContext('2d')!.getImageData(drawn.width - 1, 0, 1, 1).data
+    return { width: drawn.width, height: drawn.height, wide: drawn.clientWidth, high: drawn.clientHeight, ratio: devicePixelRatio, colored: last[3]! > 0 }
+  })
+  const start = await bar()
+  expect(start).toMatchObject({ width: start.wide * start.ratio, height: start.high * start.ratio, colored: true })
+  // As a window that goes to a screen with more pixels for each point: the bar keeps its width in CSS pixels, and no
+  // new picture comes. Zooming the page does the same to the bar, and unlike a made-up screen it changes the real pixels.
+  const zoom = (factor: number) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0]!.webContents.setZoomFactor(to), factor)
+  await zoom(1.5)
+  await expect.poll(bar).toEqual({ ...start, width: Math.round(start.wide * 1.5), height: Math.round(start.high * 1.5), ratio: 1.5 })
+  await zoom(1)
+  await expect.poll(bar).toEqual(start)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the main process is asked again each time About opens, and tells nothing that names the user or the computer', async () => {
   const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
   const info = await page.evaluate(() => window.hookline.systemInfo())
