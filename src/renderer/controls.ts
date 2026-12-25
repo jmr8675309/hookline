@@ -106,7 +106,8 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
   })
 
   addEventListener('keydown', (e) => {
-    if (document.querySelector('dialog[open]') || (e.target as Element).matches?.('select')) return
+    // By what has the focus now: a menu that the mouse was used on has just let go of it, and the key is for the page.
+    if (document.querySelector('dialog[open]') || document.activeElement?.matches('select')) return
     if (!state || e.ctrlKey || e.altKey || e.metaKey) return
     const product = Number(e.key) <= KEYS ? offered[Number(e.key) - 1] : undefined
     if (product) return choose(product)

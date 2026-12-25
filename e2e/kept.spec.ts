@@ -131,3 +131,53 @@ test('what was set is there again after the app was closed at once and opened ag
   expect(usual.x).toBeLessThan(10_000)
   await third.app.close()
 })
+
+test('a loop menu that the mouse was used on gives the keyboard back, so that no key picks a speed by accident', async () => {
+  const profile = await freshProfile()
+  const { app, page, errors } = await openFake({ ...feed, view: { simple: true } }, { waitFor: 'made-KTLX|REF|0', profile })
+  const [pace, speed, length] = [page.getByTestId('loop-pace'), page.getByTestId('loop-speed'), page.getByTestId('loop-length')]
+  const keptSpeed = async () => (JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { kept?: { loopPerSecond?: number } }).kept?.loopPerSecond
+
+  // The simple view. A real click opens the menu and gives it the focus. Then something is chosen in it.
+  await pace.click()
+  await expect(pace).toBeFocused()
+  await pace.selectOption({ label: 'Fast' })
+  // S opens the storms and does not pick "Slow". N is for the newest scan and does not pick "Normal".
+  await page.keyboard.press('s')
+  await expect(page.getByTestId('storms')).toBeVisible()
+  await page.keyboard.press('n')
+  await expect(pace.locator('option:checked')).toHaveText('Fast')
+  // Opened and closed again with nothing chosen: the menu still has the focus, until a key for the page comes.
+  await pace.click()
+  await page.keyboard.press('Escape')
+  await expect(pace).toBeFocused()
+  await page.keyboard.press('s')
+  await expect(page.getByTestId('storms')).toBeHidden()
+  await expect(pace).not.toBeFocused()
+  await expect(pace.locator('option:checked')).toHaveText('Fast')
+
+  // The full view, where the speeds begin with the digits that choose a product.
+  await setSimple(page, false)
+  await speed.click()
+  await speed.selectOption('15')
+  await page.keyboard.press('2')
+  await expect(page.getByTestId('product-open')).toHaveText('Velocity')
+  await expect(speed).toHaveValue('15')
+  // Space plays the loop and does not open the menu again.
+  await length.click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(' ')
+  await expect(page.getByTestId('loop-play')).toHaveText('Pause')
+  await expect(length).not.toBeFocused()
+  await page.keyboard.press(' ')
+  await expect.poll(keptSpeed).toBe(15)
+
+  // A menu that was reached with the keyboard keeps it, as any menu does: a digit picks a speed there, and no product.
+  await speed.focus()
+  await page.keyboard.press('3')
+  await expect(speed).toHaveValue(/^30?$/)
+  await expect(speed).toBeFocused()
+  await expect(page.getByTestId('product-open')).toHaveText('Velocity')
+  expect(errors).toEqual([])
+  await app.close()
+})

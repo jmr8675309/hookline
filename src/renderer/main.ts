@@ -880,10 +880,20 @@ async function start(): Promise<void> {
   let byMouse = false
   about.addEventListener('close', () => byMouse && (document.activeElement as HTMLElement | null)?.blur()) // It gives the focus back late.
   addEventListener('pointerdown', () => { byMouse = true }, true)
-  addEventListener('keydown', () => { byMouse = false }, true)
+  addEventListener('keydown', (e) => {
+    // A menu of the loop that the mouse was used on gives the keyboard back too, or S would pick "Slow" in it and 2 a speed.
+    // It is closed by now: no key gets here while it is open. Arrows and the like stay its own.
+    const menu = byMouse && (e.key.length === 1 || e.key === 'Escape') ? document.querySelector<HTMLElement>('#loop select:focus') : null
+    menu?.blur()
+    if (e.key !== 'Shift') byMouse = false // Shift comes before the key that it goes with.
+  }, true)
   addEventListener('click', () => {
     const held = document.activeElement as HTMLElement | null
     if (byMouse && held?.matches('button, input[type="checkbox"]')) held.blur()
+  })
+  // A click on a menu opens it, so the menu can only let go once something was chosen in it.
+  document.querySelector('#loop')!.addEventListener('change', (e) => {
+    if (byMouse && (e.target as HTMLElement).matches('select')) (e.target as HTMLElement).blur()
   })
   map.on('move', showReadout)
   map.on('moveend', keepPlace)

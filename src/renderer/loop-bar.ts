@@ -87,8 +87,8 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
   })
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return
-    // Whoever moves through the page with the keyboard uses Space to press buttons.
-    if (e.key === ' ' && !(e.target as Element).matches?.(':is(button, input):focus-visible, select')) {
+    // Whoever moves through the page with the keyboard uses Space to press buttons. This goes by what has the focus now, which a menu that the mouse was used on has just let go of.
+    if (e.key === ' ' && !document.activeElement?.matches(':is(button, input):focus-visible, select')) {
       e.preventDefault()
       if (!e.repeat) player().toggle()
     } else if (e.key === ',') player().step(-1)
