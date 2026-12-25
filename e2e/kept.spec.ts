@@ -185,6 +185,23 @@ test('a loop menu that the mouse was used on gives the keyboard back, so that no
   await expect(speed).toHaveValue(/^30?$/)
   await expect(speed).toBeFocused()
   await expect(page.getByTestId('product-open')).toHaveText('Velocity')
+
+  // A speed without a name lies among the names where it belongs. From 7 a second, which reads "Normal", the arrows go to the next slower name and on to the faster ones.
+  // Not on a Mac, where an arrow opens the list.
+  if (process.platform !== 'darwin') {
+    await speed.selectOption('7')
+    await setSimple(page, true)
+    await expect(pace.locator('option:checked')).toHaveText('Normal')
+    await pace.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(speed).toHaveValue('6')
+    await expect(pace.locator('option:checked')).toHaveText('Normal')
+    await page.keyboard.press('ArrowDown')
+    await expect(speed).toHaveValue('12')
+    await page.keyboard.press('ArrowDown')
+    await expect(pace.locator('option:checked')).toHaveText('Fast')
+    await expect.poll(keptSpeed).toBe(12)
+  }
   expect(errors).toEqual([])
   await app.close()
 })

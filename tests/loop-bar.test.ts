@@ -38,6 +38,12 @@ class Part {
     }
     this.chosen ??= this.options[0]
   }
+  insertBefore(option: Choice, before: Choice | null) {
+    option.remove()
+    option.menu = this
+    this.options.splice(before ? this.options.indexOf(before) : this.options.length, 0, option)
+    this.chosen ??= this.options[0]
+  }
   take(option: Choice) {
     this.options = this.options.filter((o) => o !== option)
     option.menu = null
@@ -62,6 +68,11 @@ class Part {
   press(letter: string): void {
     const from = this.chosen ? this.options.indexOf(this.chosen) : -1
     this.choose([...this.options.slice(from + 1), ...this.options.slice(0, from + 1)].find((o) => o.text.toLowerCase().startsWith(letter)))
+  }
+  /** What an arrow key does on the closed menu that has the focus, on Windows: the option above or below that is in sight, when there is one. */
+  arrow(key: 'up' | 'down'): void {
+    const from = this.chosen ? this.options.indexOf(this.chosen) : -1
+    this.choose(key === 'up' ? this.options.slice(0, from).findLast((o) => !o.hidden) : this.options.slice(from + 1).find((o) => !o.hidden))
   }
 }
 
@@ -122,6 +133,27 @@ describe('the speed menu of the simple view', () => {
     expect(t.pace.options.map((o) => o.text)).toEqual(['Slow', 'Normal', 'Fast'])
     t.speed.pick('17 fps')
     expect(t.pace.shown).toMatchObject({ text: 'Fast', value: '17', hidden: true })
+  })
+
+  it.each([[1, 1, 3], [2, 2, 3], [4, 3, 6], [5, 3, 6], [7, 6, 12], [11, 6, 12], [17, 12, 17], [30, 12, 30]])('goes from %d a second up to the next slower name (%d) and down to the next faster one (%d), where there is one', (perSecond, slower, faster) => {
+    for (const [key, named] of [['up', slower], ['down', faster]] as const) {
+      const t = open(perSecond)
+      t.pace.arrow(key)
+      expect(t.player.perSecond, key).toBe(named)
+      expect(t.kept, key).toEqual(named === perSecond ? [] : [{ loopPerSecond: named }])
+      expect(listed(t.pace), key).toEqual(['Slow', 'Normal', 'Fast'])
+    }
+  })
+
+  it('keeps the arrows of a named speed as they were', () => {
+    const t = open(6)
+    t.pace.arrow('down')
+    expect(t.player.perSecond).toBe(12)
+    t.pace.arrow('down')
+    t.pace.arrow('up')
+    t.pace.arrow('up')
+    expect(t.player.perSecond).toBe(3)
+    expect(t.kept.map((k) => k.loopPerSecond)).toEqual([12, 6, 3])
   })
 
   it('goes from one unnamed speed to another without a name being chosen', () => {

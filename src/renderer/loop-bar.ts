@@ -22,7 +22,8 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
   // The full view sets the speed as a number, and how long the newest scan stays. The simple view has three speeds by name. Only one of the two speed menus is in sight.
   for (let n = LOOP_PER_SECOND.least; n <= LOOP_PER_SECOND.most; n++) speed.append(new Option(`${n} fps`, String(n)))
   hold.append(...LOOP_HOLDS_S.map((seconds) => new Option(`hold ${seconds} s`, String(seconds))))
-  pace.append(...LOOP_SPEEDS.map(([name, n]) => new Option(name, String(n))))
+  const names = LOOP_SPEEDS.map(([name, n]) => new Option(name, String(n)))
+  pace.append(...names)
   // Stands for a speed that has no name. It is not in the list, and reads as the nearer name while it is the choice.
   // The name itself is then not the chosen option, so picking it tells of a change: "Fast" sets the speed of Fast, also when a faster loop reads "Fast".
   const unnamed = new Option()
@@ -36,7 +37,8 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
     if (perSecond === null) return
     unnamed.text = LOOP_SPEEDS.find(([, named]) => named === nearestSpeed(perSecond))![0]
     unnamed.value = String(perSecond)
-    pace.append(unnamed)
+    // Where its speed belongs among the names, which go from slow to fast. So the arrow keys on the closed menu, where they change it, go to the next slower and the next faster name.
+    pace.insertBefore(unnamed, names[LOOP_SPEEDS.findIndex(([, named]) => named > perSecond)] ?? null)
   }
   /** A speed between two names shows as the nearer name. */
   const showChoice = () => {
