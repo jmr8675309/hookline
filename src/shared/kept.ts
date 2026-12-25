@@ -21,6 +21,12 @@ export interface KeptSettings {
   stormParts: StormPart[]
   /** The tilt that was chosen. The nearest one is taken where a radar has no such tilt. */
   tilt: { elevationDeg: number; far: boolean }
+  /**
+   * Where the map was, and for which radar: it is only gone back to while that radar is the
+   * chosen one. Null until a radar was chosen. `zoom` is that of one map that fills the window,
+   * because several maps show the same ground from farther away.
+   */
+  map: { site: string; lon: number; lat: number; zoom: number } | null
 }
 
 /** As on a first start. */
@@ -30,4 +36,5 @@ export const FIRST_KEPT: KeptSettings = {
   hiddenKinds: ['flood'], // Often over a hundred at once, and lasting for days.
   stormParts: STORM_PARTS.filter((p) => p.on).map((p) => p.part),
   tilt: { elevationDeg: 0.5, far: false },
+  map: null,
 }

@@ -2,13 +2,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { keptSettings, parseKept } from '../src/main/kept-settings'
+import { isOnScreen, keptSettings, parseKept, windowPlace, type Area } from '../src/main/kept-settings'
 import { readJsonSurely, updateJson } from '../src/main/store'
 import { FIRST_KEPT, type KeptSettings } from '../src/shared/kept'
 
 const good: KeptSettings = {
   loopScans: 40, loopPerSecond: 12, hiddenKinds: ['severe', 'statement'], stormParts: ['tracks', 'weak'], tilt: { elevationDeg: 1.5, far: true },
+  map: { site: 'KTLX', lon: -97.5, lat: 35.25, zoom: 8.5 },
 }
+const place = good.map!
 /** Every value on its own, with things that are not as they should be. */
 const BAD: { [K in keyof KeptSettings]: unknown[] } = {
   loopScans: [0, 15, -10, 81, '40', null, 10.5, [40], NaN, Infinity],
@@ -16,12 +18,16 @@ const BAD: { [K in keyof KeptSettings]: unknown[] } = {
   hiddenKinds: ['flood', null, 7, {}, ['hurricane'], ['flood', 'flood'], [null], [['flood']], ['constructor'], Array(10).fill('flood'), { 0: 'flood', length: 1 }],
   stormParts: ['tracks', null, {}, ['tornado'], ['weak', 'weak'], [undefined], ['toString'], Array(6).fill('weak')],
   tilt: [null, 0.5, '0.5', [], {}, { elevationDeg: 0.5 }, { far: false }, { elevationDeg: '0.5', far: false }, { elevationDeg: 0.5, far: 0 }, { elevationDeg: 91, far: false }, { elevationDeg: -91, far: false }, { elevationDeg: NaN, far: false }, { elevationDeg: Infinity, far: true }],
+  map: [
+    7, 'KTLX', [], {}, { ...place, site: 'ktlx' }, { ...place, site: 'KTLXX' }, { ...place, site: null }, { ...place, lon: '-97.5' }, { ...place, lon: 181 }, { ...place, lon: NaN },
+    { ...place, lat: 91 }, { ...place, lat: -91 }, { ...place, lat: null }, { ...place, zoom: -1 }, { ...place, zoom: 25 }, { ...place, zoom: Infinity }, { ...place, zoom: undefined },
+  ],
 }
 
 describe('parseKept', () => {
   it('gives the values of a first start when nothing was saved', () => {
     for (const nothing of [undefined, null, 7, 'kept', [], [good], {}]) expect(parseKept(nothing), JSON.stringify(nothing)).toEqual(FIRST_KEPT)
-    expect(FIRST_KEPT).toMatchObject({ loopScans: 10, loopPerSecond: 6, hiddenKinds: ['flood'], stormParts: ['tracks', 'hail', 'rotation'], tilt: { elevationDeg: 0.5, far: false } })
+    expect(FIRST_KEPT).toMatchObject({ loopScans: 10, loopPerSecond: 6, hiddenKinds: ['flood'], stormParts: ['tracks', 'hail', 'rotation'], tilt: { elevationDeg: 0.5, far: false }, map: null })
   })
 
   it('accepts what the page saves, and drops anything besides', () => {
@@ -29,6 +35,10 @@ describe('parseKept', () => {
     expect(parseKept({ ...good, extra: 1, view: { simple: false } })).toEqual(good)
     expect(parseKept({ ...good, hiddenKinds: [], stormParts: [] })).toEqual({ ...good, hiddenKinds: [], stormParts: [] })
     expect(parseKept({ ...good, tilt: { elevationDeg: -0.2, far: false, extra: 1 } }).tilt).toEqual({ elevationDeg: -0.2, far: false })
+    expect(parseKept({ ...good, map: { ...place, extra: 1 } }).map).toEqual(place)
+    // No radar was chosen yet.
+    expect(parseKept({ ...good, map: null })).toEqual({ ...good, map: null })
+    expect(parseKept({ map: null }, good).map).toBeNull()
   })
 
   it('puts lists in one order, so that the same choice is the same value', () => {
@@ -116,5 +126,66 @@ describe('keptSettings', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ lastSite: 'KTLX', colors: { opacity: 0.5 }, kept: { ...FIRST_KEPT, loopScans: 80 } })
     // As after a restart.
     expect(await open().load()).toEqual({ ...FIRST_KEPT, loopScans: 80 })
+  })
+})
+
+describe('windowPlace', () => {
+  /** A screen of 1920 by 1080 with a taskbar of 40 at the bottom, and a second one to its left that is higher up. */
+  const MAIN: Area = { x: 0, y: 0, width: 1920, height: 1040 }
+  const LEFT: Area = { x: -2560, y: -300, width: 2560, height: 1400 }
+  const window = { x: 100, y: 80, width: 1440, height: 900, maximized: false }
+
+  it('gives back a window that is on a screen', () => {
+    expect(windowPlace(window, [MAIN])).toEqual(window)
+    expect(windowPlace({ ...window, maximized: true, extra: 1 }, [MAIN])).toEqual({ ...window, maximized: true })
+    expect(windowPlace({ ...window, x: -2000, y: -200 }, [MAIN, LEFT])).toEqual({ ...window, x: -2000, y: -200 })
+  })
+
+  it('accepts a window against the edges of a screen, where Windows lets it reach a little past them', () => {
+    // The left half of the screen, as snapped by Windows.
+    expect(windowPlace({ x: -7, y: 0, width: 974, height: 1047, maximized: false }, [MAIN])).not.toBeNull()
+    // Half out of the screen to the right and at the bottom, with the title bar still in reach.
+    expect(windowPlace({ ...window, x: 1700, y: 990 }, [MAIN])).not.toBeNull()
+    expect(windowPlace({ ...window, x: -1300 }, [MAIN])).not.toBeNull()
+  })
+
+  it('gives null for a window that is off every screen, as after a monitor was taken away', () => {
+    expect(windowPlace({ ...window, x: -2000, y: -200 }, [MAIN])).toBeNull()
+    expect(windowPlace({ ...window, x: 50_000 }, [MAIN, LEFT])).toBeNull()
+    expect(windowPlace({ ...window, y: 5000 }, [MAIN, LEFT])).toBeNull()
+    expect(windowPlace(window, [])).toBeNull()
+  })
+
+  it('gives null when the title bar could not be taken hold of', () => {
+    // Above the screen.
+    expect(windowPlace({ ...window, y: -60 }, [MAIN])).toBeNull()
+    // Only a sliver in sight at the side, or below the taskbar.
+    expect(windowPlace({ ...window, x: 1850 }, [MAIN])).toBeNull()
+    expect(windowPlace({ ...window, x: -1400 }, [MAIN])).toBeNull()
+    expect(windowPlace({ ...window, y: 1020 }, [MAIN])).toBeNull()
+  })
+
+  it('gives null for a window that is larger than the screen it would be on', () => {
+    const large = { x: -2500, y: -250, width: 2400, height: 1300, maximized: false }
+    expect(windowPlace(large, [MAIN, LEFT])).toEqual(large)
+    expect(windowPlace({ ...large, x: 10, y: 10 }, [MAIN])).toBeNull()
+  })
+
+  it('gives null for anything that is not a place, or is smaller than the window can be', () => {
+    const bad: unknown[] = [
+      undefined, null, 7, 'window', [], {}, { ...window, x: '100' }, { ...window, x: 100.5 }, { ...window, y: null }, { ...window, y: NaN }, { ...window, width: Infinity },
+      { ...window, height: undefined }, { ...window, maximized: 1 }, { ...window, maximized: undefined }, { ...window, width: 899 }, { ...window, height: 599 }, { ...window, width: -1440 }, [100, 80, 1440, 900],
+    ]
+    for (const saved of bad) expect(windowPlace(saved, [MAIN]), JSON.stringify(saved)).toBeNull()
+    expect(windowPlace({ ...window, width: 900, height: 600 }, [MAIN])).not.toBeNull()
+  })
+
+  it('judges a place by the screen that holds its top edge', () => {
+    expect(isOnScreen({ x: 0, y: 0, width: 900, height: 600 }, [MAIN])).toBe(true)
+    expect(isOnScreen({ x: 0, y: -17, width: 900, height: 600 }, [MAIN])).toBe(false)
+    expect(isOnScreen({ x: 0, y: 1000, width: 900, height: 600 }, [MAIN])).toBe(true)
+    expect(isOnScreen({ x: 0, y: 1001, width: 900, height: 600 }, [MAIN])).toBe(false)
+    expect(isOnScreen({ x: 1800, y: 0, width: 900, height: 600 }, [MAIN])).toBe(true)
+    expect(isOnScreen({ x: 1801, y: 0, width: 900, height: 600 }, [MAIN])).toBe(false)
   })
 })

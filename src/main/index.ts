@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -14,7 +14,7 @@ import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
-import { keptSettings } from './kept-settings'
+import { keptSettings, SMALLEST_WINDOW, windowPlace, type WindowPlace } from './kept-settings'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
 import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type LatestKeyOptions } from './feeds/level2'
@@ -59,6 +59,8 @@ const LOOK_BACK_DAYS = 14
 const RELOAD_GAP_MS = 60_000
 /** How long a closing window waits for its page to save what was changed a moment ago. */
 const CLOSE_WAIT_MS = 1500
+/** How long after the window was last moved or resized its place is saved. Both report many times a second. */
+const PLACE_WAIT_MS = 500
 
 const profile = process.env['HOOKLINE_USER_DATA']
 if (profile && !app.isPackaged) app.setPath('userData', profile)
@@ -368,11 +370,13 @@ handle('loop:motion', async (id: unknown) => {
   return motions.at(loop.scan(id))
 })
 
-function openWindow(): void {
+/** `place`: where the window was the last time. Null for the usual size, in the middle of the main screen. */
+function openWindow(place: WindowPlace | null): void {
   // Tests run without a window on screen. Offscreen keeps the page drawing at full speed.
   const isHidden = process.env['HOOKLINE_HIDDEN'] === '1'
+  const { maximized = false, ...bounds } = place ?? { width: 1440, height: 900 }
   const win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    ...bounds, minWidth: SMALLEST_WINDOW.width, minHeight: SMALLEST_WINDOW.height,
     backgroundColor: '#0d1114', title: 'Hookline', icon, autoHideMenuBar: true, show: false,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -380,6 +384,28 @@ function openWindow(): void {
     },
   })
   page = win
+  // On a screen that is scaled differently from the main one, the size given above can come out wrong.
+  if (place) win.setBounds(bounds)
+  let placeTimer: ReturnType<typeof setTimeout> | undefined
+  let placeSaved = JSON.stringify(place)
+  /** Saves where the window is, for the next start. A window that fills the screen keeps the place it had before. */
+  const keepPlace = () => {
+    clearTimeout(placeTimer)
+    // Minimized, it is neither here nor there. What was saved before stays.
+    if (win.isDestroyed() || win.isMinimized()) return
+    const now: WindowPlace = { ...win.getNormalBounds(), maximized: win.isMaximized() }
+    if (JSON.stringify(now) === placeSaved) return
+    placeSaved = JSON.stringify(now)
+    updateJson(dataFile('settings.json'), { window: now }).catch((error) => console.warn('The place of the window could not be saved:', error))
+  }
+  const placeChanged = () => {
+    clearTimeout(placeTimer)
+    placeTimer = setTimeout(keepPlace, PLACE_WAIT_MS)
+  }
+  win.on('resize', placeChanged)
+  win.on('move', placeChanged)
+  win.on('maximize', placeChanged)
+  win.on('unmaximize', placeChanged)
   win.on('closed', () => {
     for (const service of [...services, alerts]) service.stop()
     chosen = null
@@ -389,6 +415,7 @@ function openWindow(): void {
   // to hand it over, and the window closes when it says so, or after the wait if it does not.
   let asked = false
   win.on('close', (event) => {
+    if (!asked) keepPlace() // Before it is gone. Quitting waits for the write.
     if (asked || win.webContents.isDestroyed() || win.webContents.isCrashed()) return
     asked = true
     event.preventDefault()
@@ -400,7 +427,11 @@ function openWindow(): void {
     }
     win.webContents.send('page:closing')
   })
-  if (!isHidden) win.once('ready-to-show', () => win.show())
+  // The window of a test is never shown, so it is never maximized either: that would show it.
+  if (!isHidden) win.once('ready-to-show', () => {
+    if (maximized) win.maximize()
+    win.show()
+  })
   let lastCrash = -Infinity
   win.webContents.on('render-process-gone', (_e, { reason }) => {
     if (reason === 'clean-exit') return
@@ -425,7 +456,7 @@ app.on('second-instance', () => {
   if (page?.isMinimized()) page.restore()
   page?.focus()
 })
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   if (!isOnlyCopy) return
   protocol.handle('app', servePage)
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
@@ -435,7 +466,9 @@ void app.whenReady().then(() => {
     awake.resume() // First, so that the warnings are told the right time.
     lookNow()
   })
-  openWindow()
+  const saved = (await readJson(dataFile('settings.json'))) as { window?: unknown } | null
+  // The part of each screen that windows may use, without the taskbar or the dock.
+  openWindow(windowPlace(saved?.window, screen.getAllDisplays().map((display) => display.workArea)))
   // Scans are otherwise only removed when another one is saved, which may be days away or never.
   void trimCache(scansFolder())
 })

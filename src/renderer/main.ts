@@ -737,7 +737,19 @@ async function start(): Promise<void> {
     age.textContent = `${past ? 'PAST: ' : ageLevel(old) === 'stale' ? 'STALE: ' : ''}${formatAge(old)}`
   }
 
-  function choose(next: Site): void {
+  /**
+   * Keeps where the map is, for the radar that is chosen. Several maps are smaller and show the
+   * same ground from farther away, so the zoom that is kept is that of one map.
+   */
+  function keepPlace(): void {
+    if (!site) return
+    const { lng, lat } = map.getCenter().wrap()
+    const round = (value: number, digits: number) => Number(value.toFixed(digits))
+    kept.set({ map: { site: site.id, lon: round(lng, 5), lat: round(lat, 5), zoom: round(map.getZoom() - zoomOut(), 3) } })
+  }
+
+  /** `move`: the map goes to the radar when it shows too much of the country to see the picture. */
+  function choose(next: Site, move = true): void {
     // First of all: the main process only answers for the site that it was told last.
     window.hookline.selectSite(next.id).catch((error) => {
       console.error(error)
@@ -765,7 +777,8 @@ async function start(): Promise<void> {
       el('site-id').textContent = next.id
       el('site-name').textContent = next.name
       drawSites(map, sites, next.id)
-      if (map.getZoom() < SITE_ZOOM - 1 + zoomOut()) map.easeTo({ center: [next.lon, next.lat], zoom: SITE_ZOOM + zoomOut() })
+      if (move && map.getZoom() < SITE_ZOOM - 1 + zoomOut()) map.easeTo({ center: [next.lon, next.lat], zoom: SITE_ZOOM + zoomOut() })
+      keepPlace() // The place now belongs to this radar, also when the map stays where it is.
     }
   }
 
@@ -796,6 +809,7 @@ async function start(): Promise<void> {
     if (byMouse && held?.matches('button, input[type="checkbox"]')) held.blur()
   })
   map.on('move', showReadout)
+  map.on('moveend', keepPlace)
   // The PC has its connection back, so what could not be loaded is asked for again now.
   addEventListener('online', () => {
     window.hookline.connectionBack().catch((error) => console.warn(error))
@@ -809,8 +823,11 @@ async function start(): Promise<void> {
 
   const saved = sites.find((s) => s.id === last)
   if (saved) {
-    map.jumpTo({ center: [saved.lon, saved.lat], zoom: SITE_ZOOM + zoomOut() })
-    choose(saved)
+    // Where the map was for this radar the last time, however far out. Else over the radar.
+    const place = kept.get().map
+    if (place?.site === saved.id) map.jumpTo({ center: [place.lon, place.lat], zoom: place.zoom + zoomOut() })
+    else map.jumpTo({ center: [saved.lon, saved.lat], zoom: SITE_ZOOM + zoomOut() })
+    choose(saved, false)
   } else drawAll()
   document.body.dataset['ready'] = 'true'
 }

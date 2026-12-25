@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { KTLX, openFake, tiltTo, type FakeFeed } from './fake'
 import { freshProfile } from './launch'
@@ -7,13 +7,53 @@ import { freshProfile } from './launch'
 /** 50 dBZ everywhere, at two tilts: 0.5 and 1.5 degrees. */
 const feed: FakeFeed = { sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 166 } }, view: { simple: false } }
 
+/** Where the window is, and whether it can be seen. The window of a test never can. */
+const windowOf = (app: ElectronApplication) =>
+  app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]!
+    return { ...win.getBounds(), seen: win.isVisible() }
+  })
+
+/** How far from the radar, and which way, the ground is at a place of the window. This tells where the map is. */
+async function groundAt(page: Page, x: number, y: number): Promise<{ miles: number; degrees: number }> {
+  await page.mouse.move(x, y)
+  await expect(page.getByTestId('readout')).toContainText(' mi at ')
+  const [, miles, degrees] = /([\d.]+) mi at (\d+)°/.exec(await page.getByTestId('readout').innerText())!
+  return { miles: Number(miles), degrees: Number(degrees) }
+}
+
 test('what was set is there again after the app was closed at once and opened again', async () => {
   const profile = await freshProfile()
   const first = await openFake(feed, { waitFor: 'made-KTLX|REF|0', profile })
-  const { page } = first
+  const { app, page } = first
   // As on a first start.
   await expect(page.getByTestId('loop-length')).toHaveValue('10')
   await expect(page.getByTestId('loop-speed')).toHaveValue('6')
+  expect(await windowOf(app)).toMatchObject({ width: 1440, height: 900, seen: false })
+
+  // The window, smaller and near a corner of the main screen.
+  await app.evaluate(({ BrowserWindow, screen }) => {
+    const { x, y } = screen.getPrimaryDisplay().workArea
+    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1000, height: 640 })
+  })
+  const placed = await windowOf(app)
+  expect(placed).toMatchObject({ width: 1000, height: 640, seen: false })
+  await page.waitForTimeout(300)
+
+  // The map, nearer and to one side of the radar.
+  const box = (await page.locator('#map').boundingBox())!
+  const [a, b] = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x: box.x + 150, y: box.y + 120 }]
+  // The radar is in the middle. Its first beam begins 2 km out.
+  expect((await groundAt(page, a.x + 8, a.y)).miles).toBeLessThan(5)
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.wheel(0, -300)
+  await page.waitForTimeout(900)
+  await page.mouse.down()
+  await page.mouse.move(a.x + 140, a.y - 60, { steps: 10 })
+  await page.waitForTimeout(300) // Let go of a still map, so that it does not glide on.
+  await page.mouse.up()
+  const moved = [await groundAt(page, a.x, a.y), await groundAt(page, b.x, b.y)]
+  expect(moved[0]!.miles).toBeGreaterThan(15)
 
   await page.getByTestId('loop-length').selectOption('40')
   await page.getByTestId('loop-speed').selectOption('12')
@@ -25,16 +65,25 @@ test('what was set is there again after the app was closed at once and opened ag
   await page.getByTestId('part-hail').uncheck()
   await tiltTo(page, 1)
   expect(first.errors).toEqual([])
-  await first.app.close() // At once: the last changes are still on their way to the disk.
+  await app.close() // At once: the last changes are still on their way to the disk.
 
-  const { kept } = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { kept: object }
-  expect(kept).toMatchObject({
-    loopScans: 40, loopPerSecond: 12, hiddenKinds: ['severe'], stormParts: ['tracks', 'weak', 'rotation'], tilt: { elevationDeg: 1.5, far: false },
+  const settings = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { kept: { map: { zoom: number } }; window: object }
+  expect(settings.kept).toMatchObject({
+    loopScans: 40, loopPerSecond: 12, hiddenKinds: ['severe'], stormParts: ['tracks', 'weak', 'rotation'], tilt: { elevationDeg: 1.5, far: false }, map: { site: 'KTLX' },
   })
+  expect(settings.kept.map.zoom).toBeGreaterThan(7.2) // It starts at 7.
+  const { seen: _hidden, ...bounds } = placed
+  expect(settings.window).toEqual({ ...bounds, maximized: false })
 
   // The picture of the higher tilt is the first one that is asked for.
   const second = await openFake(feed, { waitFor: 'made-KTLX|REF|1', profile })
   const again = second.page
+  expect(await windowOf(second.app)).toEqual(placed)
+  for (const [i, at] of [a, b].entries()) {
+    const now = await groundAt(again, at.x, at.y)
+    expect(Math.abs(now.miles - moved[i]!.miles), `miles at place ${i}`).toBeLessThan(0.3)
+    expect(Math.abs(now.degrees - moved[i]!.degrees), `direction at place ${i}`).toBeLessThanOrEqual(1)
+  }
   await expect(again.getByTestId('tilt-open')).toHaveText('Tilt 1.5°')
   await expect(again.getByTestId('loop-length')).toHaveValue('40')
   await expect(again.getByTestId('loop-speed')).toHaveValue('12')
@@ -48,4 +97,14 @@ test('what was set is there again after the app was closed at once and opened ag
   await expect(again.getByTestId('part-tracks')).toBeChecked()
   expect(second.errors).toEqual([])
   await second.app.close()
+
+  // A window that would open off every screen, as after a monitor was taken away, opens at the usual place.
+  const path = join(profile, 'settings.json')
+  const saved = JSON.parse(await readFile(path, 'utf8')) as { window: { x: number } }
+  await writeFile(path, JSON.stringify({ ...saved, window: { ...saved.window, x: 50_000 } }))
+  const third = await openFake(feed, { waitFor: 'made-KTLX|REF|1', profile })
+  const usual = await windowOf(third.app)
+  expect(usual).toMatchObject({ width: 1440, height: 900, seen: false })
+  expect(usual.x).toBeLessThan(10_000)
+  await third.app.close()
 })

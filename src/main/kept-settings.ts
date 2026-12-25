@@ -1,4 +1,5 @@
 import { ALERT_KINDS } from '../core/alerts'
+import { isSiteId } from '../core/sites'
 import { STORM_PARTS } from '../core/storm-view'
 import { FIRST_KEPT, LOOP_LENGTHS, LOOP_SPEEDS, type KeptSettings } from '../shared/kept'
 
@@ -24,6 +25,14 @@ const READERS: { [K in keyof KeptSettings]: (saved: unknown) => KeptSettings[K] 
     const { elevationDeg, far } = saved
     // A beam cannot point higher than straight up.
     return typeof elevationDeg === 'number' && Math.abs(elevationDeg) <= 90 && typeof far === 'boolean' ? { elevationDeg, far } : undefined
+  },
+  map: (saved) => {
+    if (saved === null) return null
+    if (!isObject(saved)) return undefined
+    const { site, lon, lat, zoom } = saved
+    if (!isSiteId(site) || typeof lon !== 'number' || typeof lat !== 'number' || typeof zoom !== 'number') return undefined
+    // The map itself allows less zoom than this. It takes the nearest that it allows.
+    return Math.abs(lon) <= 180 && Math.abs(lat) <= 90 && zoom >= 0 && zoom <= 24 ? { site, lon, lat, zoom } : undefined
   },
 }
 
@@ -65,4 +74,41 @@ export function keptSettings(read: () => Promise<unknown>, write: (kept: KeptSet
       await write(held)
     },
   }
+}
+
+/** A rectangle on the desktop, in the units of the screens. */
+export interface Area { x: number; y: number; width: number; height: number }
+/** Where the window was while it was neither maximized nor minimized, and whether it was maximized. */
+export interface WindowPlace extends Area { maximized: boolean }
+
+/** The smallest window that every control fits in. */
+export const SMALLEST_WINDOW = { width: 900, height: 600 }
+/** How much of the window's top edge has to be on a screen: enough to see it and to take hold of its title bar. */
+const [SEEN_ACROSS, SEEN_DOWN] = [120, 40]
+/** A window that fills a screen or lies against its edge reaches a few units past it on Windows, where its borders cannot be seen. */
+const PAST_EDGE = 16
+
+/** Whether a window there would be in sight on one of these screens, with its title bar in reach, and no larger than the screen. */
+export function isOnScreen(place: Area, screens: readonly Area[]): boolean {
+  return screens.some((screen) => {
+    const across = Math.min(place.x + place.width, screen.x + screen.width) - Math.max(place.x, screen.x)
+    const top = place.y >= screen.y - PAST_EDGE && place.y <= screen.y + screen.height - SEEN_DOWN
+    const fits = place.width <= screen.width + PAST_EDGE && place.height <= screen.height + PAST_EDGE
+    return across >= SEEN_ACROSS && top && fits
+  })
+}
+
+/**
+ * Where to open the window: where it was the last time, as saved. Null for the usual size in
+ * the middle of the main screen, when nothing was saved, when it is damaged, or when the
+ * window would be off every screen there, as after a second monitor was taken away.
+ * `screens` are the parts of the screens that windows may use.
+ */
+export function windowPlace(saved: unknown, screens: readonly Area[]): WindowPlace | null {
+  if (!isObject(saved)) return null
+  const { x, y, width, height, maximized } = saved
+  if (![x, y, width, height].every(Number.isInteger) || typeof maximized !== 'boolean') return null
+  const place = { x, y, width, height, maximized } as WindowPlace
+  if (place.width < SMALLEST_WINDOW.width || place.height < SMALLEST_WINDOW.height) return null
+  return isOnScreen(place, screens) ? place : null
 }
