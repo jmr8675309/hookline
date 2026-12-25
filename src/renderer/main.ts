@@ -18,6 +18,7 @@ import type { Answer, HooklineApi, Picture, RadarStatus, ScanInfo, Site } from '
 import { drawAlerts } from './alert-layer'
 import { createAlertPanel } from './alert-panel'
 import { createCard } from './card'
+import { clockTime } from './clock-time'
 import { drawCoast } from './coast-layer'
 import { createColorStore } from './color-store'
 import { createColorsPanel } from './colors-panel'
@@ -114,10 +115,6 @@ interface OnScreen {
 /** The page makes storm-relative velocity itself. */
 const sourceOf = (product: Product): Asked => (product === 'SRV' ? 'CLEAN' : product)
 const timeOf = (picture: Picture) => ('grid' in picture ? picture.grid.timeMs : picture.sweep.startMs)
-/** With the date when that is not today. */
-const clockTime = (ms: number, nowMs: number) => new Date(ms).toLocaleString([], {
-  ...(new Date(ms).toDateString() === new Date(nowMs).toDateString() ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit',
-})
 
 /** Saves what the page has not saved yet. The window waits for it before it closes. */
 let unsaved: () => Promise<void> = async () => {}
@@ -180,6 +177,8 @@ async function start(): Promise<void> {
   let legendOf: (Picture | null | undefined)[] = []
   let patience: ReturnType<typeof setTimeout> | undefined
   let choseMs = 0
+  /** Several maps are being drawn in one go. */
+  let drawingAll = false
 
   placePopups()
   const stage = document.querySelector<HTMLElement>('#map')!
@@ -483,8 +482,14 @@ async function start(): Promise<void> {
     }, PATIENCE_MS)
   }
 
+  /** Every map is described once at the end, not once more for each map that got a picture. */
   function drawAll(): void {
-    products.forEach((_, i) => drawPane(i))
+    drawingAll = true
+    try {
+      products.forEach((_, i) => drawPane(i))
+    } finally {
+      drawingAll = false
+    }
     describe()
   }
 
@@ -586,6 +591,7 @@ async function start(): Promise<void> {
 
   /** Names, times and makers, and the colors of the active map. */
   function describe(): void {
+    if (drawingAll) return // See drawAll.
     const under = overhead.image
     const now = skyNow()
     const over = under && `over ${BANDS[under.band].name.toLowerCase()} ${clockTime(under.startMs, now)}`
