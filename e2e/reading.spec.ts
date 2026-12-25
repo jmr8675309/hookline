@@ -3,6 +3,7 @@ import type { Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
 import { scanAngles } from '../src/core/fixed-grid'
 import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
+import { infoOf } from '../src/core/products/catalog'
 import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, setUnit, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
 
@@ -262,6 +263,42 @@ test('a change of view rewrites the reading under a pointer that rests on the ma
   await press('mode-full')
   await expect(readout).toHaveText(full)
   await expect(reading).toHaveText('39 kt away (20.0 m/s)')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the help of Possible debris gives its range in the unit of distances', async () => {
+  const { app, page, errors } = await openFake(at(KTLX, hot), ready)
+  const [help, debris] = [page.getByTestId('card-help'), page.getByTestId('product-DEBRIS')]
+  const lookAt = async () => {
+    await page.getByTestId('product-open').click()
+    await debris.hover()
+  }
+  // In miles at first, as it has always been.
+  await lookAt()
+  await expect(help).toHaveText(infoOf('DEBRIS').help)
+  await expect(help).toContainText('it works between 3 and 80 miles from the radar.')
+  await page.keyboard.press('Escape')
+  // The unit of speeds is not the one of distances.
+  await setUnit(page, 'speed-kt')
+  await lookAt()
+  await expect(help).toContainText('between 3 and 80 miles from the radar')
+  await page.keyboard.press('Escape')
+  await setUnit(page, 'distance-km')
+  await lookAt()
+  await expect(help).toContainText('it works between 5 and 130 kilometers from the radar.')
+  await expect(help).not.toContainText('miles')
+  // Once it is chosen, its card follows a change of unit at once.
+  await debris.click()
+  await expect(page.getByTestId('product-open')).toHaveText('Possible debris')
+  await page.getByTestId('product-open').click()
+  await expect(help).toContainText('between 5 and 130 kilometers from the radar')
+  await page.getByTestId('distance-nmi').click()
+  await expect(help).toContainText('it works between 3 and 70 nautical miles from the radar.')
+  await expect(help).not.toContainText('kilometers')
+  // The card still keeps room for its longest text, so the list above it does not move.
+  expect(await help.evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true)
+  await page.keyboard.press('Escape')
   expect(errors).toEqual([])
   await app.close()
 })

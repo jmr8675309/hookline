@@ -1,5 +1,5 @@
 import { hiddenAt, type Palette } from '../colors'
-import { feet, speed, type SpeedUnit } from '../format'
+import { feet, speed, UNIT_WORDS, type DistanceUnit, type SpeedUnit } from '../format'
 import { CLASSES, SLOT_OF, slotInfo, stepAt, type ColorSet } from '../palettes'
 import type { Reading } from '../sample'
 import type { Product } from '../types'
@@ -14,6 +14,8 @@ export interface ProductInfo {
   help: string
   /** The same for when someone has picked other colors, where `help` names the colors Hookline starts with. */
   helpOtherColors?: string
+  /** `help` with its distances in another unit, where it names a distance that Hookline works with. The full view asks for it: `help` itself has miles, as the simple view always does. */
+  helpIn?: (distance: DistanceUnit) => string
   group: 'Main' | 'Storms' | 'Rain and snow' | 'Fine detail'
   /** One picture per beam angle, one for the whole scan, or a cut from the national map. */
   per: 'tilt' | 'scan' | 'grid'
@@ -26,6 +28,16 @@ export const MAKERS: Record<ProductInfo['by'], string> = {
   radar: 'From the radar\'s own software',
   mrms: 'Estimated from many radars (NOAA MRMS)',
 }
+
+/**
+ * How far from the radar debris is looked for at the lowest angles: from 5 to 130 km (MIN_KM and
+ * MAX_KM in debris.ts). In miles that is 3.1 to 80.8, and in nautical miles 2.7 to 70.2: a mile
+ * is 1609.344 m and a nautical mile 1852 m, exactly (NIST Special Publication 811 (2008),
+ * appendix B.8). The help gives whole numbers, and never a far end beyond the real one.
+ */
+const DEBRIS_REACH: Record<DistanceUnit, readonly [near: number, far: number]> = { mi: [3, 80], km: [5, 130], nmi: [3, 70] }
+const debrisHelp = (distance: DistanceUnit): string =>
+  `Spots that look like debris lofted by a tornado. A hint only. It can be wrong, and most tornadoes never show it. At the lowest angles it works between ${DEBRIS_REACH[distance][0]} and ${DEBRIS_REACH[distance][1]} ${UNIT_WORDS[distance]} from the radar. Higher angles reach less far.`
 
 export const CATALOG: readonly ProductInfo[] = [
   { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Green is light, yellow is steady, orange is heavy, red is very heavy, purple is likely hail.', helpOtherColors: 'How strongly rain, snow or hail echoes back. The colors are your own choice: the bar at the bottom of the map shows which is which.' },
@@ -40,7 +52,7 @@ export const CATALOG: readonly ProductInfo[] = [
   { id: 'MESHMAX', name: 'Hail swath, last hour', plain: 'Hail, last hour', group: 'Storms', per: 'grid', by: 'mrms', help: 'The largest hail estimated at each spot over the last hour.' },
   { id: 'SHEAR', name: 'Azimuthal shear', plain: 'Spin', group: 'Storms', per: 'tilt', by: 'hookline', help: 'How quickly the wind changes from one beam to the next. Yellow to pink turns counterclockwise, like most tornadic storms. Only shown inside rain or stronger echo.', helpOtherColors: 'How quickly the wind changes from one beam to the next. Most tornadic storms turn counterclockwise. The colors are your own choice: the bar at the bottom of the map shows which way each one turns. Only shown inside rain or stronger echo.' },
   { id: 'ROTATION', name: 'Rotation tracks, last hour', plain: 'Spin, last hour', group: 'Storms', per: 'grid', by: 'mrms', help: 'Where the air has been turning over the last hour. A long narrow streak is the path of a rotating storm. Places that no radar covers also look empty.' },
-  { id: 'DEBRIS', name: 'Possible debris', plain: 'Possible debris', group: 'Storms', per: 'tilt', by: 'hookline', help: 'Spots that look like debris lofted by a tornado. A hint only. It can be wrong, and most tornadoes never show it. At the lowest angles it works between 3 and 80 miles from the radar. Higher angles reach less far.' },
+  { id: 'DEBRIS', name: 'Possible debris', plain: 'Possible debris', group: 'Storms', per: 'tilt', by: 'hookline', help: debrisHelp('mi'), helpIn: debrisHelp },
   { id: 'CLASS', name: 'Precipitation type', plain: 'What is falling', group: 'Rain and snow', per: 'scan', by: 'radar', help: 'The radar\'s best guess: rain, snow, hail and more. It sees the air above the ground, so rain at your house can still show as snow.' },
   { id: 'RATE', name: 'Rain rate', plain: 'How hard it rains', group: 'Rain and snow', per: 'scan', by: 'radar', help: 'Rain per hour at this moment.' },
   { id: 'RAIN1', name: 'Rain, last hour', plain: 'Rain, last hour', group: 'Rain and snow', per: 'scan', by: 'radar', help: 'How much rain fell in the last hour, estimated by the radar. Snow counts as the water it melts to.' },

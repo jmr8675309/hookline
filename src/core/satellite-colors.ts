@@ -29,6 +29,8 @@ export const SATELLITE_PALETTES: Record<SatelliteBand, Palette> = {
   VISIBLE: { unit: '%', stops: [[0, '#060606'], [0.1, '#303030'], [0.3, '#5c5c5c'], [0.6, '#868686'], [1, '#b0b0b0']] },
 }
 
+// In miles on purpose, whatever unit of distances the full view has: this is a rough figure in a
+// text that both views share, not a reading, and the simple view always has miles.
 const SHIFT = 'Satellites look from the side, so high clouds appear shifted away from the point beneath the satellite, for the United States mostly northward. A tall storm is often off by 5 to 15 miles, so cloud and radar echo do not line up exactly.'
 
 export interface BandInfo {
@@ -56,6 +58,7 @@ export const BANDS: Record<SatelliteBand, BandInfo> = {
     helpOtherColors: `Sunlight reflected back to space. It is dark at night and dim when the sun is low. Snow reflects as much as cloud. ${SHIFT}`,
   },
 }
+// In miles on purpose, as with SHIFT above: a rough figure in a text that both views share.
 export const FLASH_HELP = 'Lightning seen by the satellite, inside clouds as well as to the ground. Marks fade as they get older. The sensor sees spots about 5 to 9 miles wide, so a mark is not the exact place of a strike.'
 
 /** For the graphics card: the palette in even steps from its lowest to its highest value. */

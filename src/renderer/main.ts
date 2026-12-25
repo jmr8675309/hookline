@@ -6,7 +6,7 @@ import { beamHeight, clockRange, clockTime, distance, USUAL_UNITS, type Units } 
 import { rangeAzimuth } from '../core/geometry'
 import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
-import { describeLimit, describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
+import { describeLimit, describeReading, describeSimply, infoOf } from '../core/products/catalog'
 import { stormRelative } from '../core/products/derive'
 import { AVERAGE, chosenMotion, describeLost, describeNone, describeTaken, followedBack, scanMotion, type Motion, type MotionChoice, type ScanMotion } from '../core/products/motion'
 import { sampleGrid, sampleSweep } from '../core/sample'
@@ -275,7 +275,7 @@ async function start(): Promise<void> {
       map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: 9 })
     },
   })
-  const showCard = createCard((product) => isUsual(colors.get(), SLOT_OF[product]))
+  const showCard = createCard((product) => isUsual(colors.get(), SLOT_OF[product]), () => unitsNow().distance)
   const showControls = createControls({
     product: (product) => {
       view = withProduct(view, active, product)
@@ -714,9 +714,8 @@ async function start(): Promise<void> {
       if (legendOf[i] !== picture) drawLegend(panes.legend(i), picture, of, paletteFor(colors.get(), of), view.simple, unitsNow().speed)
       legendOf[i] = picture
     })
-    // The usual help names the colors Hookline starts with.
-    const { help, helpOtherColors, by } = infoOf(products[active]!)
-    showCard(isUsual(colors.get(), SLOT_OF[products[active]!]) ? help : (helpOtherColors ?? help), MAKERS[by], by)
+    // Its help in the colors that are on the map and the unit of distances, both of which can have changed.
+    showCard(products[active]!)
   }
 
   /** The pointer is kept as a place on screen, because the map can move beneath it. */

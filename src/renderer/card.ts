@@ -1,20 +1,27 @@
+import type { DistanceUnit } from '../core/format'
 import { infoOf, MAKERS, type ProductInfo } from '../core/products/catalog'
 import type { Product } from '../core/types'
 import { make } from './dom'
 
 export interface Card { text: string; madeBy: string; by: ProductInfo['by'] }
 
-/** What the card says about a product. The usual help names the colors Hookline starts with, so it needs to know whether they are still on the map. */
-export function cardOf(product: Product, usualColors: boolean): Card {
-  const { help, helpOtherColors, by } = infoOf(product)
-  return { text: usualColors ? help : (helpOtherColors ?? help), madeBy: MAKERS[by], by }
+/**
+ * What the card says about a product. The usual help names the colors Hookline starts with, so it
+ * needs to know whether they are still on the map. `distance`: the unit that distances are given
+ * in, for a help that names one. Left out: miles, as in the simple view.
+ */
+export function cardOf(product: Product, usualColors: boolean, distance: DistanceUnit = 'mi'): Card {
+  const { help, helpOtherColors, helpIn, by } = infoOf(product)
+  const usual = helpIn?.(distance) ?? help
+  return { text: usualColors ? usual : (helpOtherColors ?? usual), madeBy: MAKERS[by], by }
 }
 
 /**
  * Says what a picture shows and who made it, beneath the list of products: for the product under
  * the pointer or the keyboard, so that it can be read before choosing, and otherwise for the chosen one.
+ * `distance`: the unit that distances are given in now.
  */
-export function createCard(usualColors: (product: Product) => boolean) {
+export function createCard(usualColors: (product: Product) => boolean, distance: () => DistanceUnit) {
   const part = (id: string) => document.querySelector<HTMLElement>(`[data-testid="card-${id}"]`)!
   const [help, maker] = [part('help'), part('maker')]
   const [card, list, menu] = [help.parentElement!, document.querySelector<HTMLElement>('#product-list')!, document.querySelector<HTMLElement>('#product-pop')!]
@@ -33,7 +40,7 @@ export function createCard(usualColors: (product: Product) => boolean) {
    * that grew with each text would push the list away from under the pointer.
    */
   function keepRoom(): void {
-    const cards = offered().map((p) => cardOf(p, usualColors(p)))
+    const cards = offered().map((p) => cardOf(p, usualColors(p), distance()))
     const texts = [...new Set([chosen.text, ...cards.map((c) => c.text)])]
     const makers = [...new Set([chosen.madeBy, ...cards.map((c) => c.madeBy)])]
     const key = JSON.stringify([texts, makers])
@@ -52,7 +59,7 @@ export function createCard(usualColors: (product: Product) => boolean) {
 
   function show(): void {
     const looked = byKeys ? (held ?? pointed) : (pointed ?? held)
-    const { text, madeBy, by } = looked ? cardOf(looked, usualColors(looked)) : chosen
+    const { text, madeBy, by } = looked ? cardOf(looked, usualColors(looked), distance()) : chosen
     keepRoom()
     if (help.textContent !== text) help.textContent = text
     if (maker.textContent !== madeBy) maker.textContent = madeBy
@@ -70,8 +77,8 @@ export function createCard(usualColors: (product: Product) => boolean) {
   on(menu, 'toggle', () => { if (!menu.matches(':popover-open')) pointed = held = null })
 
   /** Of the chosen product. */
-  return (text: string, madeBy: string, by: ProductInfo['by']) => {
-    chosen = { text, madeBy, by }
+  return (product: Product) => {
+    chosen = cardOf(product, usualColors(product), distance())
     show()
   }
 }
