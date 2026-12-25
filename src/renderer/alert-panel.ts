@@ -1,6 +1,7 @@
 import { ALERT_KINDS, NOT_SHOWN, REACH_KM, colorOf, hasStarted, isActive, isLate, isWithinReach, type Alert, type AlertKind, type Outline } from '../core/alerts'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
+import { FIRST_KEPT } from '../shared/kept'
 import { make, refill } from './dom'
 
 const FIRST_LOAD_MS = 30_000
@@ -44,6 +45,10 @@ export interface AlertPanelDeps {
   opened(): void
   /** The outline color of a kind, when it is not the usual one. */
   color?(kind: AlertKind): string
+  /** The kinds that are hidden at the start, as they were kept. */
+  hidden?: readonly AlertKind[]
+  /** A kind was hidden or shown: all that are hidden now, so that they can be kept. */
+  hid?(kinds: AlertKind[]): void
 }
 
 /** The radar that "near" is measured from. */
@@ -57,8 +62,8 @@ export interface AlertPlace {
  * The list of warnings, and the full text of one or of several at one place. The number on
  * the button and the top of the list are about the chosen radar. The rest of the country follows.
  */
-export function createAlertPanel({ panel, button, notice, changed, goTo, opened, color = colorOf }: AlertPanelDeps) {
-  const hidden = new Set<AlertKind>(['flood']) // Often over a hundred at once, and lasting for days.
+export function createAlertPanel({ panel, button, notice, changed, goTo, opened, color = colorOf, hidden: first = FIRST_KEPT.hiddenKinds, hid }: AlertPanelDeps) {
+  const hidden = new Set<AlertKind>(first)
   let all: Alert[] = []
   let time: SteadyTime | null = null
   let sure: SteadyTime | null = null
@@ -228,7 +233,11 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       const input = make('input', '', `kind-${kind}`)
       input.type = 'checkbox'
       input.checked = !hidden.has(kind)
-      input.addEventListener('change', () => { input.checked ? hidden.delete(kind) : hidden.add(kind); update() })
+      input.addEventListener('change', () => {
+        input.checked ? hidden.delete(kind) : hidden.add(kind)
+        hid?.(ALERT_KINDS.map((k) => k.kind).filter((k) => hidden.has(k)))
+        update()
+      })
       const swatch = make('i')
       swatch.style.background = color(kind)
       label.append(input, swatch, make('span', name), make('b', agoMs !== null ? String(count) : ''))

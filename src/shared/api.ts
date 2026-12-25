@@ -5,6 +5,7 @@ import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
 import type { SystemInfo } from '../core/system'
 import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
 import type { Asked, Grid, Moment, MomentSweep, Product } from '../core/types'
+import type { KeptSettings } from './kept'
 
 export interface Site {
   id: string
@@ -136,6 +137,10 @@ export interface HooklineApi {
   /** The colors that were saved last, with anything damaged left out. Those of a first start when nothing was saved. */
   loadColors(): Promise<ColorSettings>
   saveColors(colors: ColorSettings): Promise<void>
+  /** What else the user set: the loop, the hidden warnings, the storm switches and the tilt. Rejects when the saved settings cannot be read right now. */
+  loadKept(): Promise<KeptSettings>
+  /** Keeps the values that are given, and leaves the others as they are. */
+  saveKept(change: Partial<KeptSettings>): Promise<void>
   /** Lets the user pick a color table file. Null when they picked none. `error` is a sentence for the user. */
   openColorFile(): Promise<ColorFile | { error: string } | null>
   /** Lets the user choose where to save a color table file. False when they chose nowhere. */

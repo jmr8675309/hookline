@@ -1,6 +1,5 @@
-import { LENGTHS, type Player } from './player'
-
-const SPEEDS = [['Slow', 3], ['Normal', 6], ['Fast', 12]] as const
+import { LOOP_SPEEDS } from '../shared/kept'
+import { LENGTHS, type Player, type PlayerChoice } from './player'
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
@@ -9,20 +8,26 @@ function span(ms: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-/** Play controls and a time line. Each mark is one scan, placed by its time, so gaps in the data show. */
-export function createLoopBar(bar: HTMLElement, player: () => Player): () => void {
+/** Play controls and a time line. Each mark is one scan, placed by its time, so gaps in the data show. `chose` hears what the user picks, so that it can be kept. */
+export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (choice: Partial<PlayerChoice>) => void = () => {}): () => void {
   const part = <T extends HTMLElement>(name: string) => bar.querySelector<T>(`[data-testid="loop-${name}"]`)!
   const [play, track, note, live] = [part<HTMLButtonElement>('play'), part('track'), part('note'), part<HTMLButtonElement>('live')]
   const [length, speed] = [part<HTMLSelectElement>('length'), part<HTMLSelectElement>('speed')]
   length.append(...LENGTHS.map((n) => new Option(`${n} scans`, String(n))))
-  speed.append(...SPEEDS.map(([name, n]) => new Option(name, String(n))))
+  speed.append(...LOOP_SPEEDS.map(([name, n]) => new Option(name, String(n))))
   length.value = String(player().count)
   speed.value = String(player().perSecond)
 
   play.addEventListener('click', () => player().toggle())
   live.addEventListener('click', () => player().goLive())
-  length.addEventListener('change', () => player().setCount(Number(length.value)))
-  speed.addEventListener('change', () => { player().perSecond = Number(speed.value) })
+  length.addEventListener('change', () => {
+    player().setCount(Number(length.value))
+    chose({ loopScans: Number(length.value) })
+  })
+  speed.addEventListener('change', () => {
+    player().perSecond = Number(speed.value)
+    chose({ loopPerSecond: player().perSecond })
+  })
 
   /** Where each scan sits on the line, from 0 to 1. */
   const places = () => {

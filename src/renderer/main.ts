@@ -15,6 +15,7 @@ import { SteadyTime } from '../core/steady-time'
 import { buildAzimuthIndex } from '../core/sweep-texture'
 import type { Asked, MomentSweep, Product } from '../core/types'
 import type { Answer, HooklineApi, Picture, RadarStatus, ScanInfo, Site } from '../shared/api'
+import { FIRST_KEPT } from '../shared/kept'
 import { drawAlerts } from './alert-layer'
 import { createAlertPanel } from './alert-panel'
 import { createCard } from './card'
@@ -26,6 +27,7 @@ import { createControls } from './controls'
 import { showDisclaimer } from './disclaimer'
 import { isEmpty } from './empty'
 import { drawFlashes } from './flash-layer'
+import { createKeptStore } from './kept-store'
 import { createLayersMenu } from './layers-menu'
 import { drawLegend } from './legend'
 import { createLoopBar } from './loop-bar'
@@ -154,14 +156,19 @@ async function start(): Promise<void> {
       colors.hold(null)
     }, () => {}), READ_AGAIN_MS)
   }
-  unsaved = () => colors.flush()
+  // What else was set the last time. When it cannot be read, a first start's values are used and nothing on disk is touched: only what is changed is written.
+  const kept = createKeptStore(await window.hookline.loadKept().catch((error) => {
+    console.warn('What was set the last time could not be read:', error)
+    return FIRST_KEPT
+  }), (change) => window.hookline.saveKept(change), (error) => console.warn('What was set could not be saved:', error))
+  unsaved = async () => void (await Promise.all([colors.flush(), kept.flush()]))
   const warningColor = (kind: Alert['kind']) => warningColorOf(colors.get(), kind)
   let sites: Site[] = []
   let site: Site | null = null
   let scan: ScanInfo | null = null
   /** Stays when the scan itself is no longer held. */
   let newestId: string | null = null
-  let wanted: WantedTilt = { elevationDeg: 0.5, far: false }
+  let wanted: WantedTilt = kept.get().tilt
   let tilt = -1
   /** The product of each map, and what has to be asked for to draw them. */
   let products = shownProducts(view)
@@ -235,10 +242,12 @@ async function start(): Promise<void> {
     // Moved aside, so that the panel does not cover it. Several maps have no room for that.
     goTo: ({ lon, lat }) => void map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 8 + zoomOut()), offset: [view.panes === 1 ? -PANEL_WIDTH / 2 : 0, 0] }),
     opened: () => { warnings.close(); colorsPanel.close() },
+    parts: kept.get().stormParts, switched: (stormParts) => kept.set({ stormParts }),
   })
   const warnings = createAlertPanel({
     opened: () => { storms.close(); colorsPanel.close() },
     color: warningColor,
+    hidden: kept.get().hiddenKinds, hid: (hiddenKinds) => kept.set({ hiddenKinds }),
     panel: el('alerts'), button: el('alerts-open'), notice: el('alert-notice'),
     changed: (alerts, selected) => {
       outlines = { alerts, selected }
@@ -263,6 +272,7 @@ async function start(): Promise<void> {
     tilt: (index) => {
       const { elevationDeg, far = false } = scan!.tilts[index]!
       wanted = { elevationDeg, far }
+      kept.set({ tilt: wanted })
       choseMs = performance.now()
       refresh()
     },
@@ -335,8 +345,8 @@ async function start(): Promise<void> {
       showAge()
       showLoop()
     },
-  })
-  const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player)
+  }, kept.get())
+  const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player, (choice) => kept.set(choice))
   const colorsPanel = createColorsPanel({
     panel: el('colors'), button: el('colors-open'), store: colors,
     look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite, others: products.filter((_, i) => i !== active) }),

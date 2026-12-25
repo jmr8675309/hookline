@@ -1,6 +1,7 @@
 import { infoOf } from '../core/products/catalog'
 import type { Asked } from '../core/types'
 import type { FrameAnswer, FrameInfo, Picture } from '../shared/api'
+import { FIRST_KEPT, LOOP_LENGTHS, type KeptSettings } from '../shared/kept'
 import { retryWait } from './retry'
 
 const AT_ONCE = 6
@@ -14,7 +15,7 @@ const REST = 4
 const PICTURE_BYTES = 720 * 1832 * 2
 const MOST_BYTES = 440_000_000
 /** The lengths to choose from, in scans. */
-export const LENGTHS = [10, 20, 40, 80]
+export const LENGTHS = LOOP_LENGTHS
 
 /** How many scans fit in memory with this many different products. */
 export const mostScans = (products: number): number => Math.floor(MOST_BYTES / PICTURE_BYTES / Math.max(1, products))
@@ -31,6 +32,8 @@ export interface PlayerFrame extends FrameInfo {
   live?: true
 }
 export interface PlayerView { products: readonly Asked[]; elevationDeg: number; far: boolean }
+/** What the user chooses about a loop, under the names it is kept by. */
+export type PlayerChoice = Pick<KeptSettings, 'loopScans' | 'loopPerSecond'>
 
 export interface PlayerDeps {
   list(count: number): Promise<FrameInfo[]>
@@ -53,9 +56,9 @@ export class Player {
   /** The scan on screen. */
   at: string | null = null
   playing = false
-  perSecond = 6
+  perSecond: number
   /** As chosen. See `count`. */
-  private chosenCount = 10
+  private chosenCount: number
   private newest: string | null = null
   /** When the newest scan began, if the radar is still making it. */
   private liveSince: number | null = null
@@ -77,7 +80,11 @@ export class Player {
   /** Moves asked for before the list had arrived. */
   private owedSteps = 0
 
-  constructor(private readonly deps: PlayerDeps) {}
+  /** `first`: the length and the speed that were chosen before, as they were kept. */
+  constructor(private readonly deps: PlayerDeps, first: PlayerChoice = FIRST_KEPT) {
+    this.chosenCount = first.loopScans
+    this.perSecond = first.loopPerSecond
+  }
 
   /** How many scans the loop holds: as chosen, unless that many would not fit in memory. */
   get count(): number {

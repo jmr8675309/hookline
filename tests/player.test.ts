@@ -520,6 +520,49 @@ describe('Player', () => {
     })
   })
 
+  describe('with the length and the speed that were kept', () => {
+    const make = (first?: { loopScans: number; loopPerSecond: number }) => {
+      const asked: number[] = []
+      const shown: string[] = []
+      const player = new Player({
+        list: async (count) => { asked.push(count); return frames(...Array.from({ length: 80 }, (_, i) => i + 1)).slice(-count) },
+        load: async (id, moment) => frameOf(id, moment),
+        show: (frame) => void shown.push(frame.id),
+        live() {},
+        changed() {},
+      }, first)
+      player.setView(tilt('REF'))
+      return { player, asked, shown }
+    }
+
+    it('starts as on a first start when nothing was kept', async () => {
+      const t = make()
+      expect([t.player.count, t.player.perSecond]).toEqual([10, 6])
+    })
+
+    it('asks for a loop of the kept length and plays it at the kept speed', async () => {
+      const t = make({ loopScans: 40, loopPerSecond: 12 })
+      expect([t.player.count, t.player.perSecond]).toEqual([40, 12])
+      t.player.newScan('s80')
+      t.player.toggle()
+      await settle()
+      expect(t.asked).toEqual([40])
+      expect(t.player.frames).toHaveLength(40)
+      t.shown.length = 0
+      // Twelve a second: six more in half a second.
+      await vi.advanceTimersByTimeAsync(500)
+      expect(t.shown).toHaveLength(6)
+    })
+
+    it('holds fewer scans than were kept when that many do not fit with several maps', async () => {
+      const t = make({ loopScans: 80, loopPerSecond: 6 })
+      t.player.setView(tilt('REF', 'VEL', 'ZDR', 'RHO'))
+      expect(t.player.count).toBe(40)
+      t.player.setView(tilt('REF'))
+      expect(t.player.count).toBe(80)
+    })
+  })
+
   describe('while the newest scan is still being made', () => {
     it('gives it the newest place in the loop, which the app draws itself', async () => {
       const t = setup()

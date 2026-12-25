@@ -1,6 +1,7 @@
 import { SteadyTime } from '../core/steady-time'
 import { STORM_PARTS, countParts, describeGone, hasTvs, partName, stormFacts, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
+import { FIRST_KEPT } from '../shared/kept'
 import { make, refill } from './dom'
 
 /** The main process drops old storms too. This one also works if it falls silent. */
@@ -16,11 +17,15 @@ export interface StormPanelDeps {
   changed(view: StormView, shown: ReadonlySet<StormPart>, selected: string | null, simple: boolean): void
   goTo(storm: Storm): void
   opened(): void
+  /** The switches that are on at the start, as they were kept. */
+  parts?: readonly StormPart[]
+  /** A switch was changed: all that are on now, so that they can be kept. */
+  switched?(parts: StormPart[]): void
 }
 
 /** The storms of the chosen radar: what to show, the list, and the details of one. */
-export function createStormPanel({ panel, button, notice, changed, goTo, opened }: StormPanelDeps) {
-  const shown = new Set<StormPart>(STORM_PARTS.filter((p) => p.on).map((p) => p.part))
+export function createStormPanel({ panel, button, notice, changed, goTo, opened, parts = FIRST_KEPT.stormParts, switched }: StormPanelDeps) {
+  const shown = new Set<StormPart>(parts)
   let status: StormStatus | null = null
   let time: SteadyTime | null = null
   let picked: string | null = null
@@ -98,7 +103,11 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
       const input = make('input', '', `part-${part}`)
       input.type = 'checkbox'
       input.checked = shown.has(part)
-      input.addEventListener('change', () => { input.checked ? shown.add(part) : shown.delete(part); update() })
+      input.addEventListener('change', () => {
+        input.checked ? shown.add(part) : shown.delete(part)
+        switched?.(STORM_PARTS.map((p) => p.part).filter((p) => shown.has(p)))
+        update()
+      })
       label.append(input, make('span', partName(part, simple)), make('b', status?.timeMs != null ? String(counts![part]) : ''))
       box.append(label)
     }

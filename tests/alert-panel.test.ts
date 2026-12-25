@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ALERT_KINDS, NOT_SHOWN, type Alert, type AlertKind, type Outline } from '../src/core/alerts'
-import { createAlertPanel, type AlertPlace } from '../src/renderer/alert-panel'
+import { createAlertPanel, type AlertPanelDeps, type AlertPlace } from '../src/renderer/alert-panel'
 import type { AlertStatus } from '../src/shared/api'
 
 /** As much of a page as the panel uses. Node has none. */
@@ -87,14 +87,14 @@ const KTLX: AlertPlace = { id: 'KTLX', lat: 35.33305, lon: -97.27775 }
 const FAR = { area: 'Far County, NY', rings: [box(-75, 42)] }
 
 /** The panel on a page of its own, closed, as at the start. `radar`: the one that is chosen, if any. */
-function open(radar: AlertPlace | null = KTLX) {
+function open(radar: AlertPlace | null = KTLX, more: Partial<AlertPanelDeps> = {}) {
   const [panel, button, notice] = [new El('aside'), new El('button'), new El('p')]
   panel.hidden = true
   button.append(new El('b'))
   const drawn: { alerts: Outline[]; selected: string | null }[] = []
   const made = createAlertPanel({
     panel: panel as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, notice: notice as unknown as HTMLElement,
-    changed: (alerts, selected) => void drawn.push({ alerts, selected }), goTo() {}, opened() {},
+    changed: (alerts, selected) => void drawn.push({ alerts, selected }), goTo() {}, opened() {}, ...more,
   })
   made.setPlace(radar)
   const find = (testid: string) => panel.querySelector(`[data-testid="${testid}"]`)
@@ -115,6 +115,34 @@ function open(radar: AlertPlace | null = KTLX) {
   }
   return { panel, button, notice, made, drawn, find, get, send, tick, count, toggle: () => button.fire('click'), items: () => panel.querySelectorAll('[data-testid="alert-item"]') }
 }
+
+describe('the kinds that were hidden the last time', () => {
+  it('are hidden again, and no other kind is', () => {
+    const t = open(KTLX, { hidden: ['severe', 'marine'] })
+    t.send([alert('tornado'), alert('severe'), alert('marine'), alert('flood')])
+    expect(t.drawn.at(-1)!.alerts.map((a) => a.kind)).toEqual(['tornado', 'flood'])
+    expect(t.count()).toBe('2 +2 hidden')
+    t.toggle()
+    expect(ALERT_KINDS.filter(({ kind }) => !t.get(`kind-${kind}`).checked).map((k) => k.kind)).toEqual(['severe', 'marine'])
+  })
+
+  it('are only river and area floods when nothing was kept', () => {
+    const t = open()
+    t.toggle()
+    expect(ALERT_KINDS.filter(({ kind }) => !t.get(`kind-${kind}`).checked).map((k) => k.kind)).toEqual(['flood'])
+  })
+
+  it('are told, all of them and in one order, each time a switch is changed', () => {
+    const told: AlertKind[][] = []
+    const t = open(KTLX, { hid: (kinds) => void told.push(kinds) })
+    t.toggle()
+    expect(told).toEqual([])
+    t.tick('kind-tornado', false)
+    t.tick('kind-flood', true)
+    t.tick('kind-flood', false)
+    expect(told).toEqual([['tornado', 'flood'], ['tornado'], ['tornado', 'flood']])
+  })
+})
 
 describe('what the panel leaves out', () => {
   it('is said in one line under the kind switches, whatever is in the list', () => {

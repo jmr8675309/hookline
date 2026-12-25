@@ -14,6 +14,7 @@ import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
+import { keptSettings } from './kept-settings'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
 import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type LatestKeyOptions } from './feeds/level2'
@@ -242,6 +243,13 @@ handle('view:save', async (settings: unknown) => {
 handle('colors:load', async () => cleanColors(((await readJsonSurely(dataFile('settings.json'))) as { colors?: unknown } | null)?.colors))
 // Whatever the page sends is cleaned first, so that the file never holds anything else.
 handle('colors:save', async (colors: unknown) => updateJson(dataFile('settings.json'), { colors: cleanColors(colors) }))
+// What the page sends is checked one value at a time, and only what is as it should be is taken over.
+const kept = keptSettings(
+  async () => ((await readJsonSurely(dataFile('settings.json'))) as { kept?: unknown } | null)?.kept,
+  (all) => updateJson(dataFile('settings.json'), { kept: all }),
+)
+handle('kept:load', () => kept.load())
+handle('kept:save', (change: unknown) => kept.save(change))
 /** What the two dialogs for color table files offer. */
 const COLOR_FILES = [{ name: 'Color tables', extensions: ['pal'] }, { name: 'All files', extensions: ['*'] }]
 // Every failure of these two comes back as a sentence for the user. An error that is thrown would reach them as "Error invoking remote method".
