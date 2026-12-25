@@ -160,6 +160,13 @@ export function graphicsStatus(raw: unknown): GraphicsStatus | null {
 }
 
 /**
+ * The most pixels a map's canvas may have each way. This is MapLibre's own default, kept on purpose: it also
+ * limits the work for each frame on screens that are more than 4096 pixels wide, such as a 5K screen, where one
+ * map is then drawn a little less sharp. See `createMap`.
+ */
+export const MAP_CANVAS_LIMIT = 4096
+
+/**
  * The pixel ratio a map is really drawn with: its canvas against the box it fills. MapLibre draws
  * with fewer pixels than the screen has when the canvas would pass its largest size, and what
  * it answers when asked is the ratio it was asked for. A canvas within a pixel of the screen's

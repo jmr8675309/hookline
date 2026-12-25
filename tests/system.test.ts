@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, onRatioChange, ratioToSet, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
+import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, MAP_CANVAS_LIMIT, onRatioChange, ratioToSet, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
 
 // Names as real drivers give them.
 const NVIDIA = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)'
@@ -274,6 +274,17 @@ describe('the pixel ratio a map is really drawn with', () => {
     expect(drawnRatioOf(4096, 2240, 2)).toBeCloseTo(1.83, 2) // A 24-inch iMac.
     expect(drawnRatioOf(4096, 4200, 1)).toBeCloseTo(0.975, 3)
     expect(drawnRatioOf(1512, 1512, 2)).toBe(1)
+  })
+
+  it('is what the line for bug reports gives for each Mac screen that is wider than the largest canvas', () => {
+    // Raising the limit makes these screens sharp, and makes each frame up to 56% more work there. Measure on a Mac first.
+    expect(MAP_CANVAS_LIMIT).toBe(4096)
+    const line = (points: number) => bugReport(mac(), drawing({ drawnRatio: drawnRatioOf(MAP_CANVAS_LIMIT, points, 2), canvas: { width: MAP_CANVAS_LIMIT, height: 2000 } }))
+    expect(line(2560)).toContain('drawn at 1.6 of pixel ratio 2') // A Studio Display, a 27-inch iMac.
+    expect(line(2240)).toContain('drawn at 1.83 of pixel ratio 2') // A 24-inch iMac.
+    expect(line(2056)).toContain('drawn at 1.99 of pixel ratio 2') // A 16-inch MacBook Pro set to More Space.
+    // The MacBooks' own screens at their usual setting stay under it.
+    expect(bugReport(mac(), drawing({ drawnRatio: drawnRatioOf(3456, 1728, 2), canvas: { width: 3456, height: 1976 } }))).toContain('1 map of 3456 x 1976 pixels, at pixel ratio 2')
   })
 
   it('is taken as the screen\'s while the map has no size', () => {

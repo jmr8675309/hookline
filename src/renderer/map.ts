@@ -1,6 +1,7 @@
 import { Map as MapView, setWorkerUrl, type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { MAP_CANVAS_LIMIT } from '../core/system'
 import { HOME_VIEW } from '../shared/view'
 import { TileWatch } from './tile-watch'
 
@@ -76,6 +77,11 @@ export function createMap(container: HTMLElement, zoomOut: number, install: (map
     pitchWithRotate: false,
     touchPitch: false,
     attributionControl: { compact: false },
+    // MapLibre's default, written out because it is a choice. On a screen more than 4096 device pixels wide (a 5K
+    // screen, a 24-inch iMac) one map is drawn with fewer pixels than the screen has and stretched, so it is a little
+    // soft there. It is kept as a limit on the work for each frame until a frame rate has been measured on Apple
+    // graphics at Retina size. About says when it takes hold: "drawn at 1.6 of pixel ratio 2".
+    maxCanvasSize: [MAP_CANVAS_LIMIT, MAP_CANVAS_LIMIT],
   })
   map.touchZoomRotate.disableRotation()
   map.keyboard.disableRotation()

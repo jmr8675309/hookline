@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { colorAt, PALETTES } from '../src/core/colors'
 import type { Product } from '../src/core/types'
-import { asked, changeAnswer, countOf, drawn, KTLX, openFake, scanInfo, sendStatus } from './fake'
+import { MAP_CANVAS_LIMIT } from '../src/core/system'
+import { asked, changeAnswer, countOf, drawn, KTLX, openFake, scanInfo, sendStatus, setSize } from './fake'
 
 const FOUR: Product[] = ['REF', 'CLEAN', 'RHO', 'ZDR']
 const past = [{ minutesOld: 40, code: 110 }, { minutesOld: 20, code: 150 }, { minutesOld: 1, code: 210 }]
@@ -93,6 +94,28 @@ test('the line for bug reports gives the size of one map when there are several'
     return { width: Math.round(pane.clientWidth * devicePixelRatio), height: Math.round(pane.clientHeight * devicePixelRatio), ratio: devicePixelRatio }
   })
   await expect(page.getByTestId('about-system')).toContainText(` · map: 4 maps of ${one.width} x ${one.height} pixels each, at pixel ratio ${one.ratio} · `)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('one map across a very wide window stops at the largest canvas, and the line for bug reports says so', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
+  // Wider than the largest canvas, as a 5K screen is in device pixels. The test window has one pixel for each point.
+  await setSize(app, MAP_CANVAS_LIMIT + 104, 800)
+  const canvas = () => page.evaluate(() => {
+    const drawn = document.querySelector<HTMLCanvasElement>('#view canvas')!
+    return { width: drawn.width, height: drawn.height, shown: drawn.clientWidth, box: document.querySelector<HTMLElement>('#view')!.clientWidth, ratio: devicePixelRatio }
+  })
+  await expect.poll(async () => (await canvas()).box).toBeGreaterThan(MAP_CANVAS_LIMIT)
+  await expect.poll(async () => (await canvas()).width).toBe(MAP_CANVAS_LIMIT)
+  const { width, height, shown, box, ratio } = await canvas()
+  expect(ratio).toBe(1)
+  // Fewer pixels, stretched over the whole map.
+  expect(shown).toBe(box)
+  await page.getByTestId('about-open').click()
+  const drawnAt = String(Math.round((MAP_CANVAS_LIMIT / box) * 100) / 100)
+  expect(Number(drawnAt)).toBeLessThan(1)
+  await expect(page.getByTestId('about-system')).toContainText(` · map: 1 map of ${width} x ${height} pixels, drawn at ${drawnAt} of pixel ratio 1 · `)
   expect(errors).toEqual([])
   await app.close()
 })
