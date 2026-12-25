@@ -184,6 +184,7 @@ refute were dropped.
 | `npm run e2e` (window tests, hidden window) | 217 passed, none failed, 1 skipped (it needs the packaged app, see the next row). 0.1.0 had 139 passed, 1 failed. An earlier full run on this branch had 1 failure, which was a real fault: a menu could open outside a window that had been made narrower. Fixed in `b6c47b8`. |
 | The packaged Windows app on live radar (`e2e/packed.spec.ts`) | Passed. It drew live radar with 4 maps, then with 4 maps and with 1 map at pixel ratio 2 (2880 x 1640 pixels), at 60 to 62 frames a second on this PC. The path for a computer without a graphics card passed 3 times of 3. |
 | `node scripts/check-accuracy.ts` on live data | Reflectivity: 30,727 of 30,727 gates at KBOX and 49,821 of 49,821 at TJUA within 1 dB. Velocity, new: 99.95% of 355,376 gates at TJUA and 98.67% of 59,696 gates at KBOX within 2 m/s of the radar's own unfolded velocity; the rest are off by whole wraps. |
+| The Downloads workflow, started by hand on the branch on GitHub ([the run](https://github.com/jmr8675309/hookline/actions/runs/51850674108)), nothing released | All three builds passed. On both Macs 2,028 unit tests passed and 1 was skipped (Windows only). On the Apple-chip Mac (macOS 15.8.3, a virtual M1, drawn by Apple's Metal) the finished app in a shown window moved the map at 57 frames a second with 4 maps and at 61 with one map of 2048 x 1146 pixels at pixel ratio 2. The Intel Mac, which has no graphics card, opened the app and loaded live radar. Both `.dmg` files opened and passed. This was run after the rest of Part E was written. |
 | Pictures of the real app | 55 pictures on live data from KBOX and 55 from TJUA (San Juan), by `scripts/review-shots.ts`. No page errors. First picture 6.5 seconds after the start at KBOX, as before (6.6). KBOX had no storms on the afternoon of the 25th, so the storm table, the storm list and storm-relative velocity were photographed at TJUA, which had 12. A chosen set is in `docs/review/after/`; files that begin with `tjua-` are from San Juan. |
 
 ### What changed, in plain words
@@ -251,7 +252,7 @@ The same scale. Where a score did not move, that is said.
 | | Before | After | Why |
 |---|---|---|---|
 | Accuracy | 6 | 7 | The words now match what the radar knows (D7, D8, D16, D33, D34, D35), and the ends of the legends say when data goes further (D17, D18). Velocity is now compared with the radar's own, and that found a fault that is **not fixed**: at long range Hookline unfolds some gates the radar's own does not, up to 1.8% of the lowest tilt at KENX and 1.3% at KBOX today. KDP, VIL and echo tops made by Hookline are still unproven in strong storms. |
-| Speed | 4 | 5 | Real gains in loops (D29, D31) and in small things (D20, D21, D47). On this PC a single product draws as fast as before (16 to 640 ms, the slow ones are downloads), and the packaged app held 60 frames a second with a Retina-size canvas. But the score was low because of the Mac, and **the Mac is still not measured**. What changed is that the app now says what it runs on and how fast the map moved, so the next report from a Mac will name the cause. Several maps still copy the picture more often than needed (D30 partly, L4). |
+| Speed | 4 | 6 | Raised from 5 after GitHub's Apple-chip Mac moved the map at 57 to 61 frames a second in a shown window. It is not higher because the owner's own Mac, where 0.1.0 crawled, is still not measured. Real gains in loops (D29, D31) and in small things (D20, D21, D47). On this PC a single product draws as fast as before (16 to 640 ms, the slow ones are downloads), and the packaged app held 60 frames a second with a Retina-size canvas. But the score was low because of the Mac, and **the Mac is still not measured**. What changed is that the app now says what it runs on and how fast the map moved, so the next report from a Mac will name the cause. Several maps still copy the picture more often than needed (D30 partly, L4). |
 | Readability | 5 | 7 | Legends, time zones, outline colors and the color-blind palettes. The usual palette still gets darker above 42 dBZ (D3 is only partly done: the honest palettes are a choice, not the start). Nothing was seen by eye in a visible window or with a Mac's fonts. |
 | Ease for beginners | 6 | 7 | D22, D23, D24, D36, D37, D38 and the simple Colors panel. No beginner has tried it; this is judged from the screens. The simple view still shows six products whose pictures need explaining. |
 | Depth for experts | 5 | 7 | D25, D26, D27, D43, D44, D45, D46. Still missing: a tilt, a radar or a place per map (L1), cross sections, and everything in phases 4 to 10 of the plan. |
@@ -272,7 +273,7 @@ The same scale. Where a score did not move, that is said.
 
 ### What could not be checked
 
-- **A Mac**, in any way. Not the app, not the tests, not the fonts.
+- **A Mac in front of a person.** GitHub's Macs built it, ran the unit tests and opened the finished app (see the checks above), but nobody looked at it: not the fonts, not the menu bar, not the Dock. And those are virtual Macs with macOS 15, not an M5 with macOS 27.
 - **A visible window.** All tests and pictures used the hidden one. Hover, the system's color picker and the file windows for `.pal` files were not seen.
 - **The Windows installer.** Not run by this review. (The owner has 0.1.0 installed, so it has run at least once.)
 - **Severe weather.** No tornado, severe thunderstorm or flash flood warning was in effect on the afternoon of the 25th, and no storm had hail or rotation.
@@ -282,7 +283,7 @@ The same scale. Where a score did not move, that is said.
 
 ### The Mac
 
-No Mac was at hand, so this part is reasoning and preparation, not proof.
+No Mac was at hand while the work was done, so most of this part is reasoning and preparation. The one piece of proof came at the very end, from GitHub's Macs, and is in the checks above: the Apple-chip build draws at full speed there. That makes a fault in the drawing code less likely and the wrong file, or something particular to the owner's Mac, more likely.
 
 *Why it was slow.* Reading the drawing code found no path that is slow on Apple graphics with one
 map: nothing is read back from the graphics card, nothing repaints without a reason, and the

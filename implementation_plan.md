@@ -19,15 +19,16 @@ Electron's `LICENSES.chromium.html` (phase 11).
   one. It needs the same version in `package.json` and notes in `docs/releases/0.2.0.md` (a draft is there).
 - **The branch `review-and-colors`** holds an outside review of 0.1.0 and the fixes that followed: `docs/review.md`.
   It adds the Colors panel, legends with values, time zones and UTC, units, a storm table, a choice of storm
-  movement, radar search, loop speed, settings that are kept, and about fifty smaller fixes. It was not pushed
-  when this was written.
+  movement, radar search, loop speed, settings that are kept, and about fifty smaller fixes. It was pushed on
+  December 25, with no tag.
 - **Open problem, still:** on an Apple M5 Mac with macOS 27, 0.1.0 moved the map at about one frame a second.
   The cause is not known. Two causes fit: the Intel (x64) file running translated on the Apple chip, or the map
   drawn without the graphics card. The app now says on the map when either is the case, and About ends with a
-  line for bug reports that tells them apart. **Nothing on the branch has run on a Mac.** `docs/mac-check.md`
-  says what to run and look at there.
+  line for bug reports that tells them apart. GitHub's Macs built and tested the branch on December 25: on the
+  Apple-chip one the finished app moved the map at 57 to 61 frames a second in a shown window. **No person has
+  seen it on a Mac.** `docs/mac-check.md` says what to run and look at there.
 - GitHub's Macs can now open the finished app in a shown window at Retina sharpness, and open the `.dmg`. Both
-  steps are new, have never run, and cannot stop a release. Starting the Downloads workflow by hand on the branch
+  steps ran once and passed. They still cannot stop a release. Starting the Downloads workflow by hand on the branch
   runs them without releasing anything.
 - The Windows installer was not run by the review.
 - Found and not fixed: Hookline's own unfolded velocity differs from the radar's own at long range in up to

@@ -1,11 +1,33 @@
 # Checking Hookline on a Mac
 
 Written on December 25, 2026, for whoever sits at a Mac with this branch (`review-and-colors`).
-Everything on the branch was written and tested on a Windows PC. No part of it has run on a Mac.
-This page says what to run, what to look at, and how to read what the app says about itself.
+Everything on the branch was written and tested on a Windows PC. Since then GitHub's Macs have built and
+tested it once (see the next section). No person has seen it on a Mac yet. This page says what to run, what
+to look at, and how to read what the app says about itself.
 
 The background is in `docs/review.md` (Part E has a section on the Mac) and in
 `implementation_plan.md` ("Where things stand").
+
+## What GitHub's Macs showed (December 25, 2026)
+
+The Downloads workflow was started by hand on the branch at commit `4a722a6`: [the run](https://github.com/jmr8675309/hookline/actions/runs/51850674108).
+It released nothing. All three builds passed, and so did both new Mac steps.
+
+- **Unit tests on both Macs:** 2,028 passed, 1 skipped (it is for Windows only).
+- **Apple chip** (macOS 15.8.3, "Apple M1 (Virtual)", drawn by "ANGLE Metal Renderer: Apple Paravirtual device"),
+  the finished app in a **shown window** on live radar: 57 frames a second with 4 maps, 57 with 4 maps at
+  pixel ratio 2, and 61 with one map of 2048 x 1146 pixels at pixel ratio 2. In the hidden window it read
+  32 to 52. No graphics process crashed, and the page worked 3 ms at most in a slow frame.
+- **The first window** came out 1024 x 653 on that Mac's 1024 x 768 screen, so the new sizing ran and kept the
+  window inside the free part of the screen.
+- **Intel Mac** (no graphics card): the app opened, said that it cannot draw the map, and loaded live radar and
+  the satellite picture, hidden and shown.
+- **The `.dmg`** of both: the seal is whole, the app inside is made for the right chip, and it opens and passes
+  the same test straight from the file.
+
+What this does and does not say: the `arm64` build draws at full speed with Apple's Metal graphics on macOS 15,
+in a virtual machine. It says nothing certain about an M5 with macOS 27. But it makes the first cause below
+more likely than a fault in the drawing code.
 
 ## The open question
 
