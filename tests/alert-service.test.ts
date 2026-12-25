@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { isActive } from '../src/core/alerts'
+import { SleepClocks } from '../src/core/steady-time'
 import { AlertService } from '../src/main/alert-service'
 import type { AlertStatus } from '../src/shared/api'
 
@@ -9,18 +11,30 @@ function setup(replies: (() => Promise<Response>)[]) {
   const seen: AlertStatus[] = []
   const waits: { ms: number; run: () => void; cancelled: boolean }[] = []
   const urls: string[] = []
-  const pc = { wall: 100, steady: 0 }
+  /** `up`: the time since the PC was switched on, which goes on while it sleeps. */
+  const pc = { wall: 100, steady: 0, up: 50_000 }
+  const clocks = new SleepClocks(() => pc.up, { wall: () => pc.wall, steady: () => pc.steady })
+  /**
+   * The steady clock stands still meanwhile, as on Linux. `upStops`: so does the time since
+   * switching on. `clockMovedMs`: the PC's clock was changed by this much while it slept.
+   */
+  const sleep = (ms: number, { upStops = false, clockMovedMs = 0 } = {}) => {
+    clocks.suspend()
+    pc.wall += ms + clockMovedMs
+    if (!upStops) pc.up += ms
+    clocks.resume()
+  }
   const service = new AlertService({
     fetch: (async (url: string, init: RequestInit) => {
       urls.push(url)
       init.signal!.throwIfAborted()
       return (replies.length > 1 ? replies.shift()! : replies[0]!)()
     }) as unknown as typeof fetch,
-    clocks: { wall: () => pc.wall, steady: () => pc.steady },
+    clocks,
     emit: (s) => void seen.push(s),
     after: (ms, run) => { const w = { ms, run, cancelled: false }; waits.push(w); return () => { w.cancelled = true } },
   })
-  return { service, seen, waits, urls, pc, tick: (ms: number) => { pc.wall += ms; pc.steady += ms }, last: () => seen.at(-1)! }
+  return { service, seen, waits, urls, pc, sleep, tick: (ms: number) => { pc.wall += ms; pc.steady += ms; pc.up += ms }, last: () => seen.at(-1)! }
 }
 const T = Date.UTC(2026, 11, 24, 22, 10)
 const HOUR = 3_600_000
@@ -113,4 +127,95 @@ it('checks at once when the PC wakes up, also when an older check is still open'
   await settle()
   expect(t.last().alerts).toHaveLength(1)
   expect(t.waits).toHaveLength(1)
+})
+
+describe('after the PC has slept', () => {
+  const offline = async () => { throw new Error('offline') }
+  /** The one warning of these tests ends at 23:00. The last good reply came at 22:10. */
+  const stillOn = (status: AlertStatus) => status.alerts.filter((a) => isActive(a, status.atLeastMs))
+
+  it('a warning that ended meanwhile is over at once, also without a connection', async () => {
+    const t = setup([ok, offline])
+    t.service.start()
+    await settle()
+    expect(stillOn(t.last())).toHaveLength(1)
+    t.sleep(3 * HOUR)
+    const told = t.seen.length
+    t.service.refresh() // What the main process does when the PC wakes up.
+    expect(t.seen).toHaveLength(told + 1) // Told before any answer, which may never come.
+    expect(t.last().atLeastMs).toBeGreaterThanOrEqual(T + 3 * HOUR - 1000)
+    expect(t.last().atLeastMs).toBeLessThanOrEqual(T + 3 * HOUR)
+    expect(stillOn(t.last())).toHaveLength(0)
+    await settle()
+    expect(stillOn(t.last())).toHaveLength(0) // The failed check changes nothing about that.
+    expect(t.last()).toMatchObject({ agoMs: 3 * HOUR, missed: 1 })
+  })
+
+  it('a warning that still counts stays', async () => {
+    const t = setup([ok, offline])
+    t.service.start()
+    await settle()
+    t.sleep(40 * 60_000)
+    t.service.refresh()
+    expect(stillOn(t.last())).toHaveLength(1)
+    t.sleep(11 * 60_000)
+    t.service.refresh()
+    expect(stillOn(t.last())).toHaveLength(0)
+  })
+
+  it('a PC clock that was changed during the sleep ends nothing early', async () => {
+    const t = setup([ok, offline])
+    t.service.start()
+    await settle()
+    t.sleep(10 * 60_000, { clockMovedMs: 5 * HOUR })
+    t.service.refresh()
+    expect(t.last().atLeastMs).toBeLessThanOrEqual(T + 10 * 60_000)
+    expect(t.last().atLeastMs).toBeGreaterThanOrEqual(T + 10 * 60_000 - 1000)
+    expect(stillOn(t.last())).toHaveLength(1)
+    expect(t.last().nowMs).toBe(T + 5 * HOUR + 10 * 60_000) // The page calls it "may have ended".
+  })
+
+  it('nothing is taken away on a guess where no clock counted the sleep', async () => {
+    const t = setup([ok, offline])
+    t.service.start()
+    await settle()
+    t.sleep(3 * HOUR, { upStops: true })
+    t.service.refresh()
+    expect(t.last().atLeastMs).toBe(T)
+    expect(stillOn(t.last())).toHaveLength(1)
+  })
+
+  it('failed checks are tried again every few seconds at first, because the network takes a while to come back', async () => {
+    const t = setup([ok, offline, offline, offline, offline, offline, offline, ok])
+    t.service.start()
+    await settle()
+    expect(t.waits.at(-1)!.ms).toBe(30_000)
+    t.sleep(HOUR)
+    t.service.refresh()
+    const waits: number[] = []
+    for (let i = 0; i < 6; i++) {
+      await settle()
+      waits.push(t.waits.at(-1)!.ms)
+      t.waits.at(-1)!.run()
+    }
+    expect(waits).toEqual([3000, 3000, 3000, 3000, 30_000, 30_000])
+    await settle()
+    expect(t.last()).toMatchObject({ agoMs: 0, missed: 0 })
+    expect(t.waits.at(-1)!.ms).toBe(30_000)
+  })
+
+  it('the hurry ends with the first good answer', async () => {
+    const t = setup([ok, offline, ok, offline])
+    t.service.start()
+    await settle()
+    t.service.refresh()
+    await settle()
+    expect(t.waits.at(-1)!.ms).toBe(3000)
+    t.waits.at(-1)!.run()
+    await settle()
+    expect(t.waits.at(-1)!.ms).toBe(30_000)
+    t.waits.at(-1)!.run()
+    await settle()
+    expect(t.waits.at(-1)!.ms).toBe(30_000) // A failure long after waking up is in no hurry.
+  })
 })

@@ -35,6 +35,19 @@ it('draws a warning that has not started with a dashed line, and the others whol
   expect(t.layers.find((l) => l.id === 'radar-alerts-edge')!.filter).toBeUndefined()
 })
 
+it('draws a warning that may have ended dimly, edge and all', () => {
+  const t = fakeMap()
+  drawAlerts(t.map, [outline('sure'), outline('doubt', { faint: true })], null)
+  expect(t.features()).toMatchObject([{ faint: false }, { faint: true }])
+  const opacity = (id: string) => t.layers.find((l) => l.id === id)!.paint['line-opacity'] as [string, unknown, number, number]
+  for (const id of ['radar-alerts', 'radar-alerts-edge', 'radar-alerts-waiting']) {
+    const [op, when, dim, whole] = opacity(id)
+    expect([op, when]).toEqual(['case', ['get', 'faint']])
+    expect(dim).toBeLessThan(whole * 0.5)
+    expect(dim).toBeGreaterThan(0.15) // Still there to be seen.
+  }
+})
+
 it('changes the line of a warning in place when it starts', () => {
   const t = fakeMap()
   drawAlerts(t.map, [outline('later', { waiting: true })], null)

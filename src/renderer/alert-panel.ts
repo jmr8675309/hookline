@@ -86,8 +86,13 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   button.append(' ', more)
 
   const nowMs = () => time?.now() ?? Date.now()
-  /** The clocks disagree, for example after the PC's clock was changed. New data settles it. */
+  /**
+   * The clocks disagree, for example after the PC's clock was changed or after it slept. New
+   * data settles it. Until then such a warning stays, said to be in doubt: it is not counted,
+   * and its outline is dim.
+   */
   const maybeOver = (a: Alert) => !isActive(a, nowMs())
+  const counted = (list: Alert[]) => list.filter((a) => !maybeOver(a))
   /**
    * Sent ahead of its time. By the later of the two clocks: one that may have started
    * must not be passed off as still to come.
@@ -115,8 +120,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       }).filter((p, i, list) => list.findIndex((q) => q.alert.id === p.alert.id) === i)
     }
     const selected = picked[0]?.alert.id ?? null
-    const outlines: Outline[] = visible.map((a) => (waiting(a) ? { ...a, waiting: true } : a))
-    const key = JSON.stringify([outlines.map((a) => [a.id, a.waiting]), selected])
+    const outlines: Outline[] = visible.map((a) => (maybeOver(a) ? { ...a, faint: true } : waiting(a) ? { ...a, waiting: true } : a))
+    const key = JSON.stringify([outlines.map((a) => [a.id, a.waiting, a.faint]), selected])
     if (key !== drawn) {
       drawn = key
       changed(outlines, selected)
@@ -124,7 +129,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     showCount(known, visible)
     showNotice(visible.some((a) => a.rings.length > 0))
     // Only what is on show. Most changes are about warnings elsewhere.
-    const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => [a.kind, isNear(a)]), [...hidden], place?.id]
+    const content = picked.length > 0 ? null : [visible, known.map((a) => [a.kind, isNear(a), maybeOver(a)]), [...hidden], place?.id]
     const soon = (picked.length > 0 ? picked.map((p) => p.alert) : visible).map(waiting)
     const view = JSON.stringify([picked, content, soon, agoMs !== null, ended, past])
     if (!panel.hidden && view !== built) {
@@ -140,16 +145,16 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
    */
   function showCount(known: Alert[], visible: Alert[]): void {
     const loaded = agoMs !== null
-    const here = visible.filter(isNear)
-    const unseen = known.filter((a) => hidden.has(a.kind) && (!place || isNear(a))).length
+    const [here, anywhere] = [counted(visible.filter(isNear)), counted(visible)]
+    const unseen = counted(known.filter((a) => hidden.has(a.kind) && (!place || isNear(a)))).length
     const count = loaded && place ? String(here.length) : ''
-    const hints = loaded ? [place ? '' : `${visible.length} elsewhere`, unseen > 0 ? `+${unseen} hidden` : ''].filter(Boolean).join(' ') : ''
+    const hints = loaded ? [place ? '' : `${anywhere.length} elsewhere`, unseen > 0 ? `+${unseen} hidden` : ''].filter(Boolean).join(' ') : ''
     const b = button.querySelector('b')!
     if (b.textContent !== count) b.textContent = count
     if (more.textContent !== hints) more.textContent = hints
     more.hidden = hints === ''
     // For whoever wonders what the number counts.
-    const meaning = !loaded ? '' : place ? `${here.length} within reach of ${place.id}, ${visible.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
+    const meaning = !loaded ? '' : place ? `${here.length} within reach of ${place.id}, ${anywhere.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
     if (button.title !== meaning) button.title = meaning
     // The bar stays black and white. Only a tornado warning within reach gives the number a color.
     if (here.some((a) => a.kind === 'tornado')) button.style.setProperty('--kind', color('tornado'))
@@ -218,7 +223,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     const box = make('div')
     box.className = 'kinds'
     for (const { kind, name } of ALERT_KINDS) {
-      const count = known.filter((a) => a.kind === kind).length
+      const count = counted(known.filter((a) => a.kind === kind)).length
       const label = make('label')
       const input = make('input', '', `kind-${kind}`)
       input.type = 'checkbox'
@@ -241,7 +246,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       const [inKnown, inVisible] = [known.filter(isIn), visible.filter(isIn)]
       const title = make('h3', name, testid)
       title.className = 'reach'
-      title.append(' ', make('b', String(inVisible.length)))
+      title.append(' ', make('b', String(counted(inVisible).length)))
       return [title, ...(note ? [make('p', note, `${testid}-note`)] : []), ...hiddenNote(inKnown), list(inVisible)]
     }
     if (!place) return [make('p', 'Choose a radar to see which warnings are within its reach.', 'alerts-no-radar'), ...part('Elsewhere', 'alerts-far', () => true)]
@@ -253,7 +258,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
 
   /** At the top of a list, for whoever looks there for a warning that a switch keeps out. */
   function hiddenNote(known: Alert[]): HTMLElement[] {
-    const unseen = known.filter((a) => hidden.has(a.kind))
+    const unseen = counted(known.filter((a) => hidden.has(a.kind)))
     if (unseen.length === 0) return []
     const kinds = ALERT_KINDS.filter(({ kind }) => unseen.some((a) => a.kind === kind)).map((k) => k.name.toLowerCase())
     const [are, them] = unseen.length === 1 ? ['is', 'it'] : ['are', 'them']
@@ -267,6 +272,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       const item = make('button', '', 'alert-item')
       item.style.setProperty('--kind', color(a.kind))
       item.dataset['key'] = a.event
+      if (maybeOver(a)) item.dataset['over'] = 'maybe'
       item.append(make('strong', a.title), make('span', a.area), make('small', endsText(a)))
       if (a.rings.length === 0) item.append(make('small', place ? NOT_PLACED : NO_OUTLINE))
       item.addEventListener('click', () => { pick([a]); goTo(a) })

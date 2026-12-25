@@ -78,6 +78,8 @@ export interface Alert {
 export interface Outline extends Alert {
   /** Not in effect yet: a dashed line. */
   waiting?: boolean
+  /** May have ended, because the clocks disagree: a dim line. */
+  faint?: boolean
 }
 
 type Fields = Record<string, unknown>

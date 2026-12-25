@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALERT_KINDS, NOT_SHOWN, type Alert, type AlertKind } from '../src/core/alerts'
+import { ALERT_KINDS, NOT_SHOWN, type Alert, type AlertKind, type Outline } from '../src/core/alerts'
 import { createAlertPanel, type AlertPlace } from '../src/renderer/alert-panel'
 import type { AlertStatus } from '../src/shared/api'
 
@@ -91,7 +91,7 @@ function open(radar: AlertPlace | null = KTLX) {
   const [panel, button, notice] = [new El('aside'), new El('button'), new El('p')]
   panel.hidden = true
   button.append(new El('b'))
-  const drawn: { alerts: Alert[]; selected: string | null }[] = []
+  const drawn: { alerts: Outline[]; selected: string | null }[] = []
   const made = createAlertPanel({
     panel: panel as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, notice: notice as unknown as HTMLElement,
     changed: (alerts, selected) => void drawn.push({ alerts, selected }), goTo() {}, opened() {},
@@ -481,5 +481,70 @@ describe('warnings near the chosen radar and elsewhere', () => {
     t.send([alert('severe'), far('flash')])
     expect(t.drawn.at(-1)!.alerts).toHaveLength(2)
     expect(t.made.shown()).toHaveLength(2)
+  })
+})
+
+describe('a warning that may have ended', () => {
+  /** The PC's clock alone says that its time is up. The steady clock, which decides, does not. */
+  const doubt = (t: ReturnType<typeof open>) => {
+    vi.setSystemTime(Date.now() + HOUR)
+    vi.advanceTimersByTime(5000)
+    return t
+  }
+
+  it('stays on the map, drawn dimly', () => {
+    const t = open()
+    t.send([alert('tornado'), alert('severe', { endsMs: NOW + 3 * HOUR })])
+    expect(t.drawn.at(-1)!.alerts.some((a) => a.faint)).toBe(false)
+    doubt(t)
+    expect(t.drawn.at(-1)!.alerts).toMatchObject([{ kind: 'tornado', faint: true }, { kind: 'severe' }])
+    expect(t.drawn.at(-1)!.alerts[1]).not.toHaveProperty('faint')
+    expect(t.made.shown()).toHaveLength(2) // A click on it still opens it.
+  })
+
+  it('is kept out of the number on the bar, and no longer colors it', () => {
+    const t = open()
+    t.send([alert('tornado'), alert('severe', { endsMs: NOW + 3 * HOUR })])
+    expect(t.count()).toBe('2')
+    expect(t.button.style.getPropertyValue('--kind')).toBe('#ff2a1f')
+    doubt(t)
+    expect(t.count()).toBe('1')
+    expect(t.button.style.getPropertyValue('--kind')).toBe('')
+    expect(t.button.title).toBe('1 within reach of KTLX, 0 elsewhere')
+  })
+
+  it('is still in the list, said to be in doubt, and in none of the counts', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('tornado'), alert('flood')])
+    expect(t.count()).toBe('1 +1 hidden')
+    doubt(t)
+    expect(t.items()).toHaveLength(1)
+    expect(t.items()[0]!.querySelector('small')!.textContent).toMatch(/^Until .*, may have ended$/)
+    expect(t.items()[0]!.dataset['over']).toBe('maybe')
+    expect(t.get('alerts-near').querySelector('b')!.textContent).toBe('0')
+    expect(t.get('kind-tornado').parentElement!.querySelector('b')!.textContent).toBe('0')
+    expect(t.count()).toBe('0')
+    expect(t.find('alerts-hidden')).toBeNull()
+  })
+
+  it('counts again, whole, as soon as a new list settles it', () => {
+    const t = open()
+    t.send([alert('tornado')])
+    doubt(t)
+    expect(t.count()).toBe('0')
+    t.send([alert('tornado', { endsMs: Date.now() + 10 * MIN })])
+    expect(t.count()).toBe('1')
+    expect(t.drawn.at(-1)!.alerts[0]).not.toHaveProperty('faint')
+  })
+
+  it('goes for good once the clock that decides has reached its end, as after a sleep that was counted', () => {
+    const t = open()
+    t.send([alert('tornado')])
+    // What the main process tells when the PC wakes up without a connection: three hours have surely passed.
+    t.send([alert('tornado')], { agoMs: 3 * HOUR, missed: 1, nowMs: NOW + 3 * HOUR, atLeastMs: NOW + 3 * HOUR - 1000 })
+    expect(t.drawn.at(-1)!.alerts).toEqual([])
+    expect(t.count()).toBe('0')
+    expect(t.notice.textContent).toBe('Warnings were last updated 180 min ago. Newer ones may be missing.')
   })
 })

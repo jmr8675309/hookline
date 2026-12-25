@@ -178,6 +178,8 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 #alerts .reach b { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 #alerts ul + .reach, #alerts p + .reach { border-top: 1px solid var(--line); }
 #alerts ul:last-child li:last-child button { border-bottom: 0; }
+/* May have ended: not counted, dim on the map, and dim here. */
+#alerts [data-over] strong { color: var(--dim); font-weight: 400; }
 .panel ul button { width: 100%; display: grid; gap: 1px; border-left-color: var(--kind); border-bottom: 1px solid var(--line); }
 .panel strong { color: var(--text); font-weight: 600; }
 .panel li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

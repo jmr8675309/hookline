@@ -2,11 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session, s
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { availableParallelism } from 'node:os'
+import { availableParallelism, uptime } from 'node:os'
 import { MAX_COLOR_FILE_BYTES, colorFileName, decodeColorFile, withEnding } from '../core/color-file'
 import { cleanColors } from '../core/color-settings'
 import { MAX_PAL_BYTES } from '../core/pal-file'
 import { isSiteId } from '../core/sites'
+import { SleepClocks } from '../core/steady-time'
 import { PRODUCTS } from '../core/products/catalog'
 import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
@@ -166,8 +167,11 @@ const products = new ProductService({
   siteOf,
   nowMs: () => clock.now(),
 })
+/** For the warnings: which of them are over must not wait while the PC sleeps. */
+const awake = new SleepClocks(() => uptime() * 1000)
 const alerts = new AlertService({
   fetch: (url, init) => fetch(url, init),
+  clocks: awake,
   emit: (status) => tell('alerts:status', status),
   after,
 })
@@ -401,7 +405,9 @@ void app.whenReady().then(() => {
   protocol.handle('app', servePage)
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !pageMayLoad(details.url) }))
+  powerMonitor.on('suspend', () => awake.suspend())
   powerMonitor.on('resume', () => {
+    awake.resume() // First, so that the warnings are told the right time.
     for (const service of [radar, live, alerts, storms]) service.refresh()
   })
   openWindow()

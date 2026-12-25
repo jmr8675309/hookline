@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { colorOf, type Alert, type AlertKind } from '../src/core/alerts'
 import type { AlertStatus } from '../src/shared/api'
 import { countOf, KTLX, KVNX, openFake, sendAlerts, setSimple } from './fake'
-import { pixelOf } from './launch'
+import { freshProfile, launch, pixelOf } from './launch'
 
 const box = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
 const alert = (kind: AlertKind, more: Partial<Alert> = {}): Alert => ({
@@ -246,12 +246,41 @@ test('a change of the PC clock takes no warning away, and does not add time to o
   const { app, page } = await open([alert('tornado', { endsMs: Date.now() + 25 * 60_000 })])
   await page.mouse.click(...(await at(page, -96.7, 35.8)))
   await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/, 25 min left$/)
+  await page.waitForTimeout(1500) // The map moves a little to make room for the panel.
+  const whole = await countOf(app, page, rgb('tornado'))
   const move = (ms: number) => page.evaluate((ms) => { const real = Date.now.bind(Date); Date.now = () => real() + ms }, ms)
   await move(3_600_000)
   await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/, may have ended$/, { timeout: 8000 })
-  expect(await countOf(app, page, rgb('tornado'))).toBeGreaterThan(200)
+  // It may have ended, so it is still there to be read and clicked, but dim, and not counted.
+  // What is left of its color is the line beside the open text.
+  await expect.poll(() => countOf(app, page, rgb('tornado'))).toBeLessThan(whole - 200)
+  await expect(page.getByTestId('alerts-open')).toHaveText('Warnings 0')
+  await expect(page.getByTestId('alerts-open').locator('b')).toHaveCSS('color', 'rgb(240, 241, 242)')
   await move(-7_200_000)
   await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/, 25 min left$/, { timeout: 8000 })
+  await expect.poll(() => countOf(app, page, rgb('tornado'))).toBeGreaterThan(whole - 60)
+  await expect(page.getByTestId('alerts-open')).toHaveText('Warnings 1')
+  await app.close()
+})
+
+test('when the PC wakes up the page is told the time at once, before any answer from the feed', async () => {
+  const { app, page } = await launch(await freshProfile())
+  await page.locator('body[data-ready="true"]').waitFor()
+  const told = await app.evaluate(({ BrowserWindow, powerMonitor }) => {
+    const contents = BrowserWindow.getAllWindows()[0]!.webContents
+    const send = contents.send.bind(contents)
+    const seen: { nowMs: number; atLeastMs: number }[] = []
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (channel === 'alerts:status') seen.push(args[0] as { nowMs: number; atLeastMs: number })
+      send(channel, ...args)
+    }
+    // As the system says it. No answer can have come by the time these two lines are done.
+    powerMonitor.emit('suspend')
+    powerMonitor.emit('resume')
+    return seen
+  })
+  expect(told).toHaveLength(1)
+  expect(told[0]!.nowMs - told[0]!.atLeastMs).toBeLessThan(60_000) // Nothing was slept, so the two clocks still agree.
   await app.close()
 })
 
