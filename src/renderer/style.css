@@ -168,6 +168,7 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .kinds i { width: 14px; height: 3px; }
 .kinds b { margin-left: auto; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .kinds input { accent-color: var(--text); margin: 0; }
+.kinds small { margin-top: 8px; }
 .panel ul button { width: 100%; display: grid; gap: 1px; border-left-color: var(--kind); border-bottom: 1px solid var(--line); }
 .panel strong { color: var(--text); font-weight: 600; }
 .panel li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

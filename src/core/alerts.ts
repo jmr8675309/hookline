@@ -19,11 +19,17 @@ export const ALERT_KINDS: { kind: AlertKind; name: string; color: string; events
   { kind: 'flash', name: 'Flash flood', color: '#00e1ff', events: ['Flash Flood Warning'] },
   { kind: 'snow', name: 'Snow squall', color: '#afbefd', events: ['Snow Squall Warning'] },
   { kind: 'dust', name: 'Dust storm', color: '#b0996d', events: ['Dust Storm Warning', 'Dust Advisory'] },
-  { kind: 'marine', name: 'Marine', color: '#8f94ff', events: ['Special Marine Warning'] },
+  { kind: 'marine', name: 'Special marine', color: '#8f94ff', events: ['Special Marine Warning'] },
   { kind: 'statement', name: 'Special statement', color: '#b1a0b1', events: ['Special Weather Statement'] },
   { kind: 'flood', name: 'River and area flood', color: '#86a8bd', events: ['Flood Warning', 'Flood Advisory'] },
 ]
 export const ALERT_EVENTS = ALERT_KINDS.flatMap((k) => k.events)
+/**
+ * Said wherever the kinds are listed. Only the events above are asked for, so a blizzard or
+ * a hurricane warning never shows, and a list without one must not pass for "no warnings".
+ * The About text in index.html holds the same sentence.
+ */
+export const NOT_SHOWN = 'Hookline does not show watches, or winter, high wind, tropical, coastal and most marine warnings, among others. Look those up at weather.gov.'
 export const rankOf = (kind: AlertKind): number => ALERT_KINDS.findIndex((k) => k.kind === kind)
 export const colorOf = (kind: AlertKind): string => ALERT_KINDS[rankOf(kind)]!.color
 

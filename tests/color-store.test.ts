@@ -970,7 +970,7 @@ describe('the Colors panel', () => {
       pick(get('step-color-3'), severe)
       expect(colorAt(palette(), 50)).toBe(severe)
       expect(get('colors-clash').hidden).toBe(false)
-      expect(get('colors-clash').textContent).toBe('Severe thunderstorm and Marine outlines are hard to see over these colors. See the Warnings tab.')
+      expect(get('colors-clash').textContent).toBe('Severe thunderstorm and Special marine outlines are hard to see over these colors. See the Warnings tab.')
       click(get('colors-reset-slot'))
       expect(get('colors-clash').hidden).toBe(true)
       expect(get('colors-clash').textContent).toBe('')

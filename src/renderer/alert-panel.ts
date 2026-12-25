@@ -1,4 +1,4 @@
-import { ALERT_KINDS, colorOf, isActive, type Alert, type AlertKind } from '../core/alerts'
+import { ALERT_KINDS, NOT_SHOWN, colorOf, isActive, type Alert, type AlertKind } from '../core/alerts'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { make, refill } from './dom'
@@ -147,6 +147,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       label.append(input, swatch, make('span', name), make('b', agoMs !== null ? String(count) : ''))
       box.append(label)
     }
+    // Always in sight with the switches: an empty list is no all-clear for the kinds that are never asked for.
+    box.append(make('small', `Only these kinds are shown. ${NOT_SHOWN}`, 'alerts-not-shown'))
     return box
   }
 

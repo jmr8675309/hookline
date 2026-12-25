@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { colorOf, type Alert, type AlertKind } from '../src/core/alerts'
-import { countOf, KTLX, KVNX, openFake, sendAlerts } from './fake'
+import { countOf, KTLX, KVNX, openFake, sendAlerts, setSimple } from './fake'
 import { pixelOf } from './launch'
 
 const box = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
@@ -232,5 +232,22 @@ test('over a past scan the panel says that the warnings are those of now, and cl
   await page.getByRole('button', { name: 'Close' }).first().focus()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('alerts-open')).toBeFocused()
+  await app.close()
+})
+
+test('the panel and the About text say which kinds are left out, in both views', async () => {
+  const { app, page } = await open([alert('tornado')])
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    await page.getByTestId('alerts-open').click()
+    await expect(page.getByTestId('alerts-not-shown')).toBeVisible()
+    await expect(page.getByTestId('alerts-not-shown')).toContainText('does not show watches')
+    await expect(page.getByTestId('alerts').getByText('Special marine', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByTestId('about-open').click()
+    await expect(page.getByTestId('about-warnings')).toContainText('Look those up at weather.gov.')
+    await expect(page.getByTestId('about-warnings').locator('a')).toHaveCount(0)
+    await page.getByTestId('about-close').click()
+  }
   await app.close()
 })
