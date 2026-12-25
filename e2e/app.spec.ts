@@ -126,6 +126,17 @@ test('a radar is chosen by typing its ID or a part of its name, with the keyboar
   await setSize(app, 900, 600)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(910)
   await expect(page.getByTestId('site-open')).toHaveText('Radar: PAEC Nome')
+  // The menu stands by its button from the moment it shows, before the page has heard that it opened: not where the
+  // button was in the wider window.
+  const atOnce = await page.evaluate(() => {
+    const menu = document.querySelector<HTMLElement>('#site-pop')!
+    menu.showPopover()
+    const { left, right } = menu.getBoundingClientRect()
+    menu.hidePopover()
+    return { left, right }
+  })
+  expect(atOnce.left).toBeGreaterThanOrEqual(0)
+  expect(atOnce.right).toBeLessThanOrEqual(900)
   await page.getByTestId('site-open').click()
   await page.keyboard.type('tlx')
   await expect(options).toHaveText(['KTLX Norman'])
