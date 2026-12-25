@@ -3,7 +3,16 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, truncate, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MAX_CACHE_BYTES, fetchScan, keysUpTo, latestKey, scanTimeMs } from '../src/main/feeds/level2'
+import { MAX_CACHE_BYTES, cacheSaved, fetchScan as fetchScanNow, keysUpTo, latestKey, scanTimeMs, type FetchScanOptions } from '../src/main/feeds/level2'
+
+/** Waits for the save too, which goes on after the scan is handed over. Most tests look into the cache folder next. */
+async function fetchScan(key: string, options: FetchScanOptions = {}): Promise<Uint8Array> {
+  try {
+    return await fetchScanNow(key, options)
+  } finally {
+    if (options.cacheDir !== undefined) await cacheSaved(options.cacheDir)
+  }
+}
 
 type Fetch = typeof globalThis.fetch
 interface Page {
@@ -260,6 +269,27 @@ describe('fetchScan', () => {
     expect(await fetchScan(key, options(fetch))).toEqual(scanFor(key))
     expect(urls).toHaveLength(1)
     expect(problems).toEqual([])
+  })
+
+  it('hands a downloaded scan over before it is saved', async () => {
+    const key = keyAt('113700')
+    expect(await fetchScanNow(key, options(server().fetch))).toEqual(scanFor(key))
+    expect(existsSync(fileFor(key))).toBe(false) // The disk has not even been asked yet.
+    await cacheSaved(cacheDir)
+    expect(existsSync(fileFor(key))).toBe(true)
+    expect(problems).toEqual([])
+    await expect(cacheSaved(join(root, 'never used'))).resolves.toBeUndefined()
+  })
+
+  it('keeps nothing of a scan whose memory was given away before it could be saved', async () => {
+    const key = keyAt('113700')
+    const scan = await fetchScanNow(key, options(server().fetch))
+    structuredClone(scan, { transfer: [scan.buffer as ArrayBuffer] })
+    expect(scan).toHaveLength(0)
+    await cacheSaved(cacheDir)
+    expect(existsSync(fileFor(key))).toBe(false)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/113700.*no longer held/)
   })
 
   it.each([

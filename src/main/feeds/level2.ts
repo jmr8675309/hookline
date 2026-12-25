@@ -86,7 +86,11 @@ export function scanTimeMs(key: string): number {
   return Date.UTC(year, month - 1, day, hour, minute, second)
 }
 
-/** The bytes of one scan, from the cache folder when it is there. */
+/**
+ * The bytes of one scan, from the cache folder when it is there. A downloaded scan is handed
+ * over at once and saved afterwards, so that nothing waits for the disk. The bytes must not
+ * be changed by whoever gets them. A save that fails is only reported.
+ */
 export async function fetchScan(key: string, options: FetchScanOptions = {}): Promise<Uint8Array> {
   if (!SCAN_KEY.test(key)) throw new Error(`Invalid scan key: ${JSON.stringify(key)}`)
   options.signal?.throwIfAborted()
@@ -97,11 +101,13 @@ export async function fetchScan(key: string, options: FetchScanOptions = {}): Pr
     if (cached) return cached
   }
   const scan = await download(new URL(key, BUCKET), options)
-  if (cacheDir !== undefined) {
-    await saveToCache(resolve(cacheDir), key, scan, options)
-    options.signal?.throwIfAborted()
-  }
+  if (cacheDir !== undefined) void saveToCache(resolve(cacheDir), key, scan, options)
   return scan
+}
+
+/** Done when every scan handed over so far has been saved to this folder, or could not be. Never rejects. */
+export function cacheSaved(cacheDir: string): Promise<void> {
+  return saveQueues.get(resolve(cacheDir)) ?? Promise.resolve()
 }
 
 // --- Requests ---
@@ -237,8 +243,15 @@ const saveQueues = new Map<string, Promise<void>>()
 
 function saveToCache(dir: string, key: string, scan: Uint8Array, options: FetchScanOptions): Promise<void> {
   const report = options.onCacheProblem ?? ((message: string) => console.warn(message))
+  const bytes = scan.length
   const save = (saveQueues.get(dir) ?? Promise.resolve())
-    .then(() => saveNow(dir, key, scan, options, report))
+    // Whoever asked for the scan goes first: the checksum alone keeps this thread busy for a moment.
+    .then(() => new Promise<void>((go) => setImmediate(go)))
+    .then(() => {
+      // Its memory was given to another thread meanwhile. Saving what is left would keep an empty scan.
+      if (scan.length !== bytes) throw new Error('the scan is no longer held')
+      return saveNow(dir, key, scan, options, report)
+    })
     .catch((error: unknown) => report(`Could not cache ${cacheName(key)}: ${String(error)}`))
   saveQueues.set(dir, save)
   return save
