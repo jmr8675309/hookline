@@ -52,11 +52,16 @@
       <div id="tilt-list"></div>
     </div>
     <div id="layers" class="pop" popover aria-label="Layers"></div>
+    <div id="site-pop" class="pop" popover aria-label="Choose a radar">
+      <input data-testid="site-search" type="text" role="combobox" aria-label="Radar ID or name" aria-controls="site-list" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Radar ID or name" autofocus />
+      <ul id="site-list" data-testid="site-list" role="listbox" aria-label="Radars that fit"></ul>
+      <p data-testid="site-none" role="status" hidden></p>
+    </div>
     <div id="panes" class="pop" popover role="group" aria-label="Number of maps"></div>
     <footer id="status">
       <span id="experimental" data-testid="experimental">Experimental. Not for safety decisions. Follow official NWS warnings.</span>
       <output data-testid="readout"></output>
-      <span class="site"><b data-testid="site-id">No site</b> <span data-testid="site-name">Click a radar on the map</span></span>
+      <button id="site-open" class="site" data-testid="site-open" popovertarget="site-pop" aria-keyshortcuts="/" title="Choose a radar by typing its ID or a part of its name. The / key opens this."><span>Radar: <b data-testid="site-id">none yet</b> <span data-testid="site-name">Click a circle on the map, or type its name here</span></span></button>
       <span class="scan"><time data-testid="scan-time"></time> <strong data-testid="scan-age"></strong> <span data-testid="scan-live" title="The radar is still making this scan. What it has not reached yet is from the scan before." hidden><i></i>Scanning</span></span>
     </footer>
     <template id="legend">
@@ -86,6 +91,7 @@
         <dt>[ and ]</dt><dd>Look lower or higher</dd>
         <dt>Space</dt><dd>Play or pause the loop</dd>
         <dt>, and .</dt><dd>One scan back or forward</dd>
+        <dt>/</dt><dd>Choose a radar by typing its ID or name</dd>
         <dt>Escape</dt><dd>Close a menu or a list</dd>
       </dl>
       <p>With several maps, click one first. The product buttons then change that map. All maps move together.</p>

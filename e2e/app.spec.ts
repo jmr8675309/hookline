@@ -3,7 +3,7 @@ import electronPath from 'electron'
 import { spawn } from 'node:child_process'
 import { HOME_VIEW } from '../src/shared/view'
 import { colorAt, PALETTES } from '../src/core/colors'
-import { countOf, KTLX, openFake, setPanes, setSimple } from './fake'
+import { countOf, KTLX, KVNX, openFake, PAEC, setPanes, setSimple, setSize } from './fake'
 import { freshProfile, launch, pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -57,6 +57,104 @@ test('a first start says in the middle of the map how to choose a radar, until o
   await expect(page.getByTestId('site-id')).toHaveText('KTLX')
   await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
   await expect(message).toBeHidden()
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('a radar is chosen by typing its ID or a part of its name, with the keyboard alone, in both views', async () => {
+  const scans = { KTLX: { code: 210 }, KVNX: { code: 130 }, PAEC: { code: 210 } }
+  const { app, page, errors } = await openFake({ sites: [KTLX, KVNX, PAEC], last: 'KTLX', scans }, { waitFor: 'made-KTLX|REF|0' })
+  const [pop, box, options, id] = [page.locator('#site-pop'), page.getByTestId('site-search'), page.getByTestId('site-option'), page.getByTestId('site-id')]
+  const chosen = (n: number) => options.nth(n)
+
+  // The key opens the box, and the slash is not typed into it. With nothing typed, the nearest radars come first.
+  await page.keyboard.press('/')
+  await expect(pop).toBeVisible()
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue('')
+  await expect(options).toHaveText(['KTLX Norman', 'KVNX Vance', 'PAEC Nome'])
+  await expect(chosen(0)).toHaveAttribute('aria-selected', 'true')
+  // A part of a name, in small letters. Enter takes the first.
+  await page.keyboard.type('van')
+  await expect(options).toHaveText(['KVNX Vance'])
+  await page.keyboard.press('Enter')
+  await expect(pop).toBeHidden()
+  await expect(id).toHaveText('KVNX')
+  await expect(page.getByTestId('site-name')).toHaveText('Vance')
+  await page.locator('body[data-drawn="made-KVNX|REF|0"]').waitFor()
+
+  // A radar far away: the map goes there, and its picture is on screen.
+  await page.keyboard.press('/')
+  await page.keyboard.type('PAEC')
+  await expect(options).toHaveText(['PAEC Nome'])
+  await page.keyboard.press('Enter')
+  await expect(id).toHaveText('PAEC')
+  await page.locator('body[data-drawn="made-PAEC|REF|0"]').waitFor()
+  await expect.poll(() => countOf(app, page, HOT)).toBeGreaterThan(50_000)
+
+  // What is typed is text: a digit chooses no product, and a comma does not step the loop.
+  await page.getByTestId('site-open').click()
+  await expect(box).toBeFocused()
+  await page.keyboard.type('2,')
+  await expect(options).toHaveCount(0)
+  await expect(page.getByTestId('site-none')).toHaveText('No radar has that ID or name.')
+  await page.keyboard.press('Enter') // Nothing to choose.
+  await expect(pop).toBeVisible()
+  await expect(page.getByTestId('product-REF')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('scan-age')).not.toContainText('PAST')
+  // The arrow keys go down and up the list, and around its ends.
+  await box.fill('k')
+  await expect(options).toHaveText(['KVNX Vance', 'KTLX Norman']) // Vance is nearer to Nome.
+  await page.keyboard.press('ArrowDown')
+  await expect(chosen(1)).toHaveAttribute('aria-selected', 'true')
+  await expect(box).toHaveAttribute('aria-activedescendant', await chosen(1).getAttribute('id') as string)
+  await page.keyboard.press('ArrowDown')
+  await expect(chosen(0)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowUp')
+  await expect(chosen(1)).toHaveAttribute('aria-selected', 'true')
+  // Escape closes it and chooses nothing. The keys then do their usual work again.
+  await page.keyboard.press('Escape')
+  await expect(pop).toBeHidden()
+  await expect(id).toHaveText('PAEC')
+  await page.keyboard.press('2')
+  await expect(page.getByTestId('product-CLEAN')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('1')
+
+  // A click chooses too. In the simple view, and in the narrowest window, it all works the same.
+  await setSimple(page, true)
+  await setSize(app, 900, 600)
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(910)
+  await expect(page.getByTestId('site-open')).toHaveText('Radar: PAEC Nome')
+  await page.getByTestId('site-open').click()
+  await page.keyboard.type('tlx')
+  await expect(options).toHaveText(['KTLX Norman'])
+  const [menu, bar] = [(await pop.boundingBox())!, (await page.locator('#bar').boundingBox())!]
+  expect(menu.x).toBeGreaterThanOrEqual(0)
+  expect(menu.y).toBeGreaterThanOrEqual(0)
+  expect(menu.x + menu.width).toBeLessThanOrEqual(900)
+  expect(menu.y + menu.height).toBeLessThanOrEqual(bar.y) // Above the bar, like every other menu.
+  // Its button is whole, and the strip it stands in still has its two rows.
+  const strip = await page.evaluate(() => {
+    const [button, status] = [document.querySelector<HTMLElement>('#site-open')!, document.querySelector<HTMLElement>('#status')!]
+    const r = button.getBoundingClientRect()
+    return { whole: r.left >= 0 && r.right <= innerWidth && button.scrollWidth <= button.clientWidth + 1, rows: Math.round(status.clientHeight / parseFloat(getComputedStyle(status).lineHeight)), wide: status.scrollWidth - status.clientWidth }
+  })
+  expect(strip).toEqual({ whole: true, rows: 2, wide: 0 })
+  await chosen(0).click()
+  await expect(pop).toBeHidden()
+  await expect(id).toHaveText('KTLX')
+  await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
+  await page.keyboard.press('/')
+  await page.keyboard.type('nome')
+  await page.keyboard.press('Enter')
+  await expect(id).toHaveText('PAEC')
+
+  // About lists the key.
+  await page.getByTestId('about-open').click()
+  await expect(page.getByRole('dialog', { name: 'Hookline' }).locator('dl')).toContainText('/Choose a radar by typing its ID or name')
+  await page.keyboard.press('/') // Nothing opens behind it.
+  await page.waitForTimeout(200)
+  await expect(pop).toBeHidden()
   expect(errors).toEqual([])
   await app.close()
 })

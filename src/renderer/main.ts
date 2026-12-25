@@ -42,6 +42,7 @@ import { keepIfSame } from './same-picture'
 import { watchSavedScans } from './saved-scans'
 import { SatelliteLayer, addSatellite } from './satellite-layer'
 import { Sky, type SkyLook } from './sky'
+import { createSiteSearch } from './site-search'
 import { drawSites, isMarked, nearest, onMapPicked } from './sites'
 import { drawStorms } from './storm-layer'
 import { createStormPanel } from './storm-panel'
@@ -410,6 +411,15 @@ async function start(): Promise<void> {
     drawAll()
   })
   window.hookline.onAlerts((status) => warnings.receive(status))
+  createSiteSearch({
+    sites: () => sites,
+    near: () => ({ lat: map.getCenter().lat, lon: map.getCenter().lng }),
+    chosen: (picked) => {
+      choose(picked)
+      // A typed radar can be anywhere. The map goes there, unless the radar is already on it.
+      if (!map.getBounds().contains([picked.lon, picked.lat])) map.jumpTo({ center: [picked.lon, picked.lat], zoom: SITE_ZOOM + zoomOut() })
+    },
+  })
   window.hookline.watchAlerts().catch((error) => console.error(error))
   const [listed, last] = await Promise.all([loadSites(), window.hookline.lastSite()])
   sites = listed

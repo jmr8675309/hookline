@@ -90,6 +90,7 @@ Then click a radar on the map. That is all.
 | `,` and `.` | One scan back or forward |
 | `[` and `]` | Lower or higher tilt |
 | `1` to `6` | The first products of the list |
+| `/` | Choose a radar by typing its ID or name |
 | `Esc` | Closes a panel |
 
 ## About
