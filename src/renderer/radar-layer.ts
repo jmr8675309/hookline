@@ -17,6 +17,9 @@ interface Graphics {
   /** The base map below the radar, and what lies over it. For several maps only. */
   under: WebGLTexture
   over: WebGLTexture
+  /** The size those two were made for. They are made anew only when the map changes size. */
+  width: number
+  height: number
   /** One set for each picture on screen, also when several maps show it. */
   held: Map<MomentSweep | Grid, WebGLTexture[]>
 }
@@ -120,7 +123,7 @@ export class RadarLayer implements CustomLayerInterface {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     gl.bindVertexArray(null)
     const program = (name: 'sweep' | 'grid' | 'copy') => compile(gl, name)
-    this.graphics = { sweep: program('sweep'), grid: program('grid'), copy: program('copy'), vao, under: texture(gl), over: texture(gl), held: new Map() }
+    this.graphics = { sweep: program('sweep'), grid: program('grid'), copy: program('copy'), vao, under: texture(gl), over: texture(gl), width: 0, height: 0, held: new Map() }
     this.apart = false
   }
 
@@ -144,7 +147,7 @@ export class RadarLayer implements CustomLayerInterface {
       this.draw(gl, this.graphics, this.shown[0], input)
       return
     }
-    this.keep(gl, this.graphics.under)
+    this.keep(gl, this.graphics, this.graphics.under)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     this.apart = true
@@ -155,7 +158,7 @@ export class RadarLayer implements CustomLayerInterface {
     const { graphics, apart } = this
     this.apart = false
     if (!graphics || this.canvases.length === 0) return
-    this.keep(gl, graphics.over)
+    this.keep(gl, graphics, graphics.over)
     this.canvases.forEach((canvas, pane) => {
       gl.disable(gl.BLEND)
       this.put(gl, graphics, apart ? graphics.under : graphics.over)
@@ -170,10 +173,19 @@ export class RadarLayer implements CustomLayerInterface {
     })
   }
 
-  private keep(gl: WebGL2RenderingContext, into: WebGLTexture): void {
+  /** Copies what has been drawn so far, into memory that is already there: no frame has to ask for new memory. */
+  private keep(gl: WebGL2RenderingContext, graphics: Graphics, into: WebGLTexture): void {
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = gl
     gl.activeTexture(gl.TEXTURE0)
+    if (graphics.width !== width || graphics.height !== height) {
+      for (const made of [graphics.under, graphics.over]) {
+        gl.bindTexture(gl.TEXTURE_2D, made)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      }
+      Object.assign(graphics, { width, height })
+    }
     gl.bindTexture(gl.TEXTURE_2D, into)
-    gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, 0)
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
   }
 
   /** The colors are already multiplied by how solid they are, as everywhere in MapLibre. */

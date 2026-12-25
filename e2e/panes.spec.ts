@@ -3,7 +3,7 @@ import { colorOf, type Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
 import type { Product } from '../src/core/types'
 import type { Storm } from '../src/shared/api'
-import { asked, countOf, drawn, KTLX, openFake, pick, saved, scanInfo, sendStatus, sendStorms, setFeed, setSize, type FakeFeed, setPanes, setSimple } from './fake'
+import { asked, countOf, drawn, KTLX, openFake, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setFeed, setSize, type FakeFeed, setPanes, setSimple } from './fake'
 import { pixelOf } from './launch'
 
 const EIGHT: Product[] = ['REF', 'CLEAN', 'RHO', 'ZDR', 'SRV', 'ROTATION', 'MESHMAX', 'CLASS']
@@ -155,6 +155,80 @@ test('several maps come back after the graphics context is lost', async () => {
   await page.waitForTimeout(1500)
   expect(await countOf(app, page, HOT, 0)).toBeGreaterThan(5000)
   expect(await countOf(app, page, HOT, 1)).toBe(0)
+  await app.close()
+})
+
+test('several maps copy the map into memory that is made once for a size, and it stays in place at every size', async () => {
+  const [west, east, south, north] = [-97, -96.4, 35.5, 36.1]
+  const warning: Alert = {
+    id: 'w', event: 'w', replaces: [], kind: 'tornado', title: 'tornado title', area: 'Some County, OK', facts: [], text: 'Text.', instruction: '', sender: 'NWS Norman OK',
+    sentMs: Date.now() - 60_000, endsMs: Date.now() + 25 * 60_000, rings: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+  }
+  const { app, page } = await open(4, { alerts: [warning] })
+  await drawn(page, 3, 'made-KTLX|ZDR|0')
+  // Counts how the map's graphics are asked to copy what was drawn: into a texture that is made in the same step, or into one that is there.
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#view canvas')!.getContext('webgl2')!
+    const seen = { remade: 0, copied: 0, made: 0 }
+    const calls = gl as unknown as Record<string, (...given: unknown[]) => unknown>
+    const count = (name: string, counts: (given: unknown[]) => keyof typeof seen | null) => {
+      const call = calls[name]!
+      calls[name] = function (this: unknown, ...given: unknown[]) {
+        const which = counts(given)
+        if (which) seen[which]++
+        return call.apply(this, given)
+      }
+    }
+    count('copyTexImage2D', () => 'remade')
+    count('copyTexSubImage2D', () => 'copied')
+    count('texImage2D', (given) => (given[8] === null && given[3] === gl.drawingBufferWidth && given[4] === gl.drawingBufferHeight ? 'made' : null))
+    Object.assign(window, { seen })
+  })
+  const seen = () => page.evaluate(() => ({ ...(window as unknown as { seen: { remade: number; copied: number; made: number } }).seen }))
+  const smaller = async (count: number) => {
+    const all = await boxes(page, count)
+    const stage = (await page.locator('#map').boundingBox())!
+    return Math.log2(Math.min(all[0]!.width, all[0]!.height) / Math.min(stage.width, stage.height))
+  }
+  const red = colorOf('tornado').match(/\w\w/g)!.map((h) => parseInt(h, 16))
+  /** How far the outline of the warning is from where it belongs, in pixels, in the worst of these maps. */
+  const off = async (count: number, zoom: number, panes: number[]) => {
+    const all = await boxes(page, count)
+    const { pixels, box } = await pixelsOf(app, page, red)
+    return Math.max(...panes.map((pane) => {
+      const { x, y, width, height } = all[pane]!
+      const mine = pixels.map(([px, py]) => [px + box.x - x, py + box.y - y] as const).filter(([px, py]) => px >= 0 && px < width && py >= 0 && py < height)
+      if (mine.length === 0) return Infinity
+      const view = { center: [KTLX.lon, KTLX.lat] as [number, number], zoom }
+      const [from, to] = [pixelOf(west, north, view, width, height), pixelOf(east, south, view, width, height)]
+      const [xs, ys] = [mine.map(([px]) => px), mine.map(([, py]) => py)]
+      return Math.max(Math.abs(Math.min(...xs) - from.x), Math.abs(Math.max(...xs) - to.x), Math.abs(Math.min(...ys) - from.y), Math.abs(Math.max(...ys) - to.y))
+    }))
+  }
+  let zoom = 7 + await smaller(4)
+  await expect.poll(() => off(4, zoom, [1, 3])).toBeLessThan(4)
+  // A smaller window: the memory is made anew, for both pictures, and the map is still in its place.
+  await setSize(app, 900, 600)
+  await expect.poll(async () => (await seen()).made).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => off(4, zoom, [1, 3])).toBeLessThan(4)
+  // More maps are smaller ones, which is another size again.
+  const four = await smaller(4)
+  await setPanes(page, 8)
+  await drawn(page, 7, 'made-KTLX|CLASS|0')
+  zoom += await smaller(8) - four
+  await expect.poll(() => off(8, zoom, [1, 7])).toBeLessThan(4)
+  // From here on the size stays. Moving the map makes nothing new: every frame copies into what is there.
+  const before = await seen()
+  const all = await boxes(page, 8)
+  await page.mouse.move(all[2]!.x + 100, all[2]!.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(all[2]!.x + 160, all[2]!.y + 130, { steps: 8 })
+  await page.waitForTimeout(300) // Let go of a still map, so that it does not glide on.
+  await page.mouse.up()
+  const after = await seen()
+  expect(after.copied).toBeGreaterThan(before.copied)
+  expect(after.made).toBe(before.made)
+  expect(after.remade).toBe(0)
   await app.close()
 })
 
