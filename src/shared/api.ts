@@ -113,6 +113,12 @@ export interface StormStatus {
   problem: string | null
 }
 
+/** The scans that are kept on this computer so that they need not be downloaded again. */
+export interface SavedScans {
+  bytes: number
+  scans: number
+}
+
 /** A color table file: its name without the folder, and what is in it. */
 export interface ColorFile { name: string; text: string }
 
@@ -153,6 +159,10 @@ export interface HooklineApi {
   onStatus(listener: (status: RadarStatus) => void): () => void
   /** Which build this is and what it runs on, for a computer that it is slow on. */
   systemInfo(): Promise<SystemInfo>
+  /** How much room the saved scans take on this computer. */
+  savedScans(): Promise<SavedScans>
+  /** Removes the saved scans, and says how much that was. They are downloaded again when they are needed. */
+  clearSavedScans(): Promise<SavedScans>
   /** The PC has its connection back. The feeds are looked at now and not when their waits are over. */
   connectionBack(): Promise<void>
   /** The window is about to close. The page saves what it has not saved yet and then calls `savedForClosing`. */

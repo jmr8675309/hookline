@@ -16,7 +16,7 @@ import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
-import { fetchScan, keysUpTo, latestKey, type LatestKeyOptions } from './feeds/level2'
+import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, type LatestKeyOptions } from './feeds/level2'
 import { fetchMovements, fetchProduct, latestProduct } from './feeds/level3'
 import { LiveFeed, fetchPiece, listFolders, listPieces } from './feeds/live'
 import { fetchGrid, inWorker } from './feeds/mrms'
@@ -70,6 +70,8 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 const dataFile = (name: string) => join(app.getPath('userData'), name)
+/** Where downloaded scans are kept, so that a loop need not download them again. */
+const scansFolder = () => dataFile('scans')
 
 async function servePage(request: Request): Promise<Response> {
   const missing = new Response('Not found', { status: 404 })
@@ -140,7 +142,7 @@ const pool = new DecodePool(() => createDecodeWorker({}), 4)
 const radar = new RadarService({
   latestKey: (site, signal, before) => findKey(site, { signal, ...(before === undefined ? {} : { before }) }),
   olderKey: (site, signal, before) => findKey(site, { signal, days: LOOK_BACK_DAYS, ...(before === undefined ? {} : { before }) }),
-  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: dataFile('scans') }),
+  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: scansFolder() }),
   decode: (file, signal) => pool.decode(file, signal),
   nowMs: () => clock.now(),
   emit: (status) => tell('radar:status', status),
@@ -193,7 +195,7 @@ const loop = new LoopService({
     return scan && products.near(scan, product, elevationDeg, far)
   },
   keysUpTo: (newest, count, signal) => keysUpTo(newest, count, { signal }),
-  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: dataFile('scans') }),
+  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: scansFolder() }),
   decode: async (site, file, products, elevationDeg, far, signal) =>
     loopPool.work<'past'>({ kind: 'past', file, products, elevationDeg, far, elevM: (await siteOf(site)).elevM }, signal),
   fromFeed: (site, product, scanMs, elevationDeg) => (isGrid(product) ? products.grid(site, product, scanMs) : products.official(site, scanMs, product, elevationDeg, true)),
@@ -314,6 +316,9 @@ handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown)
   const at = scan?.id === scanId ? scan.tilts[tilt as number] : undefined
   return scan && at ? products.get(scan, at, product) : null
 })
+// The page names no folder: only the one for scans, inside this app's own data, can be looked at or emptied.
+handle('scans:use', async () => cacheUse(scansFolder()))
+handle('scans:clear', async () => clearCache(scansFolder(), app.getPath('userData')))
 // A build for Intel processors also opens on an ARM chip, where it is translated and slow. Only Electron can tell.
 handle('system:info', async (): Promise<SystemInfo> => ({
   version: app.getVersion(), platform: process.platform, arch: process.arch, translated: app.runningUnderARM64Translation === true,

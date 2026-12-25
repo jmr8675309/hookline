@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MAX_CACHE_BYTES, cacheSaved, fetchScan as fetchScanNow, keysUpTo, latestKey, scanTimeMs, type FetchScanOptions } from '../src/main/feeds/level2'
+import { MAX_CACHE_AGE_MS, MAX_CACHE_BYTES, cacheSaved, cacheUse, clearCache, fetchScan as fetchScanNow, isInside, keysUpTo, latestKey, scanTimeMs, type FetchScanOptions } from '../src/main/feeds/level2'
 
 /** Waits for the save too, which goes on after the scan is handed over. Most tests look into the cache folder next. */
 async function fetchScan(key: string, options: FetchScanOptions = {}): Promise<Uint8Array> {
@@ -312,8 +313,165 @@ describe('fetchScan', () => {
     expect(urls).toHaveLength(2)
   })
 
-  it('limits the cache to 2 GB by default', () => {
-    expect(MAX_CACHE_BYTES).toBe(2_000_000_000)
+  it('limits the cache to 500 MB and two days by default, and About says the same', async () => {
+    expect(MAX_CACHE_BYTES).toBe(500_000_000)
+    expect(MAX_CACHE_AGE_MS).toBe(2 * 24 * 3_600_000)
+    const about = await readFile(join(import.meta.dirname, '../src/renderer/index.html'), 'utf8')
+    expect(about).toContain('It keeps 500 MB at most, and no scan for longer than two days.')
+  })
+
+  describe('scans that were saved long ago', () => {
+    const HOUR = 3_600_000
+    const names = async () => (await readdir(cacheDir)).map((name) => name.slice(13, 19)).sort()
+
+    it('are removed after two days when another scan is saved, however much room there is', async () => {
+      const { fetch } = server()
+      await fetchScan(keyAt('110000'), options(fetch))
+      time += 24 * HOUR
+      await fetchScan(keyAt('111000'), options(fetch))
+      time += 23 * HOUR
+      await fetchScan(keyAt('112000'), options(fetch))
+      expect(await names()).toEqual(['110000', '111000', '112000']) // The first is a few seconds short of two days.
+      time += 2 * HOUR
+      await fetchScan(keyAt('113000'), options(fetch))
+      expect(await names()).toEqual(['111000', '112000', '113000'])
+      time += 47 * HOUR
+      await fetchScan(keyAt('114000'), options(fetch))
+      expect(await names()).toEqual(['113000', '114000'])
+      expect(problems).toEqual([])
+    })
+
+    it('go by when they were saved, not by when the radar made them', async () => {
+      const { fetch } = server()
+      const old = '2026/12/10/KTLX/KTLX20261210_113700_V06' // The last scan of a radar that has been down for two weeks.
+      await fetchScan(old, options(fetch))
+      time += 47 * HOUR
+      await fetchScan(keyAt('110000'), options(fetch))
+      expect(existsSync(fileFor(old))).toBe(true)
+    })
+
+    it('can be kept for another length of time', async () => {
+      const { fetch } = server()
+      await fetchScan(keyAt('110000'), { ...options(fetch), maxCacheAgeMs: HOUR })
+      time += 2 * HOUR
+      await fetchScan(keyAt('111000'), { ...options(fetch), maxCacheAgeMs: HOUR })
+      expect(await names()).toEqual(['111000'])
+    })
+
+    it('leave alone every old file that this cache did not write', async () => {
+      const { fetch } = server()
+      await mkdir(cacheDir, { recursive: true })
+      const lookalike = join(cacheDir, 'KTLX20261224_100000_V06.scan')
+      const notes = join(cacheDir, 'notes.txt')
+      for (const file of [lookalike, notes]) await writeFile(file, 'x'.repeat(500))
+      await fetchScan(keyAt('110000'), options(fetch))
+      time += 72 * HOUR
+      await fetchScan(keyAt('111000'), options(fetch))
+      expect((await readdir(cacheDir)).sort()).toEqual(['KTLX20261224_100000_V06.scan', 'KTLX20261224_111000_V06.scan', 'notes.txt'])
+    })
+  })
+
+  describe('looking at and emptying the cache', () => {
+    /** A file as the cache writes it. */
+    async function plant(dir: string, key: string): Promise<string> {
+      const scan = scanFor(key)
+      const path = join(dir, `${key.split('/').at(-1)}.scan`)
+      await mkdir(dir, { recursive: true })
+      await writeFile(path, Buffer.concat([Buffer.from(`hookline-level2-cache 1 ${NOON} ${scan.length} ${createHash('sha256').update(scan).digest('hex')} ${key}\n`, 'latin1'), scan]))
+      return path
+    }
+
+    it('counts only the scans that it wrote itself', async () => {
+      expect(await cacheUse(cacheDir)).toEqual({ bytes: 0, scans: 0 }) // There is no folder yet.
+      const { fetch } = server()
+      for (const t of ['110000', '111000', '112000']) await fetchScan(keyAt(t), options(fetch))
+      await writeFile(join(cacheDir, 'notes.txt'), 'x'.repeat(5000))
+      await writeFile(join(cacheDir, 'KTLX20261224_100000_V06.scan'), 'x'.repeat(5000))
+      const use = await cacheUse(cacheDir)
+      expect(use.scans).toBe(3)
+      expect(use.bytes).toBe((await cacheBytes()) - 10_000)
+      expect(use.bytes).toBeGreaterThan(3000)
+    })
+
+    it('removes its own scans and nothing else, and says how much that was', async () => {
+      const { fetch, urls } = server()
+      for (const t of ['110000', '111000']) await fetchScan(keyAt(t), options(fetch))
+      const foreign = [join(cacheDir, 'notes.txt'), join(cacheDir, 'KTLX20261224_100000_V06.scan'), join(root, 'settings.json'), join(cacheDir, 'more', 'KTLX20261224_090000_V06.scan')]
+      await mkdir(join(cacheDir, 'more'))
+      for (const file of foreign) await writeFile(file, 'x'.repeat(5000))
+      await plant(join(cacheDir, 'more'), keyAt('120000')) // One level down is not the cache's own folder.
+      const before = await cacheUse(cacheDir)
+      expect(await clearCache(cacheDir, root)).toEqual(before)
+      expect(before.scans).toBe(2)
+      expect(await cacheUse(cacheDir)).toEqual({ bytes: 0, scans: 0 })
+      for (const file of foreign) expect(await readFile(file, 'utf8')).toBe('x'.repeat(5000))
+      expect(existsSync(join(cacheDir, 'more', 'KTLX20261224_120000_V06.scan'))).toBe(true)
+      // The scans come again when they are asked for, and are saved again.
+      expect(await fetchScan(keyAt('110000'), options(fetch))).toEqual(scanFor(keyAt('110000')))
+      expect(urls).toHaveLength(3)
+      expect(await cacheUse(cacheDir)).toMatchObject({ scans: 1 })
+    })
+
+    it('waits for a scan that is still being saved, so that nothing is left behind', async () => {
+      const key = keyAt('113700')
+      await fetchScanNow(key, options(server().fetch))
+      expect(await clearCache(cacheDir, root)).toMatchObject({ scans: 1 })
+      await cacheSaved(cacheDir)
+      expect(await readdir(cacheDir)).toEqual([])
+    })
+
+    it('has nothing to remove where nothing was ever saved', async () => {
+      expect(await clearCache(cacheDir, root)).toEqual({ bytes: 0, scans: 0 })
+      expect(existsSync(cacheDir)).toBe(false)
+    })
+
+    it('refuses every folder that is not inside the one it was given as its home', async () => {
+      const outside = await mkdtemp(join(tmpdir(), 'hookline-level2-outside-'))
+      try {
+        const kept = await plant(outside, keyAt('110000'))
+        const inHome = await plant(root, keyAt('111000'))
+        for (const dir of [outside, root, join(root, '..'), join(cacheDir, '..', '..'), join(root, '..', outside.split(/[\\/]/).at(-1)!)]) {
+          await expect(clearCache(dir, root), dir).rejects.toThrow(/not a folder of saved scans/)
+        }
+        expect(existsSync(kept)).toBe(true)
+        expect(existsSync(inHome)).toBe(true)
+      } finally {
+        await rm(outside, { recursive: true, force: true })
+      }
+    })
+
+    it('refuses a link in its place that leads out of its home', async () => {
+      const outside = await mkdtemp(join(tmpdir(), 'hookline-level2-outside-'))
+      try {
+        const kept = await plant(outside, keyAt('110000'))
+        await symlink(outside, cacheDir, 'junction') // Windows makes this kind without special rights. Elsewhere it is a plain link.
+        expect(existsSync(join(cacheDir, 'KTLX20261224_110000_V06.scan'))).toBe(true)
+        await expect(clearCache(cacheDir, root)).rejects.toThrow(/not a folder of saved scans/)
+        expect(existsSync(kept)).toBe(true)
+      } finally {
+        await rm(cacheDir, { recursive: true, force: true }).catch(() => {})
+        await rm(outside, { recursive: true, force: true })
+      }
+    })
+  })
+
+  describe('isInside', () => {
+    it('is true for what lies in a folder, however deep, and for nothing else', () => {
+      const home = join(tmpdir(), 'hookline', 'data')
+      expect(isInside(home, join(home, 'scans'))).toBe(true)
+      expect(isInside(home, join(home, 'scans', 'deeper', 'still'))).toBe(true)
+      expect(isInside(home, join(home, '..names that begin with dots'))).toBe(true)
+      expect(isInside(home, join(home, 'scans', '..', 'scans'))).toBe(true)
+      for (const path of [home, join(home, '..'), join(home, '..', 'data-2'), join(home, '..', 'data', '..', 'other'), join(home, 'scans', '..', '..'), tmpdir(), `${home}-2`, join(home, 'scans', '..')]) {
+        expect(isInside(home, path), path).toBe(false)
+      }
+    })
+
+    it.runIf(process.platform === 'win32')('knows another drive, and the same folder in other letters', () => {
+      expect(isInside('C:\\Users\\me\\data', 'D:\\Users\\me\\data\\scans')).toBe(false)
+      expect(isInside('C:\\Users\\me\\data', 'c:\\users\\ME\\data\\scans')).toBe(true)
+      expect(isInside('C:\\Users\\me\\data', '\\\\server\\share\\data\\scans')).toBe(false)
+    })
   })
 
   it('stays within the limit, removing the scans saved longest ago first', async () => {

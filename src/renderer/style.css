@@ -212,6 +212,7 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 #about dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
 #about dt { color: var(--text); }
 #about dd { margin: 0; }
+#about .saved button { border: 1px solid var(--line); padding: 3px 10px; margin-left: 6px; color: var(--text); }
 #about .report { margin-top: 18px; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
 #about form, #disclaimer form { text-align: right; margin-top: 14px; }
 #about form button, #disclaimer form button { border: 1px solid var(--line); padding: 7px 18px; color: var(--text); }

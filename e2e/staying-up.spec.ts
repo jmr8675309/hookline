@@ -1,4 +1,8 @@
 import { _electron, expect, test } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { freshProfile, launch } from './launch'
 
 // On the real main process, which e2e/fake.ts replaces in most other tests.
@@ -47,5 +51,37 @@ test('a computer that draws the map without its graphics card is told so, and ca
   await page.getByTestId('about-close').click()
   await page.getByTestId('system-notice-hide').click()
   await expect(notice).toBeHidden()
+  await app.close()
+})
+
+test('About says how much room the saved scans take, and its button removes them and nothing else', async () => {
+  const profile = await freshProfile()
+  const folder = join(profile, 'scans')
+  await mkdir(folder)
+  // One scan as Hookline saves it, and two files that are not its own.
+  const key = '2026/12/24/KTLX/KTLX20261224_113700_V06'
+  const scan = Buffer.alloc(2_400_000, 7)
+  const own = join(folder, 'KTLX20261224_113700_V06.scan')
+  await writeFile(own, Buffer.concat([Buffer.from(`hookline-level2-cache 1 ${Date.now()} ${scan.length} ${createHash('sha256').update(scan).digest('hex')} ${key}\n`), scan]))
+  const foreign = [join(folder, 'KTLX20261224_100000_V06.scan'), join(folder, 'notes.txt')]
+  for (const file of foreign) await writeFile(file, 'not from Hookline')
+
+  const { app, page, errors } = await launch(profile)
+  const [line, button] = [page.getByTestId('about-scans'), page.getByTestId('scans-clear')]
+  await page.getByTestId('about-open').click()
+  await expect(line).toHaveText('Saved right now: 2 MB in 1 scan.')
+  await expect(page.locator('#about')).toContainText('It keeps 500 MB at most, and no scan for longer than two days.')
+  await button.click()
+  await expect(line).toHaveText('Removed 2 MB.')
+  await expect(button).toBeDisabled()
+  expect(existsSync(own)).toBe(false)
+  for (const file of foreign) expect(await readFile(file, 'utf8')).toBe('not from Hookline')
+  expect(existsSync(join(profile, 'settings.json'))).toBe(true)
+  // The next time it is opened there is nothing to remove.
+  await page.getByTestId('about-close').click()
+  await page.getByTestId('about-open').click()
+  await expect(line).toHaveText('Nothing is saved right now.')
+  await expect(button).toBeDisabled()
+  expect(errors).toEqual([])
   await app.close()
 })

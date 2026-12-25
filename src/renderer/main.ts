@@ -36,6 +36,7 @@ import { LivePictures } from './pictures'
 import { Player } from './player'
 import { placePopups } from './popups'
 import { RadarLayer } from './radar-layer'
+import { watchSavedScans } from './saved-scans'
 import { SatelliteLayer, addSatellite } from './satellite-layer'
 import { Sky, type SkyLook } from './sky'
 import { drawSites, isMarked, nearest, onMapPicked } from './sites'
@@ -219,6 +220,7 @@ async function start(): Promise<void> {
     if (el('map-notice').textContent !== (problem ?? '')) el('map-notice').textContent = problem ?? ''
     el('map-notice').hidden = problem === null
   })
+  watchSavedScans({ use: () => window.hookline.savedScans(), clear: () => window.hookline.clearSavedScans(), line: el('about-scans'), button: el<HTMLButtonElement>('scans-clear'), opener: el('about-open') })
   watchSystem(map, { info: () => window.hookline.systemInfo(), notice: el('system-notice'), line: el('about-system'), opener: el('about-open') })
   const storms = createStormPanel({
     panel: el('storms'), button: el('storms-open'), notice: el('storm-notice'),

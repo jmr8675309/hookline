@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, open, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { HttpError, listKeys, request, type FeedOptions, type ListOptions } from './bucket'
 
 const BUCKET = 'https://unidata-nexrad-level2.s3.amazonaws.com/'
@@ -11,7 +11,10 @@ const SCAN_KEY = /^(\d{4})\/(\d{2})\/(\d{2})\/([A-Z]{4})\/(\4\1\2\3_\d{6}_V\d{2}
 
 const DAY_MS = 86_400_000
 const SCAN_TIMEOUT_MS = 60_000
-export const MAX_CACHE_BYTES = 2_000_000_000
+/** Room for the scans of a long loop of a few radars: one scan takes 3 to 10 MB. */
+export const MAX_CACHE_BYTES = 500_000_000
+/** A saved scan is only of use while a loop can still reach it, which is a few hours. Two days leaves room for a radar that was down. */
+export const MAX_CACHE_AGE_MS = 2 * 86_400_000
 /** One connection to the bucket can be slow, so large scans arrive in pieces. */
 const FIRST_PIECE_BYTES = 512 * 1024
 const CONNECTIONS = 6
@@ -34,6 +37,8 @@ export interface FetchScanOptions extends FeedOptions {
   /** Where to keep downloaded scans. Nothing is cached when this is left out. */
   cacheDir?: string
   maxCacheBytes?: number
+  /** Scans saved longer ago than this are removed when another one is saved. Two days when left out. */
+  maxCacheAgeMs?: number
   /** Stamps cached scans, which decides the order they are removed in. */
   clock?: () => number
   /** Called when the cache fails. The scan itself is still returned. */
@@ -261,7 +266,7 @@ async function saveNow(
   dir: string,
   key: string,
   scan: Uint8Array,
-  { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES }: FetchScanOptions,
+  { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES, maxCacheAgeMs = MAX_CACHE_AGE_MS }: FetchScanOptions,
   report: (message: string) => void
 ): Promise<void> {
   const savedMs = Math.round(clock())
@@ -279,10 +284,11 @@ async function saveNow(
 
   // Make room first, so the folder is never over the limit.
   const abandoned = (file: OwnedFile) => file.partial && savedMs - file.savedMs > ABANDONED_MS
+  const tooOld = (file: OwnedFile) => !file.partial && savedMs - file.savedMs > maxCacheAgeMs
   let total = owned.reduce((sum, file) => sum + file.bytes, 0)
   for (const file of owned.sort((a, b) => a.savedMs - b.savedMs)) {
     const evict = total + bytes > maxCacheBytes && !file.partial
-    if (!evict && !abandoned(file) && file.path !== path) continue
+    if (!evict && !abandoned(file) && !tooOld(file) && file.path !== path) continue
     try {
       await unlink(file.path)
       total -= file.bytes
@@ -304,6 +310,62 @@ async function saveNow(
     await unlink(temporary).catch(() => {}) // The first error is the one to report.
     throw error
   }
+}
+
+/** How much a cache holds. */
+export interface CacheUse {
+  bytes: number
+  scans: number
+}
+
+/** True when `path` lies inside the folder `parent`, however deep. A folder is not inside itself. */
+export function isInside(parent: string, path: string): boolean {
+  const from = relative(resolve(parent), resolve(path))
+  return from !== '' && from !== '..' && !from.startsWith(`..${sep}`) && !isAbsolute(from)
+}
+
+/** What the scans in a cache folder take on disk. Counts only what this cache wrote. Nothing when there is no such folder. */
+export async function cacheUse(cacheDir: string): Promise<CacheUse> {
+  const owned = await listOwned(resolve(cacheDir)).catch(noFolder)
+  return { bytes: owned.reduce((sum, file) => sum + file.bytes, 0), scans: owned.filter((file) => !file.partial).length }
+}
+
+/**
+ * Removes the scans that this cache wrote to a folder, and nothing else in it. `home` is the
+ * folder that the cache must lie in: anything else is refused, also when a link in its place
+ * leads somewhere else. Says what was removed. Scans that are being saved meanwhile go first.
+ */
+export function clearCache(cacheDir: string, home: string): Promise<CacheUse> {
+  const dir = resolve(cacheDir)
+  if (!isInside(home, dir)) return Promise.reject(new Error('That is not a folder of saved scans'))
+  const cleared = (saveQueues.get(dir) ?? Promise.resolve()).then(() => clearNow(dir, home))
+  saveQueues.set(dir, cleared.then(() => {}, () => {}))
+  return cleared
+}
+
+async function clearNow(dir: string, home: string): Promise<CacheUse> {
+  const real = await realpath(dir).catch(() => null)
+  if (real === null) return { bytes: 0, scans: 0 } // Nothing was ever saved.
+  if (!isInside(await realpath(home), real)) throw new Error('That is not a folder of saved scans')
+  const removed: CacheUse = { bytes: 0, scans: 0 }
+  let failed: unknown
+  for (const file of await listOwned(dir).catch(noFolder)) {
+    try {
+      await unlink(file.path)
+      removed.bytes += file.bytes
+      if (!file.partial) removed.scans++
+    } catch (error) {
+      failed ??= error
+    }
+  }
+  if (failed !== undefined && removed.scans === 0) throw failed
+  return removed
+}
+
+/** A folder that is not there holds nothing. Any other trouble is passed on. */
+function noFolder(error: unknown): OwnedFile[] {
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+  throw error
 }
 
 async function listOwned(dir: string): Promise<OwnedFile[]> {
