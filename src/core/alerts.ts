@@ -210,21 +210,22 @@ const rad = (deg: number): number => (deg * Math.PI) / 180
  *
  * The distance to the whole great circle is the cross-track distance, and the distance along it to
  * the point abeam is the along-track distance. Both from Ed Williams, Aviation Formulary V1.47,
- * "Cross track error" (edwilliams.org/avform147.htm#XTE):
+ * "Cross track error" (edwilliams.org/avform147.htm#XTE), with angles in radians of arc:
  *   XTD = asin(sin(dist_AD) * sin(crs_AD - crs_AB))
- *   ATD = asin(sqrt(sin(dist_AD)^2 - sin(XTD)^2) / cos(XTD)), its form for short distances
- * with angles in radians of arc. When the point abeam lies before `a` or beyond `b`, that end is the nearest point.
+ *   ATD = acos(cos(dist_AD) / cos(XTD)) = asin(sqrt(sin(dist_AD)^2 - sin(XTD)^2) / cos(XTD))
+ * The sine of ATD over its cosine, with the first line put in, is
+ *   tan(ATD) = sin(dist_AD) * cos(crs_AD - crs_AB) / cos(dist_AD)
+ * which holds at any distance and is negative for a point abeam that lies before `a`.
+ * When that point is not between `a` and `b`, one of the two ends is the nearest point.
  */
 function pathDistanceKm(place: LatLon, a: LatLon, b: LatLon): number {
   const toPlace = rangeAzimuth(a, place)
   const path = rangeAzimuth(a, b)
   const turn = rad(toPlace.azimuthDeg - path.azimuthDeg)
-  // Behind the start, or a path with no length.
-  if (Math.cos(turn) <= 0 || path.rangeKm === 0) return toPlace.rangeKm
   const away = toPlace.rangeKm / EARTH_RADIUS_KM
-  const across = Math.asin(Math.sin(away) * Math.sin(turn))
-  const along = Math.asin(Math.min(1, Math.sqrt(Math.max(0, Math.sin(away) ** 2 - Math.sin(across) ** 2)) / Math.cos(across)))
-  return along * EARTH_RADIUS_KM > path.rangeKm ? rangeAzimuth(b, place).rangeKm : Math.abs(across) * EARTH_RADIUS_KM
+  const alongKm = Math.atan2(Math.sin(away) * Math.cos(turn), Math.cos(away)) * EARTH_RADIUS_KM
+  if (alongKm >= 0 && alongKm <= path.rangeKm) return Math.abs(Math.asin(Math.sin(away) * Math.sin(turn))) * EARTH_RADIUS_KM
+  return Math.min(toPlace.rangeKm, rangeAzimuth(b, place).rangeKm)
 }
 
 /** Kilometers from a place to the nearest point of a warning's outline. 0 inside it, and null when it has no outline. */

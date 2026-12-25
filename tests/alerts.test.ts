@@ -176,7 +176,9 @@ describe('how far a warning is from a radar', () => {
   it('follows the great circle of each edge, like many small steps along it', () => {
     const [a, b] = [{ lon: -100, lat: 40 }, { lon: -88, lat: 43 }]
     const whole = rangeAzimuth(a, b)
-    for (const place of [{ lon: -95, lat: 45 }, { lon: -94, lat: 38 }, { lon: -105, lat: 41 }, { lon: -80, lat: 44 }, { lon: -97.3, lat: 35.3 }]) {
+    // Abeam of the path on both sides, off both of its ends, and two places most of the way around the earth.
+    const places = [{ lon: -95, lat: 45 }, { lon: -94, lat: 38 }, { lon: -105, lat: 41 }, { lon: -80, lat: 44 }, { lon: -97.3, lat: 35.3 }, { lon: 144.8, lat: 13.5 }, { lon: 80, lat: -50 }, { lon: 78, lat: -41 }, { lon: 82, lat: -39 }, { lon: 80, lat: -38 }]
+    for (const place of places) {
       let best = Infinity
       for (let i = 0; i <= 20_000; i++) {
         const step = destination(a.lat, a.lon, whole.azimuthDeg, (whole.rangeKm * i) / 20_000)
