@@ -9,8 +9,14 @@ import type { PastScan } from './motion-service'
 import { isGrid, isOfficial, type Found } from './product-service'
 import { SizedCache } from './sized-cache'
 
-/** One tilt with all it measures is about 11 MB. */
+/** One tilt with all it measures is about 11 MB, and one picture of it 2 to 3 MB. */
 const CACHE_BYTES = 500_000_000
+/**
+ * The share for what was read but not asked for: the other measurements of a tilt come out of
+ * the same records at no cost. That is room for those of about five scans. It is apart from the
+ * room for what was asked for, so that they can never push such a picture out.
+ */
+const SPARE_SHARE = 0.1
 
 export interface LoopDeps {
   /** The newest scan file that the app has loaded. */
@@ -52,10 +58,15 @@ interface Session {
 /** Gives any product of each of the last scans of a site. */
 export class LoopService {
   private session: Session | null = null
+  /** What the page asked for. */
   private readonly cache: SizedCache<Held>
+  /** What came along with it. */
+  private readonly spare: SizedCache<Held>
 
   constructor(private readonly deps: LoopDeps, maxBytes = CACHE_BYTES) {
-    this.cache = new SizedCache(maxBytes, ({ sweep }) => sweep?.raw.byteLength ?? 0)
+    const sizeOf = ({ sweep }: Held) => sweep?.raw.byteLength ?? 0
+    this.cache = new SizedCache(maxBytes * (1 - SPARE_SHARE), sizeOf)
+    this.spare = new SizedCache(maxBytes * SPARE_SHARE, sizeOf)
   }
 
   select(site: string): void {
@@ -70,6 +81,7 @@ export class LoopService {
     this.session?.abort.abort()
     this.session = null
     this.cache.clear()
+    this.spare.clear()
   }
 
   /** Ends with the scan on screen, also when that has no file yet. */
@@ -119,7 +131,7 @@ export class LoopService {
       return { ...answerOf(found), final: found.final }
     }
     const name = nameOf(id, product, elevationDeg, far)
-    let held = this.cache.get(name)
+    let held = this.held(name)
     while (!held) {
       if (s.unusable.has(id)) return NONE
       s.wanted.add(product)
@@ -131,9 +143,19 @@ export class LoopService {
       }
       // That may have begun before anyone wanted this product. Then it is read once more.
       held = (await work)?.get(name)
+      if (held) this.held(name) // It may have come along unasked. Now it is asked for.
     }
     const { sweep, antennaM } = held
     return sweep ? { picture: { sweep, ...(antennaM === undefined ? {} : { antennaM }) }, final: true } : NONE
+  }
+
+  /** A picture that came along and is asked for now moves to where it stays. */
+  private held(name: string): Held | undefined {
+    const kept = this.cache.get(name)
+    if (kept) return kept
+    const along = this.spare.take(name)
+    if (along) this.cache.set(name, along)
+    return along
   }
 
   private async load(s: Session, id: string, elevationDeg: number, far: boolean): Promise<Map<string, Held> | null> {
@@ -142,13 +164,21 @@ export class LoopService {
       const file = await this.deps.fetchScan(id, signal)
       // Only now, because the page asks for all its pictures of a scan in one go.
       const wanted = [...s.wanted]
-      const products = [...new Set(wanted.flatMap((p): readonly FromScan[] => (isMoment(p) ? MOMENTS : [p])))]
+      // The other measurements of a tilt cost nothing more to read.
+      const along = new Set<FromScan>(wanted.some(isMoment) ? MOMENTS.filter((m) => !s.wanted.has(m)) : [])
+      const products = [...wanted, ...along]
       const { sweeps, antennaM } = await this.deps.decode(s.site, file, products, elevationDeg, far, signal).catch((error: unknown) => {
         throw error instanceof DecoderStoppedError || signal.aborted ? error : new BadScanError(String(error), { cause: error })
       })
       signal.throwIfAborted()
-      const made = new Map(products.map((p) => [nameOf(id, p, elevationDeg, far), { sweep: sweeps[p] ?? null, ...(antennaM === undefined ? {} : { antennaM }) }]))
-      for (const [name, held] of made) this.cache.set(name, held)
+      const made = new Map<string, Held>()
+      for (const product of products) {
+        const name = nameOf(id, product, elevationDeg, far)
+        const held = { sweep: sweeps[product] ?? null, ...(antennaM === undefined ? {} : { antennaM }) }
+        made.set(name, held)
+        const into = along.has(product) ? this.spare : this.cache
+        into.set(name, held)
+      }
       return made
     } catch (error) {
       if (!(error instanceof BadScanError)) throw error

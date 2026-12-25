@@ -25,6 +25,13 @@ export class SizedCache<T> {
     }
   }
 
+  /** Hands the value over: it is no longer held here. */
+  take(name: string): T | undefined {
+    const value = this.held.get(name)?.value
+    this.drop(name)
+    return value
+  }
+
   clear(): void {
     this.held.clear()
     this.bytes = 0

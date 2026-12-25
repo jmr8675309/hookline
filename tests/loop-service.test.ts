@@ -9,6 +9,10 @@ const sweepOf = (moment: Product, gates = 10) => ({ moment, elevationDeg: 0.5, r
 const reads = (gates?: number): LoopDeps['decode'] => async (_site, _file, products) => ({
   sweeps: Object.fromEntries(products.map((p) => [p, ['SW', 'ZDR', 'RHO', 'PHI'].includes(p) ? null : sweepOf(p, gates)])), antennaM: 400,
 })
+/** Reflectivity of 200 bytes and velocity of 100, and nothing else. */
+const echoAndWind: LoopDeps['decode'] = async (_site, _file, products) => ({
+  sweeps: Object.fromEntries(products.map((p) => [p, p === 'REF' ? sweepOf(p, 100) : p === 'VEL' ? sweepOf(p, 50) : null])),
+})
 const key = (n: number, site = 'KTLX') => `2026/12/24/${site}/${site}20261224_${String(n).padStart(2, '0')}0000_V06`
 
 function setup(over: Partial<LoopDeps> = {}, cacheBytes?: number) {
@@ -229,7 +233,7 @@ describe('LoopService', () => {
   })
 
   it('keeps memory within its limit, dropping what was used longest ago', async () => {
-    const { loop, calls } = setup({ decode: reads(100) }, 1000) // Two pictures of 200 bytes for each scan.
+    const { loop, calls } = setup({ decode: reads(150) }, 1000) // Room for three pictures of 300 bytes that were asked for.
     await loop.list(5)
     await loop.frame(key(1), 'REF', 0.5, false)
     await loop.frame(key(2), 'REF', 0.5, false)
@@ -241,5 +245,49 @@ describe('LoopService', () => {
     expect(calls.decode).toBe(4)
     await loop.frame(key(2), 'REF', 0.5, false)
     expect(calls.decode).toBe(5)
+  })
+
+  it('keeps every scan of an 80-scan loop of one product, and reads none of them again', async () => {
+    // A thousandth of the lowest tilt of KVAX on 25 December 2026: reflectivity 720 x 1832 gates, the other five 720 x 1192.
+    const gates = (p: string) => (p === 'REF' ? 1319 : 858)
+    const stamp = (n: number) => `2026/12/24/KTLX/KTLX20261224_${String(Math.floor(n / 60)).padStart(2, '0')}${String(n % 60).padStart(2, '0')}00_V06`
+    const scans = Array.from({ length: 80 }, (_, n) => stamp(n))
+    const { loop, calls } = setup({
+      newestKey: () => scans.at(-1)!,
+      onScreen: () => ({ id: 'live/KTLX/1', startMs: 7 }),
+      keysUpTo: async () => scans,
+      decode: async (_site, _file, products) => ({ sweeps: Object.fromEntries(products.map((p) => [p, sweepOf(p, gates(p))])) }),
+    }, 500_000)
+    await loop.list(81)
+    const sweepOfScan = async (id: string) => ((await loop.frame(id, 'REF', 0.5, false)).picture as { sweep: MomentSweep }).sweep
+    const first = []
+    for (const id of scans) first.push(await sweepOfScan(id))
+    expect(first.map((s) => s.moment)).toEqual(scans.map(() => 'REF'))
+    expect(calls.decode).toBe(80)
+    for (const [n, id] of scans.entries()) expect(await sweepOfScan(id)).toBe(first[n]) // The very same picture.
+    expect(calls.decode).toBe(80)
+  })
+
+  it('never lets what came along unasked push out a picture that was asked for', async () => {
+    const { loop, calls } = setup({ decode: echoAndWind }, 1000) // Room for four that were asked for, and for one that came along.
+    await loop.list(5)
+    for (const n of [1, 2, 3, 4]) await loop.frame(key(n), 'REF', 0.5, false)
+    for (const n of [1, 2, 3, 4]) await loop.frame(key(n), 'REF', 0.5, false)
+    expect(calls.decode).toBe(4)
+    await loop.frame(key(4), 'VEL', 0.5, false) // Of the newest scan it is still there.
+    expect(calls.decode).toBe(4)
+    await loop.frame(key(1), 'VEL', 0.5, false)
+    expect(calls.decode).toBe(5)
+  })
+
+  it('keeps a picture that came along once it is asked for', async () => {
+    const { loop, calls } = setup({ decode: echoAndWind }, 1000)
+    await loop.list(5)
+    await loop.frame(key(1), 'REF', 0.5, false)
+    await loop.frame(key(1), 'VEL', 0.5, false)
+    await loop.list(5) // The page starts over, and now wants reflectivity alone.
+    await loop.frame(key(2), 'REF', 0.5, false) // Its velocity comes along, where there is room for one.
+    await loop.frame(key(1), 'VEL', 0.5, false)
+    expect(calls.decode).toBe(2)
   })
 })

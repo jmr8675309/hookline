@@ -20,6 +20,15 @@ describe('SizedCache', () => {
     c.set('c', '123456789012')
     expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual([undefined, undefined, '123456789012'])
   })
+  it('hands a value over, and no longer counts it', () => {
+    const c = cache()
+    c.set('a', '123456')
+    expect(c.take('a')).toBe('123456')
+    expect(c.take('a')).toBeUndefined()
+    c.set('b', '123456')
+    c.set('c', '1234')
+    expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual([undefined, '123456', '1234'])
+  })
 })
 
 describe('limiter', () => {
