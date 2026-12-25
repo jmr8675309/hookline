@@ -1,5 +1,7 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import type { MenuItemConstructorOptions } from 'electron'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { menuTemplate } from '../src/main/menu'
 import { freshProfile, launch } from './launch'
 
@@ -80,4 +82,60 @@ test('About from the menu bar opens over the disclaimer of a first start, which 
   await expect(page.locator('#disclaimer')).toHaveJSProperty('open', false)
   expect(errors).toEqual([])
   await app.close()
+})
+
+/** Makes every settings write of the main process take this long, or never end. A write ends with a rename. */
+const slowWrites = (app: ElectronApplication, ms: number | 'never') =>
+  app.evaluate((_electron, ms) => {
+    const files = process.getBuiltinModule('node:fs/promises')
+    const rename = files.rename
+    files.rename = async (from, to) => {
+      await new Promise((done) => ms !== 'never' && setTimeout(done, ms))
+      return rename(from, to)
+    }
+    // The main process took `rename` by name, so it has to be told that it changed.
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  }, ms)
+const resize = (app: ElectronApplication) =>
+  app.evaluate(({ BrowserWindow, screen }) => {
+    const { x, y } = screen.getPrimaryDisplay().workArea
+    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1040, height: 640 })
+  })
+
+test('quitting a second time, as with Cmd+Q pressed twice, still waits for the settings to be written', async () => {
+  const profile = await freshProfile()
+  const { app } = await launch(profile)
+  await slowWrites(app, 500)
+  await resize(app)
+  const [child, gone] = [app.process(), app.waitForEvent('close', { timeout: 20_000 })]
+  try {
+    // The first is held back while the page saves. The second finds nothing that holds it back.
+    await app.evaluate(({ app }) => {
+      app.quit()
+      setTimeout(() => app.quit(), 150)
+    }).catch(() => {})
+    await gone
+  } finally {
+    child.kill()
+  }
+  const settings = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { window?: object; disclaimerAccepted?: boolean }
+  expect(settings.window).toMatchObject({ width: 1040, height: 640, maximized: false })
+  expect(settings.disclaimerAccepted).toBe(true)
+  expect((await readdir(profile)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+})
+
+test('a settings write that never ends cannot keep the app from quitting', async () => {
+  const { app } = await launch(await freshProfile())
+  await slowWrites(app, 'never')
+  await resize(app)
+  const started = Date.now()
+  const [child, gone] = [app.process(), app.waitForEvent('close', { timeout: 20_000 })]
+  try {
+    await app.evaluate(({ app }) => app.quit()).catch(() => {})
+    await gone
+  } finally {
+    child.kill()
+  }
+  // The window gives the page a moment, and quitting gives the writes a few seconds. Then it is over.
+  expect(Date.now() - started).toBeLessThan(12_000)
 })

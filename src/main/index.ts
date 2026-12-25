@@ -29,6 +29,7 @@ import { LoopService } from './loop-service'
 import { menuTemplate } from './menu'
 import { MotionService } from './motion-service'
 import { ProductService, isGrid } from './product-service'
+import { quitAfterWrites } from './quit'
 import createSatelliteWorker from './satellite-worker?nodeWorker'
 import { SkyService } from './sky-service'
 import { fetchFlashes, fetchSatellite } from './feeds/goes'
@@ -62,6 +63,8 @@ const RELOAD_GAP_MS = 60_000
 const CLOSE_WAIT_MS = 1500
 /** How long after the window was last moved or resized its place is saved. Both report many times a second. */
 const PLACE_WAIT_MS = 500
+/** How long quitting waits for settings that are still being written. A write takes milliseconds, unless the disk hangs. */
+const QUIT_WAIT_MS = 3000
 
 const profile = process.env['HOOKLINE_USER_DATA']
 if (profile && !app.isPackaged) app.setPath('userData', profile)
@@ -502,8 +505,12 @@ void app.whenReady().then(async () => {
   // Scans are otherwise only removed when another one is saved, which may be days away or never.
   void trimCache(scansFolder())
 })
+// Hookline has one window, and closing it quits the app on every system. On macOS, where apps usually stay
+// open without a window, that is deliberate for now: staying open needs a way to bring the window back.
 app.on('window-all-closed', () => {
   for (const p of [pool, livePool, loopPool]) p.close()
-  // What was changed a moment before closing, such as a color, is still on its way to the disk.
-  void settled().finally(() => app.quit())
+  app.quit()
 })
+// What was changed a moment before quitting, such as a color or the place of the window, is still on its way
+// to the disk. This comes on every way of quitting. Cmd+Q on a Mac can skip 'window-all-closed'.
+app.on('will-quit', quitAfterWrites(settled, () => app.quit(), QUIT_WAIT_MS))
