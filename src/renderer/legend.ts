@@ -90,10 +90,13 @@ const PAST: Partial<Record<Slot, { below?: true; above?: true }>> = {
 /** The ends of a bar that values can lie beyond, with the color of that end. */
 export interface OpenEnds { below: boolean; above: boolean }
 
-/** `palette`: the one on the map. What it does not draw takes no color, so a bar that hides everything under its first value has no open end there. */
+/**
+ * `palette`: the one on the map. Nothing under its lowest value shown is drawn (`buildLookup` in
+ * colors.ts). When that value is the bar's first one or higher, nothing lies past the low end.
+ */
 export function openEnds(info: SlotInfo, palette?: Palette): OpenEnds {
   const past = PAST[info.slot]
-  const hidden = palette?.hideBelow !== undefined && palette.hideBelow > (nativeTicks(info)[0] ?? -Infinity)
+  const hidden = palette?.hideBelow !== undefined && palette.hideBelow >= (nativeTicks(info)[0] ?? -Infinity)
   return { below: past?.below === true && !hidden, above: past?.above === true }
 }
 
@@ -104,13 +107,22 @@ const shownValue = (info: SlotInfo, native: number) => `${tidy(Number(info.units
  * Says in words what the marks at the ends of a bar mean: past the palette's last color on
  * that side, everything is drawn in that one color. Empty for a bar without such an end, and for one
  * that names steps, whose last name already covers everything beyond.
+ *
+ * The one color on the low side goes down only as far as the palette draws at all. With a lowest
+ * value shown under the palette's first color, the sentence names it and says that nothing is drawn
+ * below. With one at that first color or higher, nothing is drawn on that side and it says nothing.
  */
 export function legendNote(info: SlotInfo, simple: boolean, palette: Palette): string {
   if (namesSteps(info, simple) || palette.kinds || palette.stops.length === 0) return ''
-  const { below, above } = openEnds(info, palette)
-  const [low, high] = [shownValue(info, palette.stops[0]![0]), shownValue(info, palette.stops.at(-1)![0])]
-  if (below && above) return `Everything above ${high} is drawn in the same color, and so is everything below ${low}.`
-  return above ? `Everything above ${high} is drawn in the same color.` : below ? `Everything below ${low} is drawn in the same color.` : ''
+  const [first, last, hide] = [palette.stops[0]![0], palette.stops.at(-1)![0], palette.hideBelow]
+  const [low, high, least] = [shownValue(info, first), shownValue(info, Math.max(last, hide ?? last)), hide === undefined ? '' : shownValue(info, hide)]
+  const below = PAST[info.slot]?.below === true && (hide === undefined || (hide < first && least !== low))
+  const above = PAST[info.slot]?.above === true
+  const under = least ? `from ${least} to ${low}` : `below ${low}`
+  const nothing = least ? ` Nothing below ${least} is drawn.` : ''
+  if (below && above) return `Everything above ${high} is drawn in the same color, and so is everything ${under}.${nothing}`
+  if (above) return `Everything above ${high} is drawn in the same color.`
+  return below ? `Everything ${under} is drawn in the same color.${nothing}` : ''
 }
 
 /** The simple view names the steps of a slot where the cursor reading uses those very names. */

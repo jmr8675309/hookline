@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { PALETTES, rgbaAt, type Palette } from '../src/core/colors'
+import { withHideBelow } from '../src/core/color-settings'
+import { buildLookup, PALETTES, rgbaAt, type Palette } from '../src/core/colors'
 import { nativeTicks, shareOf, SLOTS, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
 import type { MomentSweep } from '../src/core/types'
 import { kindsIn, legendColorAt, legendLabels, legendMarks, legendNote, noteAt, openEnds, type LegendLabel } from '../src/renderer/legend'
@@ -223,12 +224,58 @@ describe('the ends of the bar', () => {
 
   it('are not marked at the low end when the palette on the map hides everything under it', () => {
     const info = slotInfo('zdr')
-    const hiding: Palette = { ...PALETTES.ZDR, hideBelow: -1 }
+    /** The color on the map, as the lookup for the picture has it. Null where nothing is drawn. */
+    const onMap = (palette: Palette, value: number): number[] | null => {
+      const at = Math.round(value * 100 + 20_000) * 4
+      const lookup = buildLookup(palette, 100, 20_000, 65_536)
+      return lookup[at + 3] === 0 ? null : [...lookup.slice(at, at + 4)]
+    }
+    const labels = (slot: Parameters<typeof slotInfo>[0], palette: Palette) => legendLabels(slotInfo(slot), false, 2000, measure, openEnds(slotInfo(slot), palette)).map((l) => l.text)
     expect(openEnds(info, PALETTES.ZDR)).toEqual(both)
-    expect(openEnds(info, { ...PALETTES.ZDR, hideBelow: -6 })).toEqual(both) // Values from -6 to -4 are drawn, in the color of the end.
+    const hiding = withHideBelow(PALETTES.ZDR, -1)
     expect(openEnds(info, hiding)).toEqual(above)
-    expect(legendLabels(info, false, 2000, measure, openEnds(info, hiding)).map((l) => l.text)).toEqual(['-4', '-2', '0', '2', '4', '6', '8+'])
+    expect(labels('zdr', hiding)).toEqual(['-4', '-2', '0', '2', '4', '6', '8+'])
     expect(legendNote(info, false, hiding)).toBe('Everything above 8 dB is drawn in the same color.')
+
+    // The lowest value shown is the bar's first value: everything under it is hidden, so nothing lies past that end.
+    const ends: [Parameters<typeof slotInfo>[0], Palette, string][] = [
+      ['zdr', PALETTES.ZDR, 'Everything above 8 dB is drawn in the same color.'],
+      ['kdp', PALETTES.KDP, 'Everything above 8 °/km is drawn in the same color.'],
+      ['velocity', PALETTES.CLEAN, 'Everything above 134 mph is drawn in the same color.'],
+    ]
+    for (const [slot, usual, note] of ends) {
+      const first = usual.stops[0]![0]
+      const atEnd = withHideBelow(usual, first)
+      expect(onMap(atEnd, first - 0.5), slot).toBeNull()
+      expect(onMap(atEnd, first), slot).not.toBeNull()
+      expect(openEnds(slotInfo(slot), atEnd), slot).toEqual(above)
+      expect(labels(slot, atEnd)[0], slot).not.toContain('≤')
+      expect(labels(slot, atEnd).at(-1), slot).toContain('+')
+      expect(legendNote(slotInfo(slot), false, atEnd), slot).toBe(note)
+    }
+    expect(labels('zdr', withHideBelow(PALETTES.ZDR, -4))).toEqual(['-4', '-2', '0', '2', '4', '6', '8+'])
+
+    // Under the bar: from there up to the bar's first value the map has the color of the end, and below it nothing.
+    const under = withHideBelow(PALETTES.ZDR, -6)
+    for (const value of [-6, -5, -4.01]) expect(onMap(under, value), String(value)).toEqual(onMap(under, -4))
+    expect(onMap(under, -6.5)).toBeNull()
+    expect(openEnds(info, under)).toEqual(both)
+    expect(labels('zdr', under)).toEqual(['≤-4', '-2', '0', '2', '4', '6', '8+'])
+    expect(legendNote(info, false, under)).toBe('Everything above 8 dB is drawn in the same color, and so is everything from -6 dB to -4 dB. Nothing below -6 dB is drawn.')
+    expect(legendNote(slotInfo('kdp'), false, withHideBelow(PALETTES.KDP, -3))).toBe('Everything above 8 °/km is drawn in the same color, and so is everything from -3 °/km to -2 °/km. Nothing below -3 °/km is drawn.')
+    // Too close under the first color to tell apart in the bar's unit: said as if it were there.
+    expect(legendNote(info, false, withHideBelow(PALETTES.ZDR, -4.0001))).toBe('Everything above 8 dB is drawn in the same color.')
+
+    // A palette of one's own that begins under the bar, cut off between its first color and the bar: the colors there differ.
+    const deep: Palette = { unit: 'dB', stops: [[-8, '#000080'], [-4, '#5d4b8c'], [8, '#ffe6ee']], hideBelow: -6 }
+    expect(onMap(deep, -5)).not.toEqual(onMap(deep, -4))
+    expect(labels('zdr', deep)[0]).toBe('≤-4') // Values down to -6 are on the map.
+    expect(legendNote(info, false, deep)).toBe('Everything above 8 dB is drawn in the same color.')
+    // Hidden up to beyond the last color: only above that is anything drawn, all in one color.
+    const top = withHideBelow(PALETTES.ZDR, 9)
+    expect(onMap(top, 8.5)).toBeNull()
+    expect(onMap(top, 9)).toEqual(onMap(top, 12))
+    expect(legendNote(info, false, top)).toBe('Everything above 9 dB is drawn in the same color.')
   })
 
   it('leave the names of the simple view as they are', () => {
