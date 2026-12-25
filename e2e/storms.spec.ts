@@ -336,6 +336,9 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(heading.locator('b')).toHaveText('Storm-relative velocity')
   await expect(page.getByTestId('movement-error')).toHaveCount(0)
   await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, from 180° at 46 mph.')
+  // The card of the picture does not speak of the average alone, which is not what is taken out now.
+  await expect(page.getByTestId('card-help')).toContainText('The heading of the map says whose movement: the average of all storms, unless you choose one storm or type one under Storms.')
+  await expect(page.getByTestId('card-help')).not.toContainText('at that time')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
   await expect(readout).toContainText('(-10.6 m/s)') // 10 m/s away, less 46 miles per hour.
   await expect(page.getByTestId('movement-from')).toHaveValue('180')
