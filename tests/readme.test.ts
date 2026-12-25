@@ -13,8 +13,8 @@ const under = (heading: string) => readme.split(`\n${heading}\n`)[1]?.split(/\n#
 const point = (text: string, start: string) => new RegExp(`^- ${start}.*(?:\\n  .*)*`, 'm').exec(text)?.[0].replace(/\n  /g, ' ') ?? ''
 
 it('says which buttons open Hookline on a Mac the first time', () => {
-  // The buttons and the hour are Apple's own: support.apple.com/en-us/102445 and
-  // support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac
+  // The buttons and the hour are those of Apple's pages for the macOS of today: support.apple.com/en-us/102445
+  // and support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac
   const mac = point(under('### Open it the first time'), '\\*\\*Mac:\\*\\*')
   expect(mac).toContain('drag Hookline to Applications')
   // The first window has two buttons, and the wrong one throws the app away.
@@ -26,6 +26,25 @@ it('says which buttons open Hookline on a Mac the first time', () => {
   expect(order).toEqual([...order].sort((a, b) => a - b))
   // The button is only there for a while after the app was blocked.
   expect(mac).toMatch(/about\s+an hour/)
+})
+
+it('does not promise the same buttons on macOS 13 and 14, and gives the way Apple names for them', () => {
+  // The same page of Apple's for macOS 13 and for macOS 14 (the address above with /13.0/mac/13.0 or
+  // /14.0/mac/14.0 in place of /mac) has "Control-click the app icon, then choose Open from the shortcut
+  // menu" in the Finder, then "Click Open". It names the Open Anyway button and the hour too, but no
+  // Done, no Move to Trash and no password. Both are systems that the Download section says Hookline runs on.
+  expect(under('## Download')).toMatch(/needs macOS 13\b/)
+  const mac = point(under('### Open it the first time'), '\\*\\*Mac:\\*\\*')
+  const older = /On macOS 13 or 14.*/.exec(mac)?.[0] ?? ''
+  expect(older).toMatch(/can have other buttons/)
+  expect(older).toMatch(/may not ask for (a|the) password/)
+  // Whatever the first window offers there, this one throws the app away.
+  expect(older).toMatch(/[Nn]ever choose \*\*Move to Trash\*\*/)
+  const way = ['**Control**', 'Applications folder', '**Open**', '**Open** once more'].map((words) => older.indexOf(words))
+  expect(way.every((at) => at >= 0)).toBe(true)
+  expect(way).toEqual([...way].sort((a, b) => a - b))
+  // It comes after the steps for the macOS of today, which most Macs have.
+  expect(mac.indexOf('On macOS 13 or 14')).toBeGreaterThan(mac.indexOf('about an hour'))
 })
 
 it('says what to send when the map is slow on a Mac, in the words the app uses', () => {

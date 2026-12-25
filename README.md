@@ -82,7 +82,9 @@ Hookline is not signed with a paid Microsoft or Apple certificate, so your compu
   **Done**, not **Move to Trash**. Then open **System Settings**, **Privacy & Security**, scroll down to **Security** and
   choose **Open Anyway**. macOS asks once more: choose **Open Anyway** again (the button can also say **Open**) and type
   the password you log in to the Mac with. After that it opens like any app. The **Open Anyway** button stays for about
-  an hour. If it is gone, open Hookline again first.
+  an hour. If it is gone, open Hookline again first. On macOS 13 or 14 the windows can have other buttons and may not ask
+  for the password. Never choose **Move to Trash**. There you can also hold the **Control** key, click Hookline in the
+  Applications folder, choose **Open**, and then **Open** once more.
 
 Then click a radar on the map. That is all.
 
