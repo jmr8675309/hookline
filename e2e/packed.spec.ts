@@ -1,8 +1,8 @@
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isSoftwareRenderer } from '../src/core/system'
 import type { HooklineApi, ScanInfo } from '../src/shared/api'
+import { graphicsDoubts, isBugReportLine } from './bug-report-line'
 import { freshProfile } from './launch'
 
 // Opens the finished app, not the code, on live data. HOOKLINE_APP is the path of its program file.
@@ -10,7 +10,8 @@ import { freshProfile } from './launch'
 // The window is hidden, as in every test. HOOKLINE_SHOWN=1 opens it on the screen, the way a user
 // sees it: only for a computer that nobody sits at, such as the ones that make the downloads.
 // HOOKLINE_EXPECT_ARCH says what the app has to be made for, `arm64` or `x64`.
-// HOOKLINE_EXPECT_GRAPHICS=1 makes the test fail when the processor draws the map and not a graphics card.
+// HOOKLINE_EXPECT_GRAPHICS=1 makes the test fail unless the app says that a graphics card draws the map:
+// also when the processor draws it, and when the app's line for bug reports could not be read.
 const shown = process.env['HOOKLINE_SHOWN'] === '1'
 const expectArch = process.env['HOOKLINE_EXPECT_ARCH']
 const expectGraphics = process.env['HOOKLINE_EXPECT_GRAPHICS'] === '1'
@@ -77,8 +78,7 @@ async function tell(app: ElectronApplication, page: Page, hasMap: boolean): Prom
   }
   const measure = (what: string) => attempt(what, async () => {
     const { setup, line } = await aboutLine(page)
-    // Other words may join this line. These few say that it is the right one.
-    if (!/For bug reports/.test(line) || !/frames a second|not measured/.test(line)) throw new Error(`About says "${line}"`)
+    if (!isBugReportLine(line)) throw new Error(`About says "${line}"`)
     told.about.push(line)
     return `${setup}\n    ${line}`
   })
@@ -128,7 +128,7 @@ async function finish(app: ElectronApplication, page: Page, hasMap: boolean, err
   await writeFile(file('txt'), `${text}\n`)
   await app.close()
   if (expectArch) expect(told.arch, 'what the app was made for').toBe(expectArch)
-  if (expectGraphics) expect(told.about.filter((line) => isSoftwareRenderer(line) || /no graphics card/i.test(line)), 'the processor draws the map, not a graphics card').toEqual([])
+  if (expectGraphics) expect(graphicsDoubts(told.about), 'a graphics card draws the map').toEqual([])
 }
 
 test('the finished app opens and draws live radar', async () => {
