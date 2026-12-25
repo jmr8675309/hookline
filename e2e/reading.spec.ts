@@ -58,8 +58,13 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   }
   const { app, page } = await openFake({ ...at(KTLX, { ...hot, minutesOld: 25 }), past, sky: { image, flashes: [] }, alerts: [warning], view: { utc: true, satellite: 'IR' } }, ready)
   const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 25 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
-  /** A time that ends with the name of this computer's zone, which can be "GMT+5:30". */
-  const inZone = new RegExp(` ${zone.replace(/[^\w ]/g, '\\$&')}$`)
+  /** Text as a pattern that matches only itself. The name of a zone can be "GMT+5:30", and a date "24. Dez.". */
+  const exactly = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const inZone = new RegExp(` ${exactly(zone)}$`)
+  // A date in UTC as this computer writes one, which may be "Dec 25", "25 Dec" or "25. Dez.". Every scan
+  // and picture here is less than an hour old, so its date is that of this hour or of the one before or after.
+  const dates = await page.evaluate(() => [-1, 0, 1].map((hours) => new Date(Date.now() + hours * 3_600_000).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' })))
+  const date = `(?:${[...new Set(dates)].map(exactly).join('|')}), `
   const [time, heading, track, utc] = [page.getByTestId('scan-time'), page.getByTestId('heading-0'), page.getByTestId('loop-track'), page.getByTestId('mode-utc')]
   /** The scan's hour and minute in UTC. It was made a few seconds before or after the minute changed. */
   const expected = () => [25, 26].map((old) => new Date(Date.now() - old * 60_000).toISOString().slice(11, 16))
@@ -74,22 +79,23 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   }
   const inUtc = async () => {
     // The saved choice is used from the start. The strip always has the date, and seconds.
-    await expect(time).toHaveText(/^\S+ \d+, \d\d:\d\d:\d\d UTC$/)
+    await expect(time).toHaveText(new RegExp(`^${date}\\d\\d:\\d\\d:\\d\\d UTC$`))
     expect(expected()).toContain(/(\d\d:\d\d):\d\d UTC$/.exec(await time.innerText())![1])
     await expect(heading).toContainText(/\d\d:\d\d UTC · /)
-    await expect.poll(over).toMatch(/^over infrared (\S+ \d+, )?\d\d:\d\d UTC$/)
+    await expect.poll(over).toMatch(new RegExp(`^over infrared (${date})?\\d\\d:\\d\\d UTC$`))
     await expect(heading).not.toContainText(zone === 'UTC' ? 'no other zone' : ` ${zone}`)
   }
   await inUtc()
-  // The warning ends at a time that is known here to the minute.
-  const endsUtc = new RegExp(`^Until (\\S+, \\S+ \\d+, )?${new Date(endsMs).toISOString().slice(11, 16)} UTC$`)
+  // The warning ends at a time that is known here to the minute. Its day is in the line when that is not today's.
+  const endsDay = await page.evaluate((ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }), endsMs)
+  const endsUtc = new RegExp(`^Until (${exactly(endsDay)}, )?${new Date(endsMs).toISOString().slice(11, 16)} UTC$`)
   expect(await until()).toMatch(endsUtc)
   await sendStorms(app, { site: 'KTLX', storms: [] })
   await page.getByTestId('storms-open').click()
-  await expect(page.getByTestId('storm-note').first()).toHaveText(/^From the (\S+ \d+, )?\d\d:\d\d UTC scan of KTLX\./)
+  await expect(page.getByTestId('storm-note').first()).toHaveText(new RegExp(`^From the (${date})?\\d\\d:\\d\\d UTC scan of KTLX\\.`))
   await page.keyboard.press(',')
   await expect(page.getByTestId('scan-age')).toContainText('PAST')
-  await expect(track).toHaveAttribute('aria-valuetext', /^(\S+ \d+, )?\d\d:\d\d UTC$/)
+  await expect(track).toHaveAttribute('aria-valuetext', new RegExp(`^(${date})?\\d\\d:\\d\\d UTC$`))
   await page.getByTestId('loop-live').click()
 
   // Switched off, every one of them is in the zone of this computer again, and says so.

@@ -179,6 +179,8 @@ describe('what the panel leaves out', () => {
 const zone = (ms: number) => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
 const clock = (ms: number) => `${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${zone(ms)}`
 const weekday = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'short' })
+/** A time with its day of the week and its date, in this computer's own order: "Sun, Jan 3, 6:00 PM CST" on one, "Sun 3 Jan, 18:00 GMT-6" on another. */
+const dated = (ms: number) => `${new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock(ms)}`
 const HOUR = 60 * MIN
 
 describe('a warning that has not started yet', () => {
@@ -207,7 +209,7 @@ describe('a warning that has not started yet', () => {
     t.send([alert('flash', { startsMs: NOW + 2 * HOUR, endsMs: NOW + 5 * HOUR })])
     expect(t.items()[0]!.querySelector('small')!.textContent).toBe(`Starts ${clock(NOW + 2 * HOUR)}`)
     t.send([alert('flash', { startsMs: NOW + 8 * 24 * HOUR, endsMs: NOW + 9 * 24 * HOUR })])
-    expect(t.items()[0]!.querySelector('small')!.textContent).toMatch(/^Starts \S+, \S+ \d+, /)
+    expect(t.items()[0]!.querySelector('small')!.textContent).toBe(`Starts ${dated(NOW + 8 * 24 * HOUR)}`)
   })
 
   it('says in its full text when it starts and until when, not how long is left', () => {
@@ -217,7 +219,7 @@ describe('a warning that has not started yet', () => {
     const line = t.get('alert').querySelector('p')!.textContent
     // The end is another day, so it has its date. Day, month and zone keep their capitals in the middle of the line.
     const end = start + 6 * HOUR
-    expect(line).toBe(`Starts ${weekday(start)} ${clock(start)}, until ${new Date(end).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock(end)}`)
+    expect(line).toBe(`Starts ${weekday(start)} ${clock(start)}, until ${dated(end)}`)
     expect(line).not.toContain('left')
   })
 
@@ -396,7 +398,7 @@ describe('how old the list is', () => {
     const t = open()
     t.toggle()
     t.send([alert('severe', { endsMs: null })], { agoMs: 20 * HOUR })
-    expect(t.get('alerts-updated').textContent).toMatch(/^Updated \S+, \S+ \d+, /)
+    expect(t.get('alerts-updated').textContent).toBe(`Updated ${dated(NOW - 20 * HOUR)}`)
   })
 
   it('is called out on the map after two checks in a row have failed', () => {

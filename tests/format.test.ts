@@ -7,21 +7,52 @@ const HOUR = 3_600_000
 const MIN = 60_000
 /** 8:30:15 in the evening of 24 December in New York, which is 01:30:15 on the 25th in UTC. */
 const EVENING = Date.UTC(2026, 11, 25, 1, 30, 15)
-const NEW_YORK = { zone: 'America/New_York' } as const
-/** The short name of this computer's zone at a time, asked for on its own. */
-const zoneOf = (ms: number) => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
+/**
+ * A computer in New York that writes as the United States do. The tests that say a time to the
+ * letter name both, so that they read the same wherever they run.
+ */
+const US = 'en-US'
+const NEW_YORK = { zone: 'America/New_York', locale: US } as const
+/** Between the time and "PM" some versions of the computer's own tables have a narrow space, and some a plain one. */
+const plain = (text: string) => text.replace(/\u202f/g, ' ')
+/** The short name of a zone at a time, asked for on its own, as this computer writes it. Of this computer's zone when none is named. */
+const zoneOf = (ms: number, zone?: string) => new Intl.DateTimeFormat([], { timeZoneName: 'short', timeZone: zone }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
+/** A time as this computer writes it, in its own zone or in another. */
 const local = (ms: number, options: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString([], options)
 const TIME = { hour: 'numeric', minute: '2-digit' } as const
+const DATE = { month: 'short', day: 'numeric' } as const
 
 describe('a time on screen', () => {
   it('names its zone', () => {
-    // Whether the computer writes 8:30 PM or 20:30 is its own choice. The zone is always there.
-    expect(clockTime(EVENING, EVENING, NEW_YORK)).toMatch(/^(8:30\sPM|20:30) EST$/)
-    expect(clockTime(EVENING, EVENING, { zone: 'America/Chicago' })).toMatch(/^(7:30\sPM|19:30) CST$/)
-    expect(clockTime(EVENING, EVENING, { zone: 'America/Denver' })).toMatch(/^(6:30\sPM|18:30) MST$/)
+    expect(plain(clockTime(EVENING, EVENING, NEW_YORK))).toBe('8:30 PM EST')
+    expect(plain(clockTime(EVENING, EVENING, { zone: 'America/Chicago', locale: US }))).toBe('7:30 PM CST')
+    expect(plain(clockTime(EVENING, EVENING, { zone: 'America/Denver', locale: US }))).toBe('6:30 PM MST')
     // Summer time has another name.
     const july = Date.UTC(2026, 6, 4, 18, 5)
-    expect(clockTime(july, july, NEW_YORK)).toMatch(/^(2:05\sPM|14:05) EDT$/)
+    expect(plain(clockTime(july, july, NEW_YORK))).toBe('2:05 PM EDT')
+  })
+
+  it('is written in the way of this computer when no other way is asked for', () => {
+    // Whether that is 8:30 PM or 20:30, EST or GMT-5, Dec 24 or 24 Dec is the computer's own choice. The zone is always there.
+    const july = Date.UTC(2026, 6, 4, 18, 5)
+    const zones = ['America/New_York', 'America/Chicago', 'America/Denver']
+    for (const zone of zones) {
+      for (const ms of [EVENING, july]) expect(clockTime(ms, ms, { zone })).toBe(`${local(ms, { ...TIME, timeZone: zone })} ${zoneOf(ms, zone)}`)
+      expect(zoneOf(EVENING, zone)).not.toBe('')
+      expect(zoneOf(EVENING, zone)).not.toBe(zoneOf(july, zone))
+      const before = EVENING - 30 * HOUR
+      expect(clockTime(before, EVENING, { zone, seconds: true })).toBe(`${local(before, { ...DATE, timeZone: zone })}, ${local(before, { ...TIME, second: '2-digit', timeZone: zone })} ${zoneOf(before, zone)}`)
+      expect(clockTime(before, EVENING, { zone, day: 'weekday-date' })).toBe(`${local(before, { weekday: 'short', ...DATE, timeZone: zone })}, ${local(before, { ...TIME, timeZone: zone })} ${zoneOf(before, zone)}`)
+      expect(clockTime(before, EVENING, { zone, day: 'weekday' })).toBe(`${local(before, { weekday: 'short', timeZone: zone })} ${local(before, { ...TIME, timeZone: zone })} ${zoneOf(before, zone)}`)
+    }
+    // Three zones, three names.
+    expect(new Set(zones.map((zone) => zoneOf(EVENING, zone))).size).toBe(3)
+    // A time in UTC is the same everywhere, but its date is written as this computer writes one.
+    expect(clockTime(EVENING, EVENING, { zone: 'America/New_York', utc: true })).toBe(`${local(EVENING, { ...DATE, timeZone: 'UTC' })}, 01:30 UTC`)
+    // And one way of writing does not leak into another.
+    expect(plain(clockTime(EVENING, EVENING, NEW_YORK))).toBe('8:30 PM EST')
+    expect(clockTime(EVENING, EVENING, { zone: 'America/New_York', locale: 'en-GB' })).toBe('20:30 GMT-5')
+    expect(clockTime(EVENING, EVENING, { zone: 'America/New_York' })).toBe(`${local(EVENING, { ...TIME, timeZone: 'America/New_York' })} ${zoneOf(EVENING, 'America/New_York')}`)
   })
 
   it('names the zone of this computer when none is asked for', () => {
@@ -31,31 +62,30 @@ describe('a time on screen', () => {
   })
 
   it('has seconds for the time of a scan', () => {
-    expect(clockTime(EVENING, EVENING, { ...NEW_YORK, seconds: true })).toMatch(/^(8:30:15\sPM|20:30:15) EST$/)
+    expect(plain(clockTime(EVENING, EVENING, { ...NEW_YORK, seconds: true }))).toBe('8:30:15 PM EST')
   })
 
   it('has no date today, and one on any other day', () => {
     const now = new Date(2026, 4, 20, 15, 30).getTime()
     const before = now - 30 * HOUR
-    expect(clockTime(before, now)).toBe(`${local(before, { month: 'short', day: 'numeric' })}, ${local(before, TIME)} ${zoneOf(before)}`)
+    expect(clockTime(before, now)).toBe(`${local(before, DATE)}, ${local(before, TIME)} ${zoneOf(before)}`)
     expect(clockTime(before, now)).not.toBe(clockTime(before, before))
     // A minute before midnight is yesterday, however little time has passed.
     const midnight = new Date(2026, 4, 20).getTime()
-    expect(clockTime(midnight - MIN, midnight + MIN)).toBe(`${local(midnight - MIN, { month: 'short', day: 'numeric' })}, ${local(midnight - MIN, TIME)} ${zoneOf(midnight - MIN)}`)
-    // The day is that of the zone the time is written in: 01:30 UTC on the 25th is still the 24th in New York.
-    expect(clockTime(EVENING - 24 * HOUR, EVENING, NEW_YORK)).toMatch(/23.* EST$/)
-    expect(clockTime(EVENING - 24 * HOUR, EVENING, NEW_YORK)).not.toMatch(/24|25/)
+    expect(clockTime(midnight - MIN, midnight + MIN)).toBe(`${local(midnight - MIN, DATE)}, ${local(midnight - MIN, TIME)} ${zoneOf(midnight - MIN)}`)
+    // The day is that of the zone the time is written in: 01:30 UTC on the 24th is still the 23rd in New York.
+    expect(plain(clockTime(EVENING - 24 * HOUR, EVENING, NEW_YORK))).toBe('Dec 23, 8:30 PM EST')
   })
 
   it('gets the day it is asked for', () => {
-    const yesterday = EVENING - 24 * HOUR
-    const style = (day: DayStyle) => ({ ...NEW_YORK, day })
-    expect(clockTime(EVENING, EVENING, style('date-always'))).toMatch(/^\D*24\D*, (8:30\sPM|20:30) EST$/)
-    // Wednesday the 23rd.
-    const weekday = new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'America/New_York' }).format(yesterday)
-    expect(clockTime(yesterday, EVENING, style('weekday'))).toMatch(new RegExp(`^${weekday} (8:30\\sPM|20:30) EST$`))
-    expect(clockTime(yesterday, EVENING, style('weekday-date'))).toMatch(new RegExp(`^${weekday}\\D*23\\D*, (8:30\\sPM|20:30) EST$`))
-    for (const day of ['weekday', 'weekday-date', 'date'] as const) expect(clockTime(EVENING, EVENING, style(day))).toMatch(/^(8:30\sPM|20:30) EST$/)
+    const yesterday = EVENING - 24 * HOUR // Wednesday the 23rd.
+    const said = (ms: number, day: DayStyle) => plain(clockTime(ms, EVENING, { ...NEW_YORK, day }))
+    expect(said(EVENING, 'date-always')).toBe('Dec 24, 8:30 PM EST')
+    expect(said(yesterday, 'date-always')).toBe('Dec 23, 8:30 PM EST')
+    expect(said(yesterday, 'date')).toBe('Dec 23, 8:30 PM EST')
+    expect(said(yesterday, 'weekday')).toBe('Wed 8:30 PM EST')
+    expect(said(yesterday, 'weekday-date')).toBe('Wed, Dec 23, 8:30 PM EST')
+    for (const day of ['weekday', 'weekday-date', 'date'] as const) expect(said(EVENING, day)).toBe('8:30 PM EST')
   })
 
   it('says nothing for a time that is not known, and does not throw', () => {
@@ -85,16 +115,19 @@ describe('a time in UTC', () => {
     expect(clockTime(NOON + 5 * MIN, NOON + 6 * MIN, utc)).toBe('17:05 UTC')
     expect(clockTime(NOON + 5 * MIN + 7000, NOON + 6 * MIN, { ...utc, seconds: true })).toBe('17:05:07 UTC')
     expect(clockTime(Date.UTC(2026, 11, 24, 9, 3, 4), NOON, { ...utc, seconds: true })).toBe('09:03:04 UTC')
-    // Whatever the zone of the computer.
-    for (const zone of ['Asia/Tokyo', 'Pacific/Honolulu', 'Europe/Berlin', 'UTC']) expect(clockTime(NOON, NOON, { utc: true, zone, day: 'date-always' })).toMatch(/^\D*24\D*, 17:00 UTC$/)
+    // Whatever the zone of the computer, and however it writes its own times.
+    for (const zone of ['Asia/Tokyo', 'Pacific/Honolulu', 'Europe/Berlin', 'UTC']) {
+      expect(clockTime(NOON, NOON, { utc: true, zone, locale: US, day: 'date-always' })).toBe('Dec 24, 17:00 UTC')
+      for (const locale of ['en-GB', 'de-DE', 'ja-JP', 'ar-EG', undefined]) expect(clockTime(NOON, NOON, { utc: true, zone, locale, day: 'date-always' })).toMatch(/, 17:00 UTC$/)
+    }
     expect(clockTime(NOON, NOON, { utc: true })).toMatch(/17:00 UTC$/)
   })
 
   it('has its date where that differs from the date on this computer', () => {
     // 8:30 in the evening of the 24th in New York is already the 25th in UTC.
-    expect(clockTime(EVENING, EVENING, NEW_YORK)).toMatch(/^(8:30\sPM|20:30) EST$/)
-    expect(clockTime(EVENING, EVENING, utc)).toMatch(/^\D*25\D*, 01:30 UTC$/)
-    expect(clockTime(EVENING, EVENING, { ...utc, seconds: true })).toMatch(/^\D*25\D*, 01:30:15 UTC$/)
+    expect(plain(clockTime(EVENING, EVENING, NEW_YORK))).toBe('8:30 PM EST')
+    expect(clockTime(EVENING, EVENING, utc)).toBe('Dec 25, 01:30 UTC')
+    expect(clockTime(EVENING, EVENING, { ...utc, seconds: true })).toBe('Dec 25, 01:30:15 UTC')
     // The same moment read in Tokyo, where it is the 25th as well, needs none.
     expect(clockTime(EVENING, EVENING, { utc: true, zone: 'Asia/Tokyo' })).toBe('01:30 UTC')
     // At noon in New York both calendars say the 24th.
@@ -104,24 +137,22 @@ describe('a time in UTC', () => {
   it('has its date on any other day, by the UTC calendar', () => {
     // 23:00 UTC on the 23rd, read at noon on the 24th: 6 in the evening of the 23rd in New York.
     const before = Date.UTC(2026, 11, 23, 23)
-    expect(clockTime(before, NOON, utc)).toMatch(/^\D*23\D*, 23:00 UTC$/)
+    expect(clockTime(before, NOON, utc)).toBe('Dec 23, 23:00 UTC')
     // 01:30 UTC on the 24th is still the 23rd in New York, but the date is the UTC one.
     expect(clockTime(EVENING - 24 * HOUR, NOON, utc)).toBe('01:30 UTC')
-    expect(clockTime(EVENING - 24 * HOUR, NOON, { ...utc, day: 'date-always' })).toMatch(/^\D*24\D*, 01:30 UTC$/)
+    expect(clockTime(EVENING - 24 * HOUR, NOON, { ...utc, day: 'date-always' })).toBe('Dec 24, 01:30 UTC')
   })
 
   it('has the day of the week of UTC where it is asked for', () => {
     // Friday the 25th in UTC, Thursday the 24th in New York.
-    const friday = new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'UTC' }).format(EVENING)
-    const thursday = new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'America/New_York' }).format(EVENING)
-    expect(friday).not.toBe(thursday)
-    expect(clockTime(EVENING, EVENING, { ...utc, day: 'weekday' })).toBe(`${friday} 01:30 UTC`)
-    expect(clockTime(EVENING, EVENING, { ...utc, day: 'weekday-date' })).toMatch(new RegExp(`^${friday}\\D*25\\D*, 01:30 UTC$`))
+    expect(plain(clockTime(EVENING, EVENING + 24 * HOUR, { ...NEW_YORK, day: 'weekday' }))).toBe('Thu 8:30 PM EST')
+    expect(clockTime(EVENING, EVENING, { ...utc, day: 'weekday' })).toBe('Fri 01:30 UTC')
+    expect(clockTime(EVENING, EVENING, { ...utc, day: 'weekday-date' })).toBe('Fri, Dec 25, 01:30 UTC')
   })
 
   it('says UTC once from one time to another, and the date once', () => {
     expect(clockRange(NOON, NOON + 4 * MIN, NOON + 5 * MIN, utc)).toBe('17:00 to 17:04 UTC')
-    expect(clockRange(EVENING - 4 * MIN, EVENING, EVENING, utc)).toMatch(/^\D*25\D*, 01:26 to 01:30 UTC$/)
+    expect(clockRange(EVENING - 4 * MIN, EVENING, EVENING, utc)).toBe('Dec 25, 01:26 to 01:30 UTC')
     expect(clockRange(EVENING, EVENING + 500, EVENING, utc)).toBe(clockTime(EVENING, EVENING, utc))
   })
 
@@ -132,7 +163,7 @@ describe('a time in UTC', () => {
 
 describe('from one time to another', () => {
   it('says the zone once', () => {
-    expect(clockRange(EVENING - 4 * MIN, EVENING, EVENING, NEW_YORK)).toMatch(/^(8:26\sPM|20:26) to (8:30\sPM|20:30) EST$/)
+    expect(plain(clockRange(EVENING - 4 * MIN, EVENING, EVENING, NEW_YORK))).toBe('8:26 PM to 8:30 PM EST')
   })
 
   it('is one time when both are written the same, or when the start is not known', () => {
@@ -143,31 +174,31 @@ describe('from one time to another', () => {
 
   it('says the day once when both are on the same one, and twice across midnight', () => {
     const later = EVENING + 30 * HOUR
-    expect(clockRange(EVENING - 4 * MIN, EVENING, later, NEW_YORK)).toMatch(/^\D*24\D*, (8:26\sPM|20:26) to (8:30\sPM|20:30) EST$/)
+    expect(plain(clockRange(EVENING - 4 * MIN, EVENING, later, NEW_YORK))).toBe('Dec 24, 8:26 PM to 8:30 PM EST')
     // Midnight in New York is 05:00 UTC.
     const midnight = Date.UTC(2026, 11, 25, 5)
-    expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, later, NEW_YORK)).toMatch(/^\D*24\D*, (11:58\sPM|23:58) to \D*25\D*, (12:02\sAM|0?0:02) EST$/)
+    expect(plain(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, later, NEW_YORK))).toBe('Dec 24, 11:58 PM to Dec 25, 12:02 AM EST')
   })
 
   it('says both days across midnight when one of them is today', () => {
     // Midnight in New York is 05:00 UTC. Read just after it, the end is today and the start was yesterday.
     const midnight = Date.UTC(2026, 11, 25, 5)
-    const both = /^\D*24\D*, (11:58\sPM|23:58) to \D*25\D*, (12:02\sAM|0?0:02) EST$/
-    expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight + 3 * MIN, NEW_YORK)).toMatch(both)
+    const both = 'Dec 24, 11:58 PM to Dec 25, 12:02 AM EST'
+    expect(plain(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight + 3 * MIN, NEW_YORK))).toBe(both)
     // Read just before it, the start is today and the end is tomorrow.
-    expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight - MIN, NEW_YORK)).toMatch(both)
+    expect(plain(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight - MIN, NEW_YORK))).toBe(both)
     // In UTC on a computer east of it, where both calendars say the 25th a few minutes after 00:00 UTC.
     const [from, to] = [Date.UTC(2026, 11, 24, 23, 58), Date.UTC(2026, 11, 25, 0, 2)]
-    expect(clockRange(from, to, to + MIN, { utc: true, zone: 'Pacific/Guam' })).toMatch(/^\D*24\D*, 23:58 to \D*25\D*, 00:02 UTC$/)
+    const guam = { utc: true, zone: 'Pacific/Guam', locale: US } as const
+    expect(clockRange(from, to, to + MIN, guam)).toBe('Dec 24, 23:58 to Dec 25, 00:02 UTC')
     // Each end still has the day in the way that was asked for.
-    const weekdays = [from, to].map((ms) => new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'UTC' }).format(ms))
-    expect(clockRange(from, to, to + MIN, { utc: true, zone: 'Pacific/Guam', day: 'weekday' })).toBe(`${weekdays[0]} 23:58 to ${weekdays[1]} 00:02 UTC`)
+    expect(clockRange(from, to, to + MIN, { ...guam, day: 'weekday' })).toBe('Thu 23:58 to Fri 00:02 UTC')
   })
 
   it('says both zones when the clocks were changed in between', () => {
     // New York went from summer time to winter time at 06:00 UTC on 1 November 2026.
     const change = Date.UTC(2026, 10, 1, 6)
-    expect(clockRange(change - 2 * MIN, change + 2 * MIN, change + 2 * MIN, NEW_YORK)).toMatch(/^(1:58\sAM|0?1:58) EDT to (1:02\sAM|0?1:02) EST$/)
+    expect(plain(clockRange(change - 2 * MIN, change + 2 * MIN, change + 2 * MIN, NEW_YORK))).toBe('1:58 AM EDT to 1:02 AM EST')
   })
 })
 

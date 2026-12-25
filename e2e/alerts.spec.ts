@@ -16,6 +16,18 @@ const sendList = (app: ElectronApplication, alerts: Alert[], more: Partial<Alert
   app.evaluate((_electron, { alerts, more }) => {
     ;(globalThis as unknown as { sendAlerts(status: object): void }).sendAlerts({ alerts, agoMs: 0, nowMs: Date.now(), atLeastMs: Date.now(), ...more })
   }, { alerts, more })
+/**
+ * A time as the page writes it: in the zone of this computer and with the short name of that zone, each as this
+ * computer writes them. `day`: what stands before the time of another day, such as the day of the week.
+ */
+const written = (page: Page, ms: number, day?: Intl.DateTimeFormatOptions) =>
+  page.evaluate(({ ms, day }) => {
+    const zone = new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
+    const time = `${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${zone}`
+    return day ? `${new Date(ms).toLocaleDateString([], day)}${day.month ? ', ' : ' '}${time}` : time
+  }, { ms, day })
+const WEEKDAY = { weekday: 'short' } as const
+const WEEKDAY_DATE = { weekday: 'short', month: 'short', day: 'numeric' } as const
 /** Counts above 60, because the list itself shows a small sample of each color. The radar is on under all outlines. */
 const rgb = (kind: AlertKind) => colorOf(kind).match(/\w\w/g)!.map((h) => parseInt(h, 16))
 const at = async (page: Page, lon: number, lat: number) => {
@@ -342,12 +354,13 @@ test('selected text and the place of the keyboard survive a new list', async () 
 })
 
 test('a warning without an outline says that it is not on the map', async () => {
-  const { app, page } = await open([alert('tornado', { rings: [], sentMs: Date.now() - 3 * 86_400_000 })])
+  const sentMs = Date.now() - 3 * 86_400_000
+  const { app, page } = await open([alert('tornado', { rings: [], sentMs })])
   await page.getByTestId('alerts-open').click()
   await expect(page.getByTestId('alert-item')).toContainText('not on the map')
   await page.getByTestId('alert-item').click()
   await expect(page.getByTestId('alert')).toContainText('not on the map')
-  await expect(page.getByTestId('alert').locator('small')).toHaveText(/sent \w{3}, \w{3} \d+, /) // Not today, so with its date.
+  await expect(page.getByTestId('alert').locator('small')).toHaveText(`NWS Norman OK, sent ${await written(page, sentMs, WEEKDAY_DATE)}`) // Not today, so with its date.
   await app.close()
 })
 
@@ -441,9 +454,10 @@ test('a warning that has not started says when it starts, and its outline is das
   await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Until /)
   await expect(page.getByTestId('alert-item')).toHaveCSS('border-left-style', 'solid')
   await sendAlerts(app, [later])
-  await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Starts \w{3} \d/)
+  const starts = `Starts ${await written(page, later.startsMs!, WEEKDAY)}` // Another day, so with its day of the week.
+  await expect(page.getByTestId('alert-item').locator('small')).toHaveText(starts)
   await expect(page.getByTestId('alert-item')).toHaveCSS('border-left-style', 'dashed')
   await page.getByTestId('alert-item').click()
-  await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/^Starts \w{3} \d.*, until \w{3}, \w{3} \d+, /)
+  await expect(page.getByTestId('alert').locator('.ends')).toHaveText(`${starts}, until ${await written(page, later.endsMs!, WEEKDAY_DATE)}`)
   await app.close()
 })

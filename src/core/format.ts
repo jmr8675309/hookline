@@ -27,6 +27,12 @@ export interface TimeStyle {
    * Tests name one, so that they read the same on every computer.
    */
   zone?: string
+  /**
+   * The language and country whose way of writing a time and a date is used, as a BCP 47 tag
+   * such as "en-US". Left out: the way of this computer, which is what the app always has.
+   * Tests name one, so that they read the same on every computer.
+   */
+  locale?: string
 }
 
 const DAYS = {
@@ -51,12 +57,14 @@ const SHAPES = {
  */
 let kept: { offset: number; made: Map<string, Intl.DateTimeFormat> } | null = null
 
-function formatter(shape: keyof typeof SHAPES, now: Date, zone?: string): Intl.DateTimeFormat {
+function formatter(shape: keyof typeof SHAPES, now: Date, zone?: string, locale?: string): Intl.DateTimeFormat {
   const offset = now.getTimezoneOffset()
   if (kept?.offset !== offset) kept = { offset, made: new Map() }
-  const name = `${shape}|${zone ?? ''}`
+  // The key only tells two days apart, so it is the same everywhere.
+  const how = shape === 'key' ? 'en-CA' : (locale ?? [])
+  const name = `${shape}|${zone ?? ''}|${how}`
   let made = kept.made.get(name)
-  if (!made) kept.made.set(name, made = new Intl.DateTimeFormat(shape === 'key' ? 'en-CA' : [], { ...SHAPES[shape], timeZone: zone }))
+  if (!made) kept.made.set(name, made = new Intl.DateTimeFormat(how, { ...SHAPES[shape], timeZone: zone }))
   return made
 }
 
@@ -68,10 +76,10 @@ const utcTime = (then: Date, seconds: boolean) => `${two(then.getUTCHours())}:${
  * The parts of a time as it is written: its day if it needs one, the time of day, and the short
  * name of its zone. With `dated`, a time of today has its day as well.
  */
-function written(ms: number, nowMs: number, { seconds = false, day = 'date', utc = false, zone: own }: TimeStyle, dated = false): { day: string; time: string; zone: string } {
+function written(ms: number, nowMs: number, { seconds = false, day = 'date', utc = false, zone: own, locale }: TimeStyle, dated = false): { day: string; time: string; zone: string } {
   const [then, now] = [new Date(ms), new Date(nowMs)]
   const zone = utc ? 'UTC' : own
-  const of = (shape: keyof typeof SHAPES) => formatter(shape, now, zone)
+  const of = (shape: keyof typeof SHAPES) => formatter(shape, now, zone, locale)
   // Someone reading a time without a date takes it for today, by the calendar on their wall.
   const today = of('key').format(then) === of('key').format(now) && (!utc || of('key').format(now) === formatter('key', now, own).format(now))
   return {
