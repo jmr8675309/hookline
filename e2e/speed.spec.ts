@@ -44,3 +44,26 @@ test('a picture that could not be loaded is asked for again as soon as the conne
   await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor({ timeout: 3000 })
   await app.close()
 })
+
+test('About ends with a line for bug reports: the build, the graphics driver, the pixels and how fast the map moves', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
+  const line = page.getByTestId('about-system')
+  await page.getByTestId('about-open').click()
+  await expect(line).toHaveText(/^For bug reports: Hookline \d+\.\d+\.\d+ · \w+ \w+ · graphics: \S.* · pixel ratio [\d.]+ · map speed: not measured yet/)
+  await expect(page.getByTestId('system-notice')).toBeHidden() // Nothing is wrong with this computer.
+  await page.getByTestId('about-close').click()
+  // A turn of the wheel zooms over many frames.
+  const box = (await page.locator('#map').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(async () => {
+    await page.mouse.wheel(0, -400)
+    await page.waitForTimeout(600)
+    await page.getByTestId('about-open').click()
+    const text = await line.innerText()
+    await page.getByTestId('about-close').click()
+    expect(text).toMatch(/map speed: [\d.]+ frames a second while the map last moved$/)
+    expect(Number(/map speed: ([\d.]+)/.exec(text)![1])).toBeGreaterThan(1)
+  }).toPass({ timeout: 15_000 })
+  expect(errors).toEqual([])
+  await app.close()
+})

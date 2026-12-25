@@ -9,6 +9,7 @@ import { MAX_PAL_BYTES } from '../core/pal-file'
 import { isSiteId } from '../core/sites'
 import { SleepClocks } from '../core/steady-time'
 import { PRODUCTS } from '../core/products/catalog'
+import type { SystemInfo } from '../core/system'
 import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
@@ -313,6 +314,10 @@ handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown)
   const at = scan?.id === scanId ? scan.tilts[tilt as number] : undefined
   return scan && at ? products.get(scan, at, product) : null
 })
+// A build for Intel processors also opens on an ARM chip, where it is translated and slow. Only Electron can tell.
+handle('system:info', async (): Promise<SystemInfo> => ({
+  version: app.getVersion(), platform: process.platform, arch: process.arch, translated: app.runningUnderARM64Translation === true,
+}))
 /** After the PC slept or was offline, the feeds have waited long enough. */
 const lookNow = () => {
   for (const service of [radar, live, alerts, storms]) service.refresh()

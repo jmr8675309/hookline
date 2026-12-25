@@ -41,6 +41,7 @@ import { Sky, type SkyLook } from './sky'
 import { drawSites, isMarked, nearest, onMapPicked } from './sites'
 import { drawStorms } from './storm-layer'
 import { createStormPanel } from './storm-panel'
+import { watchSystem } from './system'
 import { fitTilt, type WantedTilt } from './tilt-choice'
 import { readView, shownProducts, withPanes, withProduct, type PaneCount } from './view'
 
@@ -218,6 +219,7 @@ async function start(): Promise<void> {
     if (el('map-notice').textContent !== (problem ?? '')) el('map-notice').textContent = problem ?? ''
     el('map-notice').hidden = problem === null
   })
+  watchSystem(map, { info: () => window.hookline.systemInfo(), notice: el('system-notice'), line: el('about-system'), opener: el('about-open') })
   const storms = createStormPanel({
     panel: el('storms'), button: el('storms-open'), notice: el('storm-notice'),
     changed: (some, parts, selected) => {

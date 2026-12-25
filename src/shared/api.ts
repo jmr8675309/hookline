@@ -2,6 +2,7 @@ import type { Alert } from '../core/alerts'
 import type { ColorSettings } from '../core/color-settings'
 import type { Motion } from '../core/products/motion'
 import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
+import type { SystemInfo } from '../core/system'
 import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
 import type { Asked, Grid, Moment, MomentSweep, Product } from '../core/types'
 
@@ -150,6 +151,8 @@ export interface HooklineApi {
   onAlerts(listener: (status: AlertStatus) => void): () => void
   onStorms(listener: (status: StormStatus) => void): () => void
   onStatus(listener: (status: RadarStatus) => void): () => void
+  /** Which build this is and what it runs on, for a computer that it is slow on. */
+  systemInfo(): Promise<SystemInfo>
   /** The PC has its connection back. The feeds are looked at now and not when their waits are over. */
   connectionBack(): Promise<void>
   /** The window is about to close. The page saves what it has not saved yet and then calls `savedForClosing`. */
