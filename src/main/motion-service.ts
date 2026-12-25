@@ -1,5 +1,5 @@
 import type { Movement } from '../core/level3/storms'
-import { averageMotion, type Motion } from '../core/products/motion'
+import { scanMotion, type ScanMotion } from '../core/products/motion'
 import { limiter } from './limiter'
 import { SizedCache } from './sized-cache'
 
@@ -17,17 +17,17 @@ const KEEP = 500
 export interface PastScan { site: string; startMs: number; beforeMs: number | null }
 
 export interface MotionDeps {
-  /** How each storm moved, from the newest file in a span of time. Null when there is none. */
-  movements(site: string, fromMs: number, toMs: number, signal: AbortSignal): Promise<{ timeMs: number; movements: (Movement | null)[] } | null>
+  /** How each storm moved, from the newest file in a span of time. Null when there is none. `ids` names the storms in the same order. */
+  movements(site: string, fromMs: number, toMs: number, signal: AbortSignal): Promise<{ timeMs: number; movements: (Movement | null)[]; ids?: string[] } | null>
   /** The feed's time. */
   nowMs(): number
 }
 
-/** The storms' average movement at the time of past scans. Everything is asked for once, also when two ask at the same time. */
+/** The storms' movement at the time of past scans: their average, and each storm's own. Everything is asked for once, also when two ask at the same time. */
 export class MotionService {
   private abort = new AbortController()
-  private readonly known = new SizedCache<{ motion: Motion | null }>(KEEP, () => 1)
-  private readonly working = new Map<string, Promise<Motion | null>>()
+  private readonly known = new SizedCache<{ motion: ScanMotion | null }>(KEEP, () => 1)
+  private readonly working = new Map<string, Promise<ScanMotion | null>>()
   private readonly few = limiter(AT_ONCE)
 
   constructor(private readonly deps: MotionDeps) {}
@@ -41,7 +41,7 @@ export class MotionService {
   }
 
   /** Null when the radar gave none. Rejects when trying again may help. */
-  async at({ site, startMs, beforeMs }: PastScan): Promise<Motion | null> {
+  async at({ site, startMs, beforeMs }: PastScan): Promise<ScanMotion | null> {
     const name = `${site}|${startMs}`
     const known = this.known.get(name)
     if (known) return known.motion
@@ -54,7 +54,7 @@ export class MotionService {
       const fromMs = Math.max(startMs - MAX_AGE_MS, beforeMs === null ? -Infinity : beforeMs - SLACK_MS)
       const found = await this.deps.movements(site, fromMs, startMs + SLACK_MS, signal)
       signal.throwIfAborted()
-      const motion = averageMotion(found?.movements ?? [])
+      const motion = scanMotion(found?.movements ?? [], found?.ids)
       const isOwn = found !== null && Math.abs(found.timeMs - startMs) <= SLACK_MS
       // Until its own file comes, the scan before has to do.
       if (isOwn || this.deps.nowMs() - startMs > SETTLED_MS) this.known.set(name, { motion })

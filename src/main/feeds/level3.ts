@@ -34,7 +34,7 @@ export async function listBetween(site: string, code: string, fromMs: number, to
 }
 
 /** How each storm moved, from the newest usable file of storm tracks in a span of time. Null when there is none. */
-export async function fetchMovements(site: string, fromMs: number, toMs: number, options: ListOptions = {}): Promise<{ timeMs: number; movements: (Movement | null)[] } | null> {
+export async function fetchMovements(site: string, fromMs: number, toMs: number, options: ListOptions = {}): Promise<{ timeMs: number; movements: (Movement | null)[]; ids: string[] } | null> {
   if (!/^[A-Z]{4}$/.test(site)) throw new Error(`Invalid radar site: ${JSON.stringify(site)}`)
   for (const key of (await listBetween(site, 'NST', fromMs, toMs, options)).reverse()) {
     const tracks = await unlessUnusable(key, async () => {
@@ -45,7 +45,7 @@ export async function fetchMovements(site: string, fromMs: number, toMs: number,
         return blameFile(error)
       }
     })
-    if (tracks) return { timeMs: productTimeMs(key), movements: tracks.rows.map((storm) => storm.movement) }
+    if (tracks) return { timeMs: productTimeMs(key), movements: tracks.rows.map((storm) => storm.movement), ids: tracks.rows.map((storm) => storm.id) }
   }
   return null
 }

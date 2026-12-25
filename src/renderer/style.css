@@ -210,6 +210,19 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .panel .ends { color: var(--text); font-weight: 600; }
 .panel small { color: var(--dim); display: block; margin-top: 2px; }
 .panel article > small { margin-top: 14px; }
+/* Whose movement storm-relative velocity takes out. Only there while a map shows that picture. */
+.movement { padding: 8px 14px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
+.movement p { margin: 0 0 6px; }
+.movement [data-testid='movement-now'] { color: var(--text); }
+.movement [role='alert'] { margin: 6px 0 0; color: var(--warn); }
+.movement button, .panel article [data-testid='storm-use'] { border: 1px solid var(--line); padding: 3px 10px; color: var(--text); }
+.movement [role='group'] { margin-top: 6px; }
+.movement input { width: 46px; padding: 2px 5px; background: var(--ink); color: var(--text); border: 1px solid var(--line); font: inherit; font-variant-numeric: tabular-nums; }
+.movement input:focus-visible { outline: 1px solid var(--text); outline-offset: -1px; }
+/* Under its storm in the list, as part of the same row. */
+.panel li [data-testid='storm-use'] { display: block; padding: 0 10px 7px; font-size: 12px; }
+.panel li button:has(+ [data-testid='storm-use']) { border-bottom: 0; padding-bottom: 3px; }
+.panel article [data-testid='storm-use'] { margin-top: 10px; }
 #about, #disclaimer {
   width: 480px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow-y: auto; padding: 22px 26px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line);

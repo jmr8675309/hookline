@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import { AVERAGE, averageMotion, chosenMotion, describeChoice, describeNone, describeTaken, isOver, MAX_TYPED_KNOTS, motionOf, readTyped, scanMotion, type MotionChoice } from '../src/core/products/motion'
+import { stormRelative } from '../src/core/products/derive'
+import type { Movement } from '../src/core/level3/storms'
+import type { MomentSweep } from '../src/core/types'
+
+/** Three storms that move alike, and one that turns right of them and is slower: the one an expert looks at. */
+const LEFT: Movement = { fromDeg: 225, knots: 40 }
+const RIGHT: Movement = { fromDeg: 260, knots: 25 }
+const IDS = ['A1', 'B2', 'C3', 'R9', 'N0']
+const scan = scanMotion([LEFT, LEFT, LEFT, RIGHT, null], IDS)!
+const storm = (id: string): MotionChoice => ({ by: 'storm', id })
+
+describe('whose movement is taken out', () => {
+  it('keeps each storm beside the average, and leaves out a storm without a movement', () => {
+    expect(scan).toMatchObject(averageMotion([LEFT, LEFT, LEFT, RIGHT])!)
+    expect(Object.keys(scan.storms)).toEqual(['A1', 'B2', 'C3', 'R9'])
+    expect(scan.storms['R9']).toEqual(motionOf(RIGHT))
+    expect(scanMotion([null], ['N0'])).toBeNull()
+    expect(scanMotion([LEFT])!.storms).toEqual({})
+  })
+
+  it('takes out the chosen storm and not the average, which is off by many knots for the one that turns right', () => {
+    expect(chosenMotion(AVERAGE, scan)).toBe(scan)
+    const own = chosenMotion(storm('R9'), scan)!
+    expect(own).toEqual(motionOf(RIGHT))
+    const arrow = ({ fromDeg, ms }: { fromDeg: number; ms: number }) => [Math.sin((fromDeg * Math.PI) / 180) * ms, Math.cos((fromDeg * Math.PI) / 180) * ms]
+    const [a, b] = [arrow(scan), arrow(own)]
+    expect(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)).toBeGreaterThan(5) // Meters per second left in the picture of that storm.
+  })
+
+  it('changes the picture: wind along the chosen storm\'s own movement comes out as zero', () => {
+    const own = chosenMotion(storm('R9'), scan)!
+    // One beam that looks the way the storm goes, and wind that is exactly its movement.
+    const toDeg = (RIGHT.fromDeg + 180) % 360
+    const code = (ms: number) => Math.round(ms * 100 + 22_500)
+    const sweep: MomentSweep = {
+      moment: 'VEL', elevationDeg: 0, startMs: 0, azWidthDeg: 1, azimuthsDeg: Float32Array.of(toDeg), gateCount: 1, firstGateKm: 10, gateKm: 0.25,
+      scale: 100, offset: 22_500, raw: Uint16Array.of(code(own.ms)),
+    }
+    const left = (by: { fromDeg: number; ms: number }) => {
+      const out = stormRelative(sweep, by)
+      return (out.raw[0]! - out.offset) / out.scale
+    }
+    expect(Math.abs(left(own))).toBeLessThan(0.06) // The picture has steps of 0.1 m/s.
+    expect(Math.abs(left(scan))).toBeGreaterThan(2.5) // With the average, that storm keeps wind that is only its movement.
+  })
+
+  it('never lets another movement stand in for a chosen storm that has none', () => {
+    expect(chosenMotion(storm('N0'), scan)).toBeNull()
+    expect(chosenMotion(storm('Z9'), scan)).toBeNull()
+    expect(chosenMotion(storm('toString'), scan)).toBeNull()
+    expect(chosenMotion(storm('A1'), null)).toBeNull()
+    expect(chosenMotion(AVERAGE, null)).toBeNull()
+    // A scan from a feed that names no storms still has its average.
+    const bare = { fromDeg: 270, ms: 10 } as unknown as typeof scan
+    expect(chosenMotion(AVERAGE, bare)).toBe(bare)
+    expect(chosenMotion(storm('A1'), bare)).toBeNull()
+  })
+
+  it('uses a typed movement for every scan, with or without storms', () => {
+    const typed: MotionChoice = { by: 'typed', motion: { fromDeg: 250, ms: 12 } }
+    expect(chosenMotion(typed, scan)).toBe(typed.motion)
+    expect(chosenMotion(typed, null)).toBe(typed.motion)
+  })
+})
+
+describe('what is said about it', () => {
+  const own = chosenMotion(storm('R9'), scan)!
+
+  it('names whose movement a map took out', () => {
+    expect(describeTaken(AVERAGE, scan, scan, false)).toBe('northeast at 41 mph, average of 4 storms')
+    expect(describeTaken(AVERAGE, scanMotion([LEFT], ['A1'])!, scanMotion([LEFT], ['A1']), true)).toBe('northeast at 46 mph, average of 1 storm')
+    expect(describeTaken(AVERAGE, scan, { fromDeg: 1, ms: 1 } as unknown as typeof scan, false)).toMatch(/average of all storms$/)
+    expect(describeTaken(storm('R9'), own, scan, false)).toBe('storm R9, east at 29 mph')
+    expect(describeTaken({ by: 'typed', motion: own }, own, null, false)).toBe('typed by you, east at 29 mph')
+  })
+
+  it('leaves the radar\'s code for a storm out of the simple view', () => {
+    const said = [
+      describeTaken(storm('R9'), own, scan, true), describeNone(storm('R9'), true, false),
+      describeChoice(storm('R9'), scan, { name: 'Wind inside storms', simple: true, past: false }),
+    ]
+    for (const text of said) {
+      expect(text).toContain('the storm you chose')
+      expect(text).not.toMatch(/\b[A-Z]\d\b/)
+    }
+  })
+
+  it('says in the panel what is taken out now, and that a past scan has its own', () => {
+    const at = { name: 'Storm-relative velocity', simple: false, past: false }
+    expect(describeChoice(AVERAGE, scan, at)).toBe('Storm-relative velocity takes out the average movement of 4 storms, northeast at 41 mph.')
+    expect(describeChoice(AVERAGE, null, at)).toBe('Storm-relative velocity takes out the average movement of all storms. The radar gives none right now.')
+    expect(describeChoice(storm('R9'), scan, at)).toBe('Storm-relative velocity takes out the movement of storm R9, east at 29 mph.')
+    expect(describeChoice(storm('N0'), scan, at)).toBe('Storm-relative velocity takes out the movement of storm N0. The radar gives none for it right now.')
+    expect(describeChoice(storm('R9'), scan, { ...at, past: true })).toBe('Storm-relative velocity takes out the movement of storm R9, as it was at the time of each scan.')
+    expect(describeChoice(AVERAGE, scan, { ...at, past: true })).toBe('Storm-relative velocity takes out the average movement of all storms, as it was at the time of each scan.')
+    expect(describeChoice({ by: 'typed', motion: own }, null, { ...at, past: true })).toBe('Storm-relative velocity takes out the movement you typed, east at 29 mph.')
+  })
+
+  it('says on the map that the chosen storm has no movement in a scan, and where to go back', () => {
+    expect(describeNone(storm('R9'), false, false)).toBe('The radar gave no movement for storm R9 at this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+    expect(describeNone(storm('R9'), false, true)).toContain('gives no movement for storm R9 right now')
+  })
+})
+
+describe('a chosen storm that is over', () => {
+  const status = (ids: string[], more: object = {}) => ({ loading: false, problem: null, storms: ids.map((id) => ({ id })), ...more })
+
+  it('is over when the radar has reported and no longer tracks it', () => {
+    expect(isOver(storm('A1'), status(['B2']))).toBe(true)
+    expect(isOver(storm('A1'), status([]))).toBe(true)
+    expect(isOver(storm('A1'), status(['A1', 'B2']))).toBe(false)
+  })
+  it('is not over while nothing is known, or while its data may only be late', () => {
+    expect(isOver(storm('A1'), status([], { loading: true }))).toBe(false)
+    expect(isOver(storm('A1'), status(['B2'], { problem: 'Storm tracks could not be updated. Trying again.' }))).toBe(false)
+  })
+  it('never ends the average or a typed movement', () => {
+    expect(isOver(AVERAGE, status([]))).toBe(false)
+    expect(isOver({ by: 'typed', motion: { fromDeg: 0, ms: 1 } }, status([]))).toBe(false)
+  })
+})
+
+describe('a typed movement', () => {
+  it('reads where it comes from in degrees and its speed in knots', () => {
+    expect(readTyped('225', '40')).toEqual(motionOf({ fromDeg: 225, knots: 40 }))
+    expect(readTyped(' 7.5 ', '0')).toEqual({ fromDeg: 7.5, ms: 0 })
+    expect(readTyped('360', '12')).toMatchObject({ fromDeg: 0 })
+  })
+  it('refuses what is not a direction or a speed, with a sentence that says what to type', () => {
+    for (const from of ['', 'sw', '-10', '361', '1e2', '12abc', 'NaN']) expect(readTyped(from, '30')).toBe('Type the direction it comes from, from 0 to 360 degrees.')
+    for (const knots of ['', 'fast', '-1', String(MAX_TYPED_KNOTS + 1), 'Infinity']) expect(readTyped('225', knots)).toBe(`Type its speed, from 0 to ${MAX_TYPED_KNOTS} knots.`)
+  })
+})

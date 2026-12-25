@@ -8,7 +8,7 @@ import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
 import { describeLimit, describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
 import { stormRelative } from '../core/products/derive'
-import { averageMotion, describeMotion, type Motion } from '../core/products/motion'
+import { AVERAGE, chosenMotion, describeNone, describeTaken, scanMotion, type Motion, type MotionChoice, type ScanMotion } from '../core/products/motion'
 import { sampleGrid, sampleSweep } from '../core/sample'
 import { sampleSatellite } from '../core/fixed-grid'
 import { BANDS, describeSatellite } from '../core/satellite-colors'
@@ -112,7 +112,10 @@ interface OnScreen {
   product: Product
   /** As it came, before storm movement was taken out. */
   source: Picture
+  /** The storm movement that was taken out, whose it is, and the movements of that scan. */
   motion: Motion | null
+  by: MotionChoice
+  among: ScanMotion | null
   picture: Picture
   /** With the antenna's height from the scan itself. */
   site: Site
@@ -178,8 +181,10 @@ async function start(): Promise<void> {
   let shown: (OnScreen | null)[] = []
   /** The choice that the picture or sentence on each map belongs to. Null while it has to make way for another. */
   let settled: (string | null)[] = []
-  /** The storms' average movement, and whether the radar has reported yet. */
-  let motion: Motion | null = null
+  /** How the storms move at the newest scan, and whether the radar has reported yet. */
+  let motion: ScanMotion | null = null
+  /** Whose movement wind inside storms takes out. Chosen under Storms, and not saved. */
+  let taking: MotionChoice = AVERAGE
   let stormsKnown = false
   /** Why there is no storm report at all. */
   let stormTrouble: string | null = null
@@ -243,6 +248,12 @@ async function start(): Promise<void> {
     goTo: ({ lon, lat }) => void map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 8 + zoomOut()), offset: [view.panes === 1 ? -PANEL_WIDTH / 2 : 0, 0] }),
     opened: () => { warnings.close(); colorsPanel.close() },
     parts: kept.get().stormParts, switched: (stormParts) => kept.set({ stormParts }),
+    movement: (next) => {
+      taking = next
+      askMotions()
+      drawAll()
+      showLoop()
+    },
   })
   const warnings = createAlertPanel({
     opened: () => { storms.close(); colorsPanel.close() },
@@ -323,7 +334,7 @@ async function start(): Promise<void> {
       if (scan?.id === scanId) scan = null // No longer held. Draw it if it is reported again.
     },
   })
-  const pastMotions = new PastMotions({
+  const pastMotions = new PastMotions<ScanMotion>({
     ask: (scanId) => window.hookline.getMotion(scanId),
     changed: (scanId) => {
       if (scanId === player.at) drawAll()
@@ -392,7 +403,7 @@ async function start(): Promise<void> {
   window.hookline.onStorms((status) => {
     if (status.site !== site?.id) return
     storms.receive(status)
-    const next = averageMotion(status.storms.map((s) => s.movement))
+    const next = scanMotion(status.storms.map((s) => s.movement), status.storms.map((s) => s.id))
     if (JSON.stringify(next) !== JSON.stringify(motion)) motion = next
     stormsKnown = !status.loading
     stormTrouble = status.timeMs === null ? status.problem : null
@@ -478,6 +489,7 @@ async function start(): Promise<void> {
     storms.setSimple(view.simple)
     storms.setUtc(inUtc())
     warnings.setUtc(inUtc())
+    storms.setRelative(products.includes('SRV'))
     colorsPanel.refresh()
     if (scan && tilt >= 0) {
       const { site: id, tilts } = scan
@@ -499,7 +511,7 @@ async function start(): Promise<void> {
   }
 
   function needsMotion(): boolean {
-    return scan !== null && products.includes('SRV') && whyNot('SRV', scan.site, tilt, scan.tilts) === null
+    return scan !== null && taking.by !== 'typed' && products.includes('SRV') && whyNot('SRV', scan.site, tilt, scan.tilts) === null
   }
 
   /** For wind inside storms. All scans of the loop ahead of time, so that it plays without gaps. */
@@ -569,7 +581,9 @@ async function start(): Promise<void> {
     // While the radar is scanning, each circle it finishes brings every picture again. One that has not changed stays as it is.
     const source = keepIfSame(old?.product === product ? old.source : null, answer.picture)
     let used: Motion | null = null
-    if (product === 'SRV') {
+    let among: ScanMotion | null = null
+    if (product === 'SRV' && taking.by === 'typed') used = taking.motion
+    else if (product === 'SRV') {
       // Each scan with the movement of its own time.
       const found = scanId === newestId ? motion : pastMotions.of(scanId)
       if (!found && scanId === newestId) {
@@ -581,17 +595,26 @@ async function start(): Promise<void> {
         if (pastMotions.failed(scanId)) return blank(i, 'Could not load the movement of the storms. Trying again.')
         return makeWay(i)
       }
-      used = found
+      among = found
+      used = chosenMotion(taking, found)
+      // The chosen storm has none in this scan. No other movement stands in for it.
+      if (!used) return blank(i, describeNone(taking, view.simple, scanId === newestId))
     }
+    // A movement that has not changed keeps its picture.
+    if (used && old?.motion && old.motion.fromDeg === used.fromDeg && old.motion.ms === used.ms) used = old.motion
     const label = `${scanId}|${product}|${how}`
     if (old && old.source === source && old.product === product && old.motion === used) {
-      if (old.scanId !== scanId) shown[i] = { ...old, scanId } // The same picture, in a scan that has grown by a circle.
+      // The same picture, in a scan that has grown by a circle, or with the same movement from someone else.
+      if (old.scanId !== scanId || old.by !== taking || old.among !== among) {
+        shown[i] = { ...old, scanId, by: taking, among }
+        describe()
+      }
       return mark(i, label)
     }
     const picture = used && 'sweep' in source ? { ...source, sweep: withoutMovement(source.sweep, used) } : source
     const placed = { ...site!, elevM: ('sweep' in picture ? picture.antennaM : undefined) ?? site!.elevM }
     const beams = 'sweep' in picture ? buildAzimuthIndex(picture.sweep.azimuthsDeg, picture.sweep.azWidthDeg) : new Uint16Array()
-    shown[i] = { scanId, product, source, motion: used, picture, site: placed, beams }
+    shown[i] = { scanId, product, source, motion: used, by: taking, among, picture, site: placed, beams }
     radar.show(i, 'grid' in picture ? picture : { site: placed, sweep: picture.sweep })
     panes.say(i, isEmpty(picture) ? 'Nothing to show here right now.' : null)
     if (i === active) {
@@ -644,7 +667,7 @@ async function start(): Promise<void> {
       const old = s ? now - timeOf(s.picture) : 0
       // The strip below only speaks of the active map.
       const late = products.length > 1 && feedTime && !past && settled[i] === choiceOf(product) && ageLevel(old) === 'stale' ? `STALE: ${formatAge(old)}` : ''
-      const moved = s?.motion ? `storm movement taken out: ${describeMotion(s.motion)}` : null
+      const moved = s?.motion ? `storm movement taken out: ${describeTaken(s.by, s.motion, s.among, view.simple)}` : null
       panes.head(i, { name: nameOf(product), late, note: [when, SHORT_MAKERS[infoOf(product).by], over, moved].filter(Boolean).join(' · ') }, i === active)
       const picture = s?.picture ?? null
       const of = s?.product ?? product

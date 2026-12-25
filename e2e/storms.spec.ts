@@ -2,7 +2,8 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { colorOf, type Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
 import type { Rotation, Storm } from '../src/shared/api'
-import { countOf, KTLX, KVNX, openFake, sendStatus, sendStorms, setSimple, type FakeFeed, pixelsOf } from './fake'
+import { averageMotion, describeMotion } from '../src/core/products/motion'
+import { countOf, KTLX, KVNX, openFake, pick, sendStatus, sendStorms, setSimple, type FakeFeed, pixelsOf } from './fake'
 import { clearCache, host } from './hosts'
 import { pixelOf } from './launch'
 
@@ -238,6 +239,135 @@ test('a storm inside a warning is picked first, and only one panel is open', asy
   await page.mouse.click(...(await at(page, -98.2, 34.6)))
   await expect(page.getByTestId('storm')).toContainText('Storm A1')
   await expect(page.getByTestId('alerts')).toBeHidden()
+  await app.close()
+})
+
+test('storm-relative velocity takes out a chosen storm\'s movement or a typed one, says whose, and goes back in one click', async () => {
+  test.setTimeout(90_000)
+  // How the storms moved at two past scans. B2 was not there yet at the older one, and A1 had no movement then.
+  const motions = {
+    'past-10': { fromDeg: 270, ms: 10, storms: { A1: { fromDeg: 180, ms: 5 }, B2: { fromDeg: 270, ms: 15 } } },
+    'past-20': { fromDeg: 270, ms: 10, storms: { C3: { fromDeg: 270, ms: 10 } } },
+  } as unknown as FakeFeed['motions']
+  const past = [{ minutesOld: 20, code: 130 }, { minutesOld: 10, code: 130 }, { minutesOld: 1, code: 130 }]
+  // Velocity from Hookline has 16-bit codes. 10 m/s away from the radar, everywhere.
+  const { app, page, errors } = await open({ past, motions, answers: { CLEAN: { code: 23_500, scale: 100, offset: 22_500 } } })
+  const [a1, b2] = [{ fromDeg: 180, knots: 40 }, { fromDeg: 270, knots: 20 }]
+  const tracked = [storm('A1', -98.2, 34.6, 52, { movement: a1 }), storm('B2', -97, 34.5, 50, { movement: b2 }), storm('N0', -96.5, 35.5, 48, { movement: null })]
+  await sendStorms(app, { site: 'KTLX', storms: tracked })
+  const [heading, now, use] = [page.getByTestId('heading-0'), page.getByTestId('movement-now'), page.getByTestId('storm-use')]
+  const useOf = (id: string) => page.locator(`[data-testid="storm-use"][data-key="${id}"]`)
+  const readout = page.getByTestId('readout')
+  const box = (await page.locator('#map').boundingBox())!
+  const average = describeMotion(averageMotion([a1, b2])!)
+
+  // Nothing is offered while no map shows storm-relative velocity.
+  await page.getByTestId('storms-open').click()
+  await expect(page.getByTestId('storm-item')).toHaveCount(3)
+  await expect(use).toHaveCount(0)
+  await expect(page.getByTestId('movement')).toHaveCount(0)
+
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  await expect(heading).toContainText(`storm movement taken out: ${average}, average of 2 storms`)
+  await expect(now).toHaveText(`Storm-relative velocity takes out the average movement of 2 storms, ${average}.`)
+  await expect(page.getByTestId('movement-average')).toHaveCount(0)
+  // Only a storm with a known movement can be chosen.
+  await expect(use).toHaveCount(2)
+  await expect(use).toHaveText(['Use this storm\'s movement', 'Use this storm\'s movement'])
+  await expect(useOf('N0')).toHaveCount(0)
+  // Due north of the radar, the average leaves almost nothing of the 10 m/s.
+  await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 100)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
+  await expect(readout).toContainText(/\(-0\.[23] m\/s\)/)
+
+  // One storm, with the keyboard alone.
+  await useOf('A1').focus()
+  await page.keyboard.press('Enter')
+  await expect(heading).toContainText('storm movement taken out: storm A1, north at 46 mph')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement of storm A1, north at 46 mph.')
+  await expect(useOf('A1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(useOf('B2')).toHaveAttribute('aria-pressed', 'false')
+  await expect(useOf('A1')).toBeFocused()
+  await expect(readout).toContainText('(-10.6 m/s)') // 10 m/s away, less 40 knots.
+
+  // A past scan takes that storm's movement of its own time.
+  await page.keyboard.press(',')
+  await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('storm movement taken out: storm A1, north at 11 mph')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement of storm A1, as it was at the time of each scan.')
+  // Where the radar gave it none, the scan says so, and no other movement stands in.
+  await page.keyboard.press(',')
+  await expect(page.getByTestId('message-0')).toHaveText('The radar gave no movement for storm A1 at this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+  await expect(heading).not.toContainText('taken out')
+  // One click goes back to the average.
+  await page.getByTestId('movement-average').click()
+  await page.locator('body[data-drawn="past-20|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('storm movement taken out: east at 22 mph, average of 1 storm')
+  await expect(page.getByTestId('movement-average')).toHaveCount(0)
+  await expect(use.and(page.locator('[aria-pressed="true"]'))).toHaveCount(0)
+  await page.getByTestId('loop-live').click()
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  await expect(heading).toContainText(`${average}, average of 2 storms`)
+  // Pressing the storm's own button again does the same.
+  await useOf('B2').click()
+  await expect(heading).toContainText('storm movement taken out: storm B2, east at 23 mph')
+  await useOf('B2').click()
+  await expect(heading).toContainText(`${average}, average of 2 storms`)
+
+  // A typed movement. The digits are text here, and do not choose a product.
+  await page.getByTestId('movement-from').fill('400')
+  await page.getByTestId('movement-knots').fill('30')
+  await page.getByTestId('movement-use').click()
+  await expect(page.getByTestId('movement-error')).toHaveText('Type the direction it comes from, from 0 to 360 degrees.')
+  await expect(heading).toContainText('average of 2 storms')
+  await page.getByTestId('movement-from').fill('')
+  await page.getByTestId('movement-from').pressSequentially('180')
+  await page.getByTestId('movement-knots').fill('')
+  await page.getByTestId('movement-knots').pressSequentially('40')
+  await page.keyboard.press('Enter')
+  await expect(heading).toContainText('storm movement taken out: typed by you, north at 46 mph')
+  await expect(heading.locator('b')).toHaveText('Storm-relative velocity')
+  await expect(page.getByTestId('movement-error')).toHaveCount(0)
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, north at 46 mph.')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
+  await expect(readout).toContainText('(-10.6 m/s)')
+  await expect(page.getByTestId('movement-from')).toHaveValue('180')
+  // It needs no storms at all, and a past scan takes it too.
+  await sendStorms(app, { site: 'KTLX', storms: [], timeMs: null })
+  await page.waitForTimeout(300)
+  await expect(heading).toContainText('typed by you, north at 46 mph')
+  await page.keyboard.press(',') // Still in the box, where a comma is text.
+  await page.getByTestId('movement-use').focus()
+  await page.keyboard.press(',')
+  await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('typed by you, north at 46 mph')
+  await page.getByTestId('loop-live').click()
+  await page.getByTestId('movement-average').click()
+  await expect(page.getByTestId('message-0')).toContainText('gives no storm movement right now')
+
+  // A chosen storm that the radar stops tracking gives way to the average, and the panel says so.
+  await sendStorms(app, { site: 'KTLX', storms: tracked })
+  await useOf('B2').click()
+  await expect(heading).toContainText('storm B2')
+  // The simple view has no such picture. The choice is still there afterwards.
+  await setSimple(page, true)
+  await expect(page.getByTestId('movement')).toHaveCount(0)
+  await expect(use).toHaveCount(0)
+  await setSimple(page, false)
+  await expect(heading).toContainText('storm movement taken out: storm B2, east at 23 mph')
+  await sendStorms(app, { site: 'KTLX', storms: tracked.slice(0, 1) })
+  await expect(page.getByTestId('movement-lost')).toHaveText('Storm B2 is no longer tracked, so the average of all storms is taken out again.')
+  await expect(heading).toContainText('storm movement taken out: north at 46 mph, average of 1 storm')
+  // The same choice inside a storm's details. Closing the panel puts the note away.
+  await page.locator('[data-testid="storm-item"][data-key="A1"]').click()
+  const inside = page.getByTestId('storm').getByTestId('storm-use')
+  await expect(inside).toHaveAttribute('aria-pressed', 'false')
+  await inside.click()
+  await expect(inside).toHaveAttribute('aria-pressed', 'true')
+  await expect(heading).toContainText('storm movement taken out: storm A1, north at 46 mph')
+  await expect(page.getByTestId('movement-lost')).toHaveCount(0)
+  expect(errors).toEqual([])
   await app.close()
 })
 

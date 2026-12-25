@@ -5,15 +5,15 @@ const RETRY_MS = 5000
 /** More past scans than the longest loop has. */
 const KEEP = 90
 
-export interface PastMotionDeps {
-  ask(scanId: string): Promise<Motion | null>
+export interface PastMotionDeps<M extends Motion = Motion> {
+  ask(scanId: string): Promise<M | null>
   /** An answer came, or a failure. */
   changed(scanId: string): void
 }
 
-/** How the storms moved at the time of each past scan. */
-export class PastMotions {
-  private readonly held = new Map<string, Motion | null>()
+/** How the storms moved at the time of each past scan. `M` can say more than their average, as the movement of each storm. */
+export class PastMotions<M extends Motion = Motion> {
+  private readonly held = new Map<string, M | null>()
   private readonly asking = new Set<string>()
   private readonly missed = new Set<string>()
   /** Failed a moment ago, until their timer is over. */
@@ -22,10 +22,10 @@ export class PastMotions {
   /** Goes up when another site is chosen, so that nothing from the old one counts. */
   private era = 0
 
-  constructor(private readonly deps: PastMotionDeps) {}
+  constructor(private readonly deps: PastMotionDeps<M>) {}
 
   /** Null when the radar gave none then. Undefined while that is not known. */
-  of(scanId: string): Motion | null | undefined {
+  of(scanId: string): M | null | undefined {
     return this.held.get(scanId)
   }
 

@@ -1,6 +1,6 @@
 import type { Alert } from '../core/alerts'
 import type { ColorSettings } from '../core/color-settings'
-import type { Motion } from '../core/products/motion'
+import type { ScanMotion } from '../core/products/motion'
 import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
 import type { SystemInfo } from '../core/system'
 import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
@@ -153,8 +153,8 @@ export interface HooklineApi {
   listFrames(count: number): Promise<FrameInfo[]>
   /** Rejects when trying again may help. */
   getFrame(id: string, product: Asked, elevationDeg: number, far: boolean): Promise<FrameAnswer>
-  /** The storms' average movement at the time of a past scan of the chosen site. Null when the radar gave none then. Rejects when trying again may help. */
-  getMotion(id: string): Promise<Motion | null>
+  /** The storms' movement at the time of a past scan of the chosen site: their average, and each storm's own. Null when the radar gave none then. Rejects when trying again may help. */
+  getMotion(id: string): Promise<ScanMotion | null>
   /** The satellite picture around a site: the newest, or the one nearest to a past time. Rejects when trying again may help, and when `site` is not the chosen one. */
   getSatellite(site: string, band: SatelliteBand, atMs: number | null): Promise<SkyAnswer>
   /** Lightning of the 15 minutes before that. Null when the satellites do not look for it there. */

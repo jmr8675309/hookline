@@ -1,4 +1,6 @@
 import { clockTime } from '../core/format'
+import { infoOf } from '../core/products/catalog'
+import { AVERAGE, describeChoice, isOver as isStormOver, readTyped, scanMotion, type MotionChoice } from '../core/products/motion'
 import { SteadyTime } from '../core/steady-time'
 import { STORM_PARTS, countParts, describeGone, hasTvs, partName, stormFacts, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
@@ -22,10 +24,12 @@ export interface StormPanelDeps {
   parts?: readonly StormPart[]
   /** A switch was changed: all that are on now, so that they can be kept. */
   switched?(parts: StormPart[]): void
+  /** Whose movement storm-relative velocity is to take out from now on. */
+  movement(choice: MotionChoice): void
 }
 
 /** The storms of the chosen radar: what to show, the list, and the details of one. */
-export function createStormPanel({ panel, button, notice, changed, goTo, opened, parts = FIRST_KEPT.stormParts, switched }: StormPanelDeps) {
+export function createStormPanel({ panel, button, notice, changed, goTo, opened, parts = FIRST_KEPT.stormParts, switched, movement }: StormPanelDeps) {
   const shown = new Set<StormPart>(parts)
   let status: StormStatus | null = null
   let time: SteadyTime | null = null
@@ -40,6 +44,13 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   let troubleSince: number | null = null
   let drawn = ''
   let built = ''
+  /** A map shows storm-relative velocity, so the panel offers whose movement it takes out. */
+  let relative = false
+  let taking: MotionChoice = AVERAGE
+  /** The chosen storm, when it stopped being tracked and the average took over. */
+  let lost: string | null = null
+  /** What stands in the two boxes for a typed movement, and why it could not be used. */
+  const typed = { from: '', knots: '', error: '' }
 
   const isOver = () => status?.timeMs != null && time !== null && time.atLeast() - status.timeMs > OVER_MS
   const view = (): StormView => (status && !isOver() ? visibleStorms(status, shown) : { storms: [], rotations: [] })
@@ -61,7 +72,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
-    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status)])
+    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement)])
     if (!panel.hidden && content !== built) {
       built = content
       build(now)
@@ -89,11 +100,11 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       const back = make('button', 'All storms', 'storms-back')
       back.addEventListener('click', () => { picked = gone = null; panel.scrollTop = 0; update() })
       head.append(back, close)
-      refill(panel, [head, describe(storm)])
+      refill(panel, [head, describe(storm), ...(relative ? [taken()] : [])])
     } else {
       head.append(make('h2', 'Storms'), close)
       if (gone) head.append(make('p', describeGone(gone, simple), 'storm-gone'))
-      refill(panel, [head, switches(), ...notes(now), list(now)])
+      refill(panel, [head, switches(), ...(relative ? [taken()] : []), ...notes(now), list(now)])
     }
   }
 
@@ -115,6 +126,73 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       box.append(label)
     }
     return box
+  }
+
+  function take(next: MotionChoice): void {
+    taking = next
+    lost = null
+    typed.error = ''
+    movement(next)
+    update()
+  }
+
+  /** On each storm that has a movement. Pressed again, it gives the choice back to the average. */
+  function useButton(s: Storm): HTMLElement {
+    const use = make('button', 'Use this storm\'s movement', 'storm-use')
+    const on = taking.by === 'storm' && taking.id === s.id
+    use.dataset['key'] = s.id
+    use.setAttribute('aria-pressed', String(on))
+    use.addEventListener('click', () => take(on ? AVERAGE : { by: 'storm', id: s.id }))
+    return use
+  }
+
+  /** Whose movement storm-relative velocity takes out, the way back to the average, and in the full view a movement to type. */
+  function taken(): HTMLElement {
+    const box = make('section', '', 'movement')
+    box.className = 'movement'
+    const now = status ? scanMotion(status.storms.map((s) => s.movement), status.storms.map((s) => s.id)) : null
+    box.append(make('p', describeChoice(taking, now, { name: infoOf('SRV')[simple ? 'plain' : 'name'], simple, past: looping }), 'movement-now'))
+    if (lost) box.append(make('p', `${simple ? 'The storm you chose' : `Storm ${lost}`} is no longer tracked, so the average of all storms is taken out again.`, 'movement-lost'))
+    if (taking.by !== 'average') {
+      const back = make('button', 'Use the average of all storms', 'movement-average')
+      back.addEventListener('click', () => take(AVERAGE))
+      box.append(back)
+    }
+    if (!simple) box.append(typedBoxes())
+    if (!simple && typed.error) {
+      const error = make('p', typed.error, 'movement-error')
+      error.setAttribute('role', 'alert')
+      box.append(error)
+    }
+    return box
+  }
+
+  /** As the radar's storm table gives a movement: where it comes from, and its speed in knots. */
+  function typedBoxes(): HTMLElement {
+    const row = make('div')
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', 'Type a movement')
+    const use = () => {
+      const read = readTyped(typed.from, typed.knots)
+      if (typeof read !== 'string') return take({ by: 'typed', motion: read })
+      typed.error = read
+      update()
+    }
+    const box = (part: 'from' | 'knots', name: string) => {
+      const input = make('input', '', `movement-${part}`)
+      input.type = 'text'
+      input.inputMode = 'decimal'
+      input.autocomplete = 'off'
+      input.setAttribute('aria-label', name)
+      input.value = typed[part]
+      input.addEventListener('input', () => { typed[part] = input.value })
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') use() })
+      return input
+    }
+    const go = make('button', 'Use', 'movement-use')
+    go.addEventListener('click', use)
+    row.append('Or type one: from ', box('from', 'Direction it comes from, in degrees'), '° at ', box('knots', 'Speed in knots'), ' kt ', go)
+    return row
   }
 
   function notes(now: StormView): HTMLElement[] {
@@ -142,6 +220,11 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       item.addEventListener('click', () => { pick(s); goTo(s) })
       const row = make('li')
       row.append(item)
+      if (relative && s.movement) {
+        const use = useButton(s)
+        use.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
+        row.append(use)
+      }
       items.append(row)
     }
     return items
@@ -156,7 +239,9 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     if (tvs) box.append(make('p', tvsCaution(simple), 'storm-tvs'))
     const facts = make('ul')
     facts.append(...stormFacts(s, status!, simple).map((fact) => make('li', fact)))
-    box.append(facts, make('small', 'Found by the radar\'s own software, which can miss things or be wrong.'))
+    box.append(facts)
+    if (relative && s.movement) box.append(useButton(s))
+    box.append(make('small', 'Found by the radar\'s own software, which can miss things or be wrong.'))
     return box
   }
 
@@ -165,7 +250,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     else if (panel.contains(document.activeElement)) button.focus() // Else the keyboard loses its place.
     panel.hidden = !open
     button.setAttribute('aria-expanded', String(open))
-    if (!open) picked = null
+    if (!open) picked = lost = null
     built = ''
     gone = null
     update()
@@ -180,6 +265,10 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open], :popover-open')) show(false)
   })
+  // What is typed into a box is text. The same keys pick a product or step the loop elsewhere in the window.
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && (e.target as Element).matches?.('input[type="text"]')) e.stopPropagation()
+  })
   setInterval(update, 5000)
 
   return {
@@ -187,10 +276,26 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     close: () => { if (!panel.hidden) show(false) },
     /** What is on the map now. */
     drawn: (): Storm[] => (looping ? [] : view().storms),
-    clear(): void { status = picked = gone = troubleSince = null; update() },
+    /** Another radar was chosen. Its storms are other storms, so a chosen one does not carry over. A typed movement does. */
+    clear(): void {
+      status = picked = gone = troubleSince = lost = null
+      if (taking.by === 'storm') take(AVERAGE)
+      else update()
+    },
     receive(next: StormStatus): void {
       status = next
       time = new SteadyTime(next.nowMs)
+      if (isStormOver(taking, next)) {
+        const { id } = taking as { id: string }
+        take(AVERAGE)
+        lost = id
+      }
+      update()
+    },
+    /** Whether a map shows storm-relative velocity. */
+    setRelative(on: boolean): void {
+      if (on === relative) return
+      relative = on
       update()
     },
     setLooping(on: boolean): void {

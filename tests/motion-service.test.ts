@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Movement } from '../src/core/level3/storms'
-import { averageMotion } from '../src/core/products/motion'
+import { averageMotion, scanMotion } from '../src/core/products/motion'
 import { fetchMovements } from '../src/main/feeds/level3'
 import { forgetUnusable } from '../src/main/feeds/unreadable'
 import { MotionService, type MotionDeps } from '../src/main/motion-service'
@@ -27,9 +27,21 @@ describe('MotionService', () => {
   it('averages the storms of that scan, as for the newest one, and asks once', async () => {
     const { service, asked } = setup()
     const both = await Promise.all([service.at(scan), service.at(scan)])
-    expect(both).toEqual([averageMotion([east]), averageMotion([east])])
+    expect(both).toEqual([scanMotion([east]), scanMotion([east])])
+    expect(both[0]).toMatchObject(averageMotion([east])!)
     expect(await service.at(scan)).toEqual(both[0])
     expect(asked).toHaveLength(1)
+  })
+
+  it('gives each storm its own movement beside the average, and none to a storm that has none', async () => {
+    const { service, world } = setup()
+    const south: Movement = { fromDeg: 180, knots: 20 }
+    world.found = { timeMs: SCAN, movements: [east, null, south], ids: ['A1', 'B2', 'C3'] }
+    const motion = (await service.at(scan))!
+    expect(motion).toMatchObject(averageMotion([east, south])!)
+    expect(Object.keys(motion.storms)).toEqual(['A1', 'C3'])
+    expect(motion.storms['A1']).toEqual({ fromDeg: 270, ms: 40 * 1852 / 3600 })
+    expect(motion.storms['C3']!.fromDeg).toBe(180)
   })
 
   it('looks back one scan, and 20 minutes at most', async () => {
@@ -53,10 +65,10 @@ describe('MotionService', () => {
     const { service, world, asked } = setup()
     world.now = SCAN + 4 * MIN
     world.found = { timeMs: SCAN - 6 * MIN, movements: [east] }
-    expect(await service.at(scan)).toEqual(averageMotion([east]))
+    expect(await service.at(scan)).toEqual(scanMotion([east]))
     const south = { fromDeg: 180, knots: 20 }
     world.found = { timeMs: SCAN, movements: [south] }
-    for (let i = 0; i < 2; i++) expect(await service.at(scan)).toEqual(averageMotion([south]))
+    for (let i = 0; i < 2; i++) expect(await service.at(scan)).toEqual(scanMotion([south]))
     expect(asked).toHaveLength(2)
   })
 
@@ -124,7 +136,7 @@ describe('fetchMovements', () => {
 
   it('takes the newest file of a span of time, over the hour, and never a later one', async () => {
     const { fetch, gets } = bucket({ [key('22_54_27')]: tracks(), [key('23_00_50')]: tracks(), [key('23_06_46')]: tracks() })
-    expect(await fetchMovements('KTLX', SCAN - 8 * MIN, SCAN + 2000, { fetch })).toEqual({ timeMs: SCAN, movements: [{ fromDeg: 209, knots: 56 }] })
+    expect(await fetchMovements('KTLX', SCAN - 8 * MIN, SCAN + 2000, { fetch })).toEqual({ timeMs: SCAN, movements: [{ fromDeg: 209, knots: 56 }], ids: ['H6'] })
     expect((await fetchMovements('KTLX', SCAN - 8 * MIN, SCAN - 1000, { fetch }))?.timeMs).toBe(before)
     expect(await fetchMovements('KTLX', SCAN + 1000, SCAN + 2000, { fetch })).toBeNull()
     expect(gets).toHaveLength(2)
