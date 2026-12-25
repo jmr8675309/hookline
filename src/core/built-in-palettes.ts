@@ -111,6 +111,8 @@ const SIDES_NOTE = 'Blue on one side of zero and orange on the other, colors tha
 /** Miles per hour, which the legend of wind counts in, as the meters per second that palettes hold. */
 const mph = slotInfo('velocity').units.find((u) => u.name === 'mph')!.toNative
 
+/** Where the names of the reading change, so that the Traditional colors change there too: green is light, yellow steady, orange heavy, red very heavy, magenta likely hail. */
+const ECHO_NAMES = slotInfo('reflectivity').steps!.slice(1).map((s) => s.from)
 /** The sizes at which the simple view's names for hail begin, in millimeters: 6.35, 19.05, 25.4, 44.45 and 69.85. */
 const [PEA, PENNY, QUARTER, GOLF_BALL, BASEBALL] = slotInfo('hail').steps!.slice(1).map((s) => s.from) as [number, number, number, number, number]
 
@@ -125,7 +127,7 @@ const rainSets = (usual: Palette): BuiltIn[] => [
 export const BUILT_IN: Record<Slot, readonly BuiltIn[]> = {
   reflectivity: [
     first(PALETTES.REF),
-    traditional(TRADITIONAL_NOTE, like(PALETTES.REF, stopsOf(TRADITIONAL, [5, 10, 20, 35, 45, 50, 60, 70, 80]))),
+    traditional(TRADITIONAL_NOTE, like(PALETTES.REF, stopsOf(TRADITIONAL, [5, 10, ...ECHO_NAMES, 72, 80]))),
     contrast(CONTRAST_NOTE, like(PALETTES.REF, stopsOf(CONTRAST_9, [5, 10, 20, 30, 40, 50, 60, 70, 80]))),
     colorblind(RISING_NOTE, like(PALETTES.REF, stopsOf(RISING, [5, 15, 25, 35, 45, 55, 65, 72, 80]))),
   ],

@@ -422,3 +422,14 @@ describe('satellite palettes', () => {
     })
   })
 })
+
+it('Traditional reflectivity changes its family of color exactly where the reading changes its name', () => {
+  const { stops } = BUILT_IN.reflectivity.find((b) => b.id === 'traditional')!.palette
+  const names = slotInfo('reflectivity').steps!.slice(1).map((s) => s.from)
+  expect(names).toEqual([20, 35, 45, 55, 65])
+  for (const from of names) expect(stops.some(([v]) => v === from), `a color begins at ${from} dBZ`).toBe(true)
+  // Red is "very heavy" and magenta is "likely hail", as the help says of Hookline's own colors.
+  const [red, magenta] = [colorAt({ unit: 'dBZ', stops }, 56), colorAt({ unit: 'dBZ', stops }, 66)]
+  expect(red[0] > red[1] + 80 && red[0] > red[2] + 80).toBe(true)
+  expect(magenta[0] > magenta[1] + 60 && magenta[2] > magenta[1] + 60).toBe(true)
+})
