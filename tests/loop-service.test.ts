@@ -260,12 +260,18 @@ describe('LoopService', () => {
     const { loop, calls } = setup({
       newestKey: () => scans.at(-1)!,
       onScreen: () => ({ id: 'live/KTLX/1', startMs: 7 }),
-      keysUpTo: async () => scans,
+      keysUpTo: async (_newest, most) => scans.slice(-most),
       decode: async (_site, _file, products) => ({ sweeps: Object.fromEntries(products.map((p) => [p, sweepOf(p, gates(p))])) }),
     }, 500_000)
     await loop.list(count + 1)
     const sweepOfScan = async (id: string, product: 'REF' | 'VEL', tilt = 0.5) => ((await loop.frame(id, product, tilt, false)).picture as { sweep: MomentSweep }).sweep
-    return { scans, calls, sweepOfScan }
+    /** The radar has finished one more scan, and the oldest one leaves the loop. Gives the new one. */
+    const moveOn = async () => {
+      scans.push(stamp(scans.length))
+      await loop.list(count + 1)
+      return scans.at(-1)!
+    }
+    return { scans, calls, sweepOfScan, moveOn }
   }
 
   it('keeps every scan of an 80-scan loop of one product, and reads none of them again', async () => {
@@ -303,6 +309,16 @@ describe('LoopService', () => {
     // Of the tilt before, only as many went as had to: 40 scans with all six are 449 kB of the 500.
     for (const id of newestFirst) await sweepOfScan(id, 'REF', 0.5)
     expect(calls.decode).toBe(101)
+  })
+
+  it('changes the product of a 40-scan loop without reading a scan again, also after the loop has moved on', async () => {
+    const { scans, calls, sweepOfScan, moveOn } = await longLoop(40)
+    for (const id of [...scans].reverse()) await sweepOfScan(id, 'REF')
+    for (let n = 0; n < 5; n++) await sweepOfScan(await moveOn(), 'REF')
+    expect(calls.decode).toBe(45)
+    const now = scans.slice(-40).reverse()
+    for (const id of now) expect((await sweepOfScan(id, 'VEL')).moment).toBe('VEL')
+    expect(calls.decode).toBe(45)
   })
 
   it('never lets what came along unasked push out a picture that was asked for', async () => {

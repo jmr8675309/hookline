@@ -19,9 +19,10 @@ const CACHE_BYTES = 500_000_000
  * What was asked for may fill all but this share. The other measurements of a tilt come out of
  * the same records at no cost, and they stay for as long as there is room: a loop of up to about
  * 44 scans fits with all six of one tilt, so that it can change its product without reading a
- * scan again. When room runs short, the pictures of a tilt that the page has left go first, then
- * the ones that came along unasked, those that came longest ago before the others. So they can
- * never push out a picture that was asked for of the tilt on screen. This share is the least they get.
+ * scan again. When room runs short, the pictures of a scan that has left the loop and of a tilt
+ * that the page has left go first, then the ones that came along unasked, those that came longest
+ * ago before the others. So they can never push out a picture that was asked for of the loop and
+ * the tilt on screen. This share is the least they get.
  */
 const SPARE_SHARE = 0.1
 /** A few kilobytes each. Enough for the longest loops of several radars. */
@@ -47,6 +48,8 @@ interface Held {
   /** Null when the scan has no such picture. */
   sweep: MomentSweep | null
   antennaM?: number
+  /** The scan it is of. */
+  id: string
   /** The tilt it is of: see `tiltOf`. Null when it is made of the whole scan. */
   tilt: string | null
 }
@@ -176,12 +179,12 @@ export class LoopService {
   }
 
   /**
-   * Keeps both kinds together within the limit. The pictures of a tilt that the page has left go
-   * first, those that nobody asked for before the others, and then what nobody asked for of the
-   * tilt it shows now.
+   * Keeps both kinds together within the limit. The pictures of a scan that has left the loop, and
+   * of a tilt that the page has left, go first, those that nobody asked for before the others.
+   * Then goes what nobody asked for of the loop and the tilt on screen.
    */
   private fit(s: Session): void {
-    const left = ({ tilt }: Held) => tilt !== null && tilt !== s.tilt
+    const left = ({ id, tilt }: Held) => !s.files.has(id) || (tilt !== null && tilt !== s.tilt)
     this.spare.trim(this.maxBytes - this.cache.size, left)
     this.cache.trim(this.maxBytes - this.spare.size, left)
     this.spare.trim(this.maxBytes - this.cache.size)
@@ -213,7 +216,7 @@ export class LoopService {
       const made = new Map<string, Held>()
       for (const product of products) {
         const name = nameOf(id, product, elevationDeg, far)
-        const held = { sweep: sweeps[product] ?? null, ...(antennaM === undefined ? {} : { antennaM }), tilt: isWholeScan(product) ? null : tiltOf(elevationDeg, far) }
+        const held = { sweep: sweeps[product] ?? null, ...(antennaM === undefined ? {} : { antennaM }), id, tilt: isWholeScan(product) ? null : tiltOf(elevationDeg, far) }
         made.set(name, held)
         const into = along.has(product) ? this.spare : this.cache
         into.set(name, held)
