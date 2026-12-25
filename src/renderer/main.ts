@@ -61,6 +61,8 @@ const FIRST_RETRY_MS = 5000
 /** How often saved colors that could not be read are asked for again. */
 const READ_AGAIN_MS = 5000
 const MAX_RETRY_MS = 60_000
+/** On a map that has no radar yet. The circles are the radars. */
+const CHOOSE_A_RADAR = 'Click a circle to choose a radar.'
 
 const el = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)!
 
@@ -499,7 +501,8 @@ async function start(): Promise<void> {
   }
 
   function drawPane(i: number): void {
-    if (!site) return
+    // Not before the circles are there to click.
+    if (!site) return panes.say(i, sites.length > 0 ? CHOOSE_A_RADAR : null)
     const product = products[i]!
     const why = scan && whyNot(product, scan.site, tilt, scan.tilts)
     if (why) {
@@ -797,7 +800,7 @@ async function start(): Promise<void> {
   if (saved) {
     map.jumpTo({ center: [saved.lon, saved.lat], zoom: SITE_ZOOM + zoomOut() })
     choose(saved)
-  }
+  } else drawAll()
   document.body.dataset['ready'] = 'true'
 }
 

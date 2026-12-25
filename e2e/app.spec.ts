@@ -3,7 +3,7 @@ import electronPath from 'electron'
 import { spawn } from 'node:child_process'
 import { HOME_VIEW } from '../src/shared/view'
 import { colorAt, PALETTES } from '../src/core/colors'
-import { countOf, KTLX, openFake } from './fake'
+import { countOf, KTLX, openFake, setPanes, setSimple } from './fake'
 import { freshProfile, launch, pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -34,6 +34,31 @@ test('opens a map, selects a clicked site, and reopens it next time', async () =
   const second = await launch(profile)
   await expect(second.page.getByTestId('site-id')).toHaveText('KTLX')
   await second.app.close()
+})
+
+test('a first start says in the middle of the map how to choose a radar, until one is chosen', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: null, scans: { KTLX: { code: 210 } }, view: null })
+  const said = 'Click a circle to choose a radar.'
+  const message = page.getByTestId('message-0')
+  await expect(message).toBeVisible()
+  await expect(message).toHaveText(said)
+  const [box, words] = [(await page.locator('#map').boundingBox())!, (await message.boundingBox())!]
+  expect(Math.abs(words.x + words.width / 2 - (box.x + box.width / 2))).toBeLessThan(2)
+  expect(Math.abs(words.y + words.height / 2 - (box.y + box.height / 2))).toBeLessThan(2)
+  // The same in the full view, and on every one of several maps.
+  await setSimple(page, false)
+  await setPanes(page, 2)
+  await expect(page.getByTestId('message-0')).toHaveText(said)
+  await expect(page.getByTestId('message-1')).toHaveText(said)
+  await setPanes(page, 1)
+  await expect(message).toHaveText(said)
+  const at = pixelOf(KTLX.lon, KTLX.lat, HOME_VIEW, box.width, box.height)
+  await page.mouse.click(box.x + at.x, box.y + at.y) // The sentence does not take the click.
+  await expect(page.getByTestId('site-id')).toHaveText('KTLX')
+  await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
+  await expect(message).toBeHidden()
+  expect(errors).toEqual([])
+  await app.close()
 })
 
 // Each layer is checked by itself, so that removing any one of them fails a test.
@@ -161,6 +186,7 @@ test('a failed station list is asked for again', async () => {
   await app.evaluate((_electron, site) => Object.assign((globalThis as any).feed, { sites: [site], last: 'KTLX', scans: { KTLX: { code: 210 } }, sitesFail: 1 }), KTLX)
   await page.reload()
   await expect(page.getByTestId('notice')).toContainText(/list of radars/i)
+  await expect(page.getByTestId('message-0')).toBeHidden() // No circles yet, so nothing to click.
   await page.evaluate(() => dispatchEvent(new Event('online')))
   await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
   await expect(page.getByTestId('notice')).toHaveText('')
