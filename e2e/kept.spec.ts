@@ -37,10 +37,10 @@ test('what was set is there again after the app was closed at once and opened ag
   // The window, smaller and near a corner of the main screen. Still wide enough for all three menus of the loop.
   await app.evaluate(({ BrowserWindow, screen }) => {
     const { x, y } = screen.getPrimaryDisplay().workArea
-    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1040, height: 640 })
+    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1120, height: 640 })
   })
   const placed = await windowOf(app)
-  expect(placed).toMatchObject({ width: 1040, height: 640, seen: false })
+  expect(placed).toMatchObject({ width: 1120, height: 640, seen: false })
   await page.waitForTimeout(300)
 
   // The map, nearer and to one side of the radar.

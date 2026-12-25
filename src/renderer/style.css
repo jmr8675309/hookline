@@ -98,12 +98,22 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 /* The one bar. */
 #bar { grid-row: 2; display: flex; align-items: center; height: 42px; padding: 0 6px; background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; }
 #bar > button[popovertarget] > span::after { content: ' \25b4'; font-size: 9px; vertical-align: 2px; color: var(--dim); }
-#product-open { color: var(--text); font-weight: 600; }
+/*
+ * The name of the product is the longest thing on the bar, and the one whose length differs most. The widths further down
+ * make room for it as measured with the longest name, but more storms and warnings or another font can
+ * still fill the bar. Then the name gives way and ends in "…", so that nothing is drawn over a button. The heading of
+ * each map has the name whole. The little arrow is the button's own here, or it would be cut off with the name.
+ */
+#product-open { display: flex; align-items: baseline; min-width: 0; color: var(--text); font-weight: 600; }
+#product-open > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#bar > #product-open > span::after { content: none; }
+#product-open::after { content: '\25b4'; flex: none; position: relative; top: -2px; margin-left: 3px; font-size: 9px; color: var(--dim); }
 #bar b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* In the color of the most urgent warning. */
 #alerts-open b { color: var(--kind, var(--text)); }
 #alerts-open small { color: var(--dim); font-size: 11px; }
-#loop { flex: 1; min-width: 0; display: flex; align-items: center; }
+/* Never narrower than what it holds, so that the bar knows when it is full. */
+#loop { flex: 1; min-width: min-content; display: flex; align-items: center; }
 #loop [data-testid='loop-play'] { width: 60px; color: var(--text); }
 #loop select { appearance: none; background: none; color: var(--dim); border: 0; font: inherit; padding: 6px 8px; cursor: pointer; }
 #loop select:hover { color: var(--text); }
@@ -291,11 +301,16 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
   #status > .maplibregl-ctrl-attrib { margin-left: auto; }
   #status > .site { margin-left: auto; }
 }
-@media (max-width: 1240px) {
+/*
+ * The widths below were measured in the window, on Windows, with the longest product name, eight maps, a far tilt,
+ * "Storms 12" and "Warnings 3 +2 hidden": the bar then needs 1294 px with the note and three menus, 1189 px without
+ * the note, 1059 px with less room around the words, 1000 px without the hold, and 974 px with the least room.
+ */
+@media (max-width: 1320px) {
   /* The full view has three menus in the loop. The note goes first: the marks on the time line say much the same. */
   [data-simple='false'] [data-testid='loop-note'] { display: none; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1200px) {
   /* Room for every button of the bar, down to the narrowest window. */
   #loop select { font-size: 12px; padding: 6px 4px; }
   #bar button { padding: 6px; }
@@ -305,13 +320,11 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 }
 @media (max-width: 1100px) {
   .site [data-testid='site-name'] { display: none; }
-}
-@media (max-width: 1000px) {
   /* So narrow a window has no room for a third menu in the loop. The hold that was set still counts. */
   [data-testid='loop-hold'] { display: none; }
 }
-@media (max-width: 960px) {
-  /* The last few pixels, for the longest product name with eight maps. */
+@media (max-width: 1020px) {
+  /* The last few pixels. Below 974 px the longest product names end in "…" on a day with storms and hidden warnings. */
   #bar button { padding: 6px 5px; }
   #loop select { padding: 6px 2px; }
 }

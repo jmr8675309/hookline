@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { colorAt, FOLDED_RGB, PALETTES } from '../src/core/colors'
 import { CATALOG, infoOf, MAKERS, SIMPLE } from '../src/core/products/catalog'
+import type { Alert, AlertKind } from '../src/core/alerts'
 import type { Moment, Product } from '../src/core/types'
 import type { Storm, TiltInfo } from '../src/shared/api'
-import { asked, changeAnswer, countOf, drawn, KTLX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setPanes, setSize, type FakeFeed, tiltTo, setSimple } from './fake'
+import { asked, changeAnswer, countOf, drawn, KTLX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendAlerts, sendStatus, sendStorms, setPanes, setSize, type FakeFeed, tiltTo, setSimple } from './fake'
 import { pixelOf } from './launch'
 
 const ALL: Moment[] = ['REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI']
@@ -633,20 +634,51 @@ test('a long name and a loaded loop leave every button of the bar free', async (
   })
   // Squeezed, it would cut its own word.
   const play = async () => (await page.getByTestId('loop-play').boundingBox())!.width
-  for (const width of [1440, 1200, 1181, 1101, 1050, 1000, 961, 950, 900]) {
+  /** How much of the product's name is in sight, and how much of it had to give way, in pixels. */
+  const name = () => page.locator('#product-open > span').evaluate((e) => ({ seen: e.clientWidth, cut: e.scrollWidth - e.clientWidth }))
+  const bar = async (width: number) => {
     await setSize(app, width, 600)
     await page.waitForTimeout(300)
-    expect({ width, over: await crowded(), play: await play() }).toEqual({ width, over: [], play: width > 1180 ? 60 : 48 })
+    return { width, over: await crowded(), play: await play(), ...(await name()) }
   }
-  // The narrowest window with the longest words: eight maps, and the far sweep of an airport radar in the simple view.
+  const free = (width: number) => ({ width, over: [], play: width > 1200 ? 60 : 48 })
+  // Above and at every width where the bar changes, and the narrowest window.
+  const widths = [1440, 1321, 1320, 1201, 1200, 1101, 1100, 1021, 1020, 1001, 961, 950, 900]
+  for (const width of widths) expect(await bar(width)).toMatchObject({ ...free(width), cut: 0 })
+
+  // The same on a day with storms: numbers on Storms and Warnings, and the hint that some warnings are switched off.
+  const near = (kind: AlertKind, id: string): Alert => ({
+    id, event: id, replaces: [], kind, title: `${kind} warning`, area: 'Some County, OK', facts: [], text: 'Text.', instruction: '', sender: 'NWS Norman OK',
+    sentMs: Date.now() - 60_000, endsMs: Date.now() + 25 * 60_000, rings: [[[-97, 35.5], [-96.4, 35.5], [-96.4, 36.1], [-97, 36.1], [-97, 35.5]]],
+  })
+  await sendAlerts(app, [near('severe', 's1'), near('severe', 's2'), near('severe', 's3'), near('flood', 'f1'), near('flood', 'f2')])
+  const strong = { tvs: false, hail: { chance: 0, severeChance: 0, maxInches: 0, under: false }, vil: 5, maxDbz: 52, topKft: 30 }
+  await sendStorms(app, { site: 'KTLX', storms: Array.from({ length: 12 }, (_, i) => ({ ...storm(250, 35), id: `A${i}`, lon: -98 + i * 0.1, details: strong })) })
+  await expect(page.getByTestId('storms-open')).toHaveText('Storms 12')
+  await expect(page.getByTestId('alerts-open')).toHaveText('Warnings 3 +2 hidden')
+  // The name stays whole down to a window of 961 px. Narrower than that it may end in "…", and enough of it stays to know it by.
+  for (const width of widths) {
+    const now = await bar(width)
+    expect(now).toMatchObject(free(width))
+    if (width > 960) expect(now).toMatchObject({ width, cut: 0 })
+    else expect(now.seen, `the name at ${width}`).toBeGreaterThan(90)
+  }
+  await expect(page.getByTestId('alerts-hidden-count')).toBeVisible()
+
+  // The longest words: eight maps and the far sweep of an airport radar. First in the narrowest window, where the name gives way and no button does.
   await setPanes(page, 8)
   await expect(page.getByTestId('panes-open')).toHaveText('8 maps')
-  expect({ maps: 8, over: await crowded(), play: await play() }).toEqual({ maps: 8, over: [], play: 48 })
   await tiltTo(page, 1)
   await expect(page.getByTestId('tilt-open')).toHaveText('Tilt 0.5° far')
-  expect({ far: true, over: await crowded() }).toEqual({ far: true, over: [] })
+  expect(await bar(900)).toMatchObject(free(900))
+  expect((await name()).seen).toBeGreaterThan(90)
+  await expect(page.getByTestId('product-open')).toHaveText('Differential reflectivity (ZDR)')
+  await expect(page.getByTestId('heading-0').locator('b')).toHaveText('Differential reflectivity (ZDR)')
+  // Then just above each width where the bar changes: there the name is whole.
+  for (const width of [1021, 1101, 1201, 1321]) expect(await bar(width)).toMatchObject({ ...free(width), cut: 0 })
+  // The simple view has short names and one menu, and room for all of it in the narrowest window.
   await setSimple(page, true)
   await expect(page.getByTestId('tilt-open')).toHaveText('Height: Low, far')
-  expect({ simple: true, over: await crowded() }).toEqual({ simple: true, over: [] })
+  for (const width of [1201, 900]) expect(await bar(width)).toMatchObject({ ...free(width), cut: 0 })
   await app.close()
 })
