@@ -59,6 +59,36 @@ jobs:
         continue-on-error: true
         with: { name: 'shown-${{ matrix.name }}', path: 'test-results/finished-app-shown.*', if-no-files-found: ignore, retention-days: 1 }
       - run: npm run installer
+      # People download the .dmg, and the tests above only saw the folder it is made from. New and not yet seen working,
+      # like the shown window: it says what it finds and cannot stop a release.
+      - name: Open the file that Mac users download and check the app inside it
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        env:
+          HOOKLINE_EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          ls -la dist/downloads
+          mkdir -p "$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/downloads/*.dmg
+          ls -la "$RUNNER_TEMP/dmg"
+          inside="$RUNNER_TEMP/dmg/Hookline.app"
+          # The seal that Apple chips insist on has to be whole after the copy into the file.
+          codesign --verify --deep --strict --verbose=2 "$inside"
+          # lipo calls Intel processors x86_64.
+          test "$(lipo -archs "$inside/Contents/MacOS/Hookline")" = "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
+          # The shortcut that the app is dragged onto.
+          test -e "$RUNNER_TEMP/dmg/Applications"
+          # Straight from the file, which cannot be written to: that is where it runs when nobody dragged it anywhere.
+          if [ "${{ matrix.name }}" = Mac-Intel ]; then export HOOKLINE_NO_GRAPHICS=1; fi
+          HOOKLINE_APP="$inside/Contents/MacOS/Hookline" npx playwright test packed.spec
+      - name: Put the file away again
+        if: always() && runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        run: hdiutil detach "$RUNNER_TEMP/dmg" -force || true
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}

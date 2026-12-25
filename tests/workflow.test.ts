@@ -50,3 +50,30 @@ it('what a test wrote down is uploaded only from a build started by hand, so tha
   expect(notes.map((step) => /path: '([^']+)'/.exec(step)?.[1])).toEqual(['test-results/finished-app.*', 'test-results/finished-app-shown.*'])
   for (const step of notes) expect(step).toMatch(/\n +if: .*github\.event_name == 'workflow_dispatch'/)
 })
+
+it('the .dmg is opened after it is made, only on a Mac, in a step that cannot stop a release, and is put away whatever happened', () => {
+  const at = (words: string) => steps.findIndex((step) => step.includes(words))
+  const [made, opened, away] = [at('npm run installer'), at('hdiutil attach'), at('hdiutil detach')]
+  expect(made).toBeGreaterThan(-1)
+  expect(opened).toBeGreaterThan(made)
+  expect(away).toBeGreaterThan(opened)
+  // The download itself is uploaded after all of it, from every job.
+  expect(at('if-no-files-found: error')).toBeGreaterThan(away)
+
+  const check = steps[opened]!
+  expect(onlyOnMac(check)).toBe(true)
+  expect(cannotStopARelease(check)).toBe(true)
+  expect(check).toMatch(/\n +timeout-minutes: \d+\n/)
+  // The file itself, which nothing may change.
+  expect(check).toContain('hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/downloads/*.dmg')
+  // The seal, the chip, the shortcut to Applications, and the app running from inside the file.
+  expect(check).toContain('codesign --verify --deep --strict')
+  expect(check).toContain('lipo -archs "$inside/Contents/MacOS/Hookline"')
+  expect(check).toContain('test -e "$RUNNER_TEMP/dmg/Applications"')
+  expect(check).toContain('HOOKLINE_APP="$inside/Contents/MacOS/Hookline" npx playwright test packed.spec')
+  expect(check).toContain('HOOKLINE_EXPECT_ARCH: ${{ matrix.arch }}')
+
+  const put = steps[away]!
+  expect(put).toMatch(/\n +if: always\(\) && runner\.os == 'macOS'\n/)
+  expect(cannotStopARelease(put)).toBe(true)
+})
