@@ -35,3 +35,23 @@ it('says what to send when the map is slow on a Mac, in the words the app uses',
   expect(read('src', 'renderer', 'index.html')).toMatch(/data-testid="about-open">About</)
   expect(read('src', 'renderer', 'system.ts') + read('src', 'core', 'system.ts')).toContain('For bug reports')
 })
+
+/**
+ * The oldest macOS that an Electron runs on, by Electron's first version number. Electron's list of
+ * breaking changes has "Removed: macOS 12 support" under 44.0: macOS 13 (Ventura) or later is needed
+ * from 44 on, and nothing newer is taken away up to 45 (electronjs.org/docs/latest/breaking-changes).
+ */
+const OLDEST_MACOS: Record<number, number> = { 44: 13, 45: 13 }
+
+it('names the oldest macOS that the Electron in use runs on', () => {
+  const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version: string }> }
+  const electron = Number(lock.packages['node_modules/electron']!.version.split('.')[0])
+  const oldest = OLDEST_MACOS[electron]
+  expect(oldest, `Electron ${electron} is new to this test. Look under "Breaking API Changes (${electron}.0)" on electronjs.org/docs/latest/breaking-changes for a macOS that it no longer runs on, add a line for ${electron} to OLDEST_MACOS, and change the macOS in the README if it moved.`).toBeDefined()
+  const download = under('## Download')
+  const macRows = download.split('\n').filter((line) => line.startsWith('|') && line.includes('.dmg'))
+  expect(macRows).toHaveLength(2)
+  for (const row of macRows) expect(row).toMatch(new RegExp(`macOS ${oldest}\\b.* or newer \\|`))
+  // Where to look it up, and what happens on an older one.
+  expect(download).toMatch(new RegExp(`About This Mac[^]*needs macOS ${oldest}\\b`))
+})

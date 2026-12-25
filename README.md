@@ -66,11 +66,12 @@ Open **[Releases](https://github.com/jmr8675309/hookline/releases/latest)** and 
 | Computer | File |
 |---|---|
 | **Windows** 10 or 11 | [Hookline-0.1.0-Windows-Setup.exe](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Windows-Setup.exe) |
-| **Mac with an Apple chip** (M1, M2, M3, M4, M5) | [Hookline-0.1.0-Mac-**arm64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-arm64.dmg) |
-| **Older Mac with an Intel processor** | [Hookline-0.1.0-Mac-**x64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-x64.dmg) |
+| **Mac with an Apple chip** (M1, M2, M3, M4, M5), macOS 13 (Ventura) or newer | [Hookline-0.1.0-Mac-**arm64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-arm64.dmg) |
+| **Older Mac with an Intel processor**, macOS 13 (Ventura) or newer | [Hookline-0.1.0-Mac-**x64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-x64.dmg) |
 
 **On a Mac, check first:** open the Apple menu and choose **About This Mac**. If it says **Chip: Apple M**-something, take **arm64**.
 The x64 file is only for Intel Macs. It may also open on an Apple chip, but it is the wrong one there.
+The same window names your macOS. Hookline needs macOS 13 (Ventura) or newer and does not open on an older one.
 
 ### Open it the first time
 
