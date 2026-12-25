@@ -36,6 +36,7 @@ import { LivePictures } from './pictures'
 import { Player } from './player'
 import { placePopups } from './popups'
 import { RadarLayer } from './radar-layer'
+import { keepIfSame } from './same-picture'
 import { watchSavedScans } from './saved-scans'
 import { SatelliteLayer, addSatellite } from './satellite-layer'
 import { Sky, type SkyLook } from './sky'
@@ -533,8 +534,9 @@ async function start(): Promise<void> {
     const product = products[i]!
     settled[i] = choiceOf(product)
     if ('none' in answer) return blank(i, answer.none)
-    const { picture: source } = answer
     const old = shown[i]
+    // While the radar is scanning, each circle it finishes brings every picture again. One that has not changed stays as it is.
+    const source = keepIfSame(old?.product === product ? old.source : null, answer.picture)
     let used: Motion | null = null
     if (product === 'SRV') {
       // Each scan with the movement of its own time.
@@ -551,7 +553,10 @@ async function start(): Promise<void> {
       used = found
     }
     const label = `${scanId}|${product}|${how}`
-    if (old && old.source === source && old.product === product && old.motion === used && old.scanId === scanId) return mark(i, label)
+    if (old && old.source === source && old.product === product && old.motion === used) {
+      if (old.scanId !== scanId) shown[i] = { ...old, scanId } // The same picture, in a scan that has grown by a circle.
+      return mark(i, label)
+    }
     const picture = used && 'sweep' in source ? { ...source, sweep: withoutMovement(source.sweep, used) } : source
     const placed = { ...site!, elevM: ('sweep' in picture ? picture.antennaM : undefined) ?? site!.elevM }
     const beams = 'sweep' in picture ? buildAzimuthIndex(picture.sweep.azimuthsDeg, picture.sweep.azWidthDeg) : new Uint16Array()
