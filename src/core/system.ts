@@ -52,8 +52,48 @@ export interface MapSpeed {
   /** How often the map was drawn during the move, and how long the move took. */
   pictures: number
   seconds: number
-  /** Of each frame, the time the page itself had used when the map was drawn. Null when it was not measured. */
-  busyMs: number | null
+  /** The page's own work in its long frames during the move. Null where the browser does not tell of long frames. */
+  longFrames: LongFrames | null
+}
+
+/**
+ * A frame of the page that took 50 ms or more from the start of its first task to the end of its drawing, as Chromium
+ * tells of it (w3c.github.io/long-animation-frames, PerformanceLongAnimationFrameTiming). Times are in milliseconds
+ * on the page's own clock.
+ */
+export interface LongFrame {
+  startTime: number
+  duration: number
+  /** When the page began its part of the drawing: the callbacks for the frame, in which the map is drawn, then style and layout. 0 when nothing was drawn. */
+  renderStart: number
+  /** The scripts that ran for more than 5 ms, each with the time it stood still in a call that waits, as `alert` does. */
+  scripts?: readonly { startTime: number; duration: number; pauseDuration?: number }[]
+}
+
+/** The page's long frames during one move. */
+export interface LongFrames {
+  frames: number
+  /** How long the page itself worked in one of them: on average, and in the one where it worked longest. 0 without any. */
+  workMs: number
+  longestMs: number
+}
+
+/**
+ * How long the page itself worked in a long frame, in milliseconds. A long frame is not all work: it begins with the
+ * first task after the frame before it and ends when the page has drawn, so it also holds the wait for the graphics to
+ * ask for the next picture ("record task start time" and "record rendering time" in
+ * w3c.github.io/long-animation-frames). What is surely the page's work is its part of the drawing, from
+ * `renderStart` to the end, and the scripts that ran before it. The first is the "render duration" in the table of
+ * timings on developer.chrome.com/docs/web-platform/long-animation-frames. Scripts of 5 ms or less and work before
+ * the drawing that is no script are not told, so this is the least the page worked. It is the time of the page's
+ * main thread: a script that waits there for the graphics counts as work.
+ */
+export function longFrameWork(frame: LongFrame): number {
+  const drew = frame.renderStart > 0
+  const drawing = drew ? Math.max(0, frame.startTime + frame.duration - frame.renderStart) : 0
+  const before = (frame.scripts ?? []).filter((script) => !drew || script.startTime < frame.renderStart)
+  const scripts = before.reduce((sum, script) => sum + Math.max(0, script.duration - (script.pauseDuration ?? 0)), 0)
+  return Math.min(frame.duration, drawing + scripts)
 }
 
 /** How the map is drawn, as the page sees it. */
@@ -192,10 +232,22 @@ function statusWords(gpu: GraphicsStatus | null): string {
   return words.map((word) => `${named.filter(([, w]) => w === word).map(([name]) => name).join(', ')} ${word}`).join('; ')
 }
 
+/**
+ * What the page itself did in its long frames. A slow map whose page had no long frame, or worked little in them, is
+ * not slow because of the page's own work: its pictures were asked for late. Nothing where long frames are not told.
+ */
+function workWords(long: LongFrames | null): string {
+  if (!long) return ''
+  if (long.frames === 0) return ', no frame of the page of 50 ms or more'
+  const frames = `in its ${count(long.frames, 'frame')} of 50 ms or more`
+  if (long.frames === 1) return `, page drew and ran scripts for ${short(long.longestMs)} ms ${frames}`
+  return `, page drew and ran scripts for ${short(long.workMs)} ms on average and ${short(long.longestMs)} ms at most ${frames}`
+}
+
 function speedWords(speed: MapSpeed | null): string {
   if (!speed) return 'not measured yet (move the map, then open this again)'
-  const { framesPerSecond: rate, pictures, seconds, busyMs } = speed
-  const busy = busyMs === null ? '' : `, page busy ${short(busyMs)} ms a picture`
+  const { framesPerSecond: rate, pictures, seconds } = speed
+  const busy = workWords(speed.longFrames)
   const seen = `${count(pictures, 'picture')} in ${short(seconds)} seconds`
   // Too few frames for a rate, as when the map hears of the pointer only now and then. How few they were is still worth knowing.
   if (rate === null) return `${seen} of moving, no two in a row${busy}`
@@ -233,8 +285,8 @@ interface Move {
   /** Null while it goes on. */
   endMs: number | null
   pictures: number
-  busyMs: number
-  busyCount: number
+  /** The page's long frames that fell into the move: how many, and the work in all of them and in the longest. */
+  long: { frames: number; workMs: number; longestMs: number }
   frames: { atMs: number; tookMs: number }[]
 }
 
@@ -242,7 +294,8 @@ interface Move {
  * How fast the map is drawn while it moves: the average over the last seconds in which frames
  * came one right after the other. A pause, as when a finger rests during a drag, is not a slow
  * frame. It speaks of the last move in which the map was drawn, and counts every picture of
- * it, so that a move with too few frames for a rate still says how few they were.
+ * it, so that a move with too few frames for a rate still says how few they were. It also keeps
+ * the page's own work in the long frames of that move.
  */
 export class FrameMeter {
   private lastMs: number | null = null
@@ -250,29 +303,39 @@ export class FrameMeter {
   /** The last move with a picture. A move without one, as when the window is resized, tells nothing and replaces nothing. */
   private shown: Move | null = null
 
-  constructor(private readonly keepMs = 5000) {}
+  /** `hearsLongFrames`: the browser tells of long frames here, so that none heard of means there was none. */
+  constructor(private readonly keepMs = 5000, private readonly hearsLongFrames = false) {}
 
   /** The map begins to move. */
   start(nowMs: number): void {
-    this.move = { startMs: nowMs, endMs: null, pictures: 0, busyMs: 0, busyCount: 0, frames: [] }
+    this.move = { startMs: nowMs, endMs: null, pictures: 0, long: { frames: 0, workMs: 0, longestMs: 0 }, frames: [] }
     this.lastMs = null
   }
 
-  /** A frame has been drawn. `busyMs`: how long the page had worked on this frame by then, where that is known. */
-  frame(nowMs: number, busyMs?: number): void {
+  /** A frame has been drawn. */
+  frame(nowMs: number): void {
     if (!this.move || this.move.endMs !== null) this.start(nowMs)
     const move = this.move!
     this.shown = move
     move.pictures++
-    if (busyMs !== undefined && busyMs >= 0) {
-      move.busyMs += busyMs
-      move.busyCount++
-    }
     if (this.lastMs !== null && nowMs > this.lastMs) {
       move.frames.push({ atMs: nowMs, tookMs: nowMs - this.lastMs })
       while (move.frames[0]!.atMs < nowMs - this.keepMs) move.frames.shift()
     }
     this.lastMs = nowMs
+  }
+
+  /**
+   * The page had a long frame, from `startMs` for `tookMs`, in which it worked for `workMs` itself. The browser tells
+   * of it after the frame, which can be after the move, so it is counted for the move whose time it fell into.
+   */
+  longFrame(startMs: number, tookMs: number, workMs: number): void {
+    const during = (move: Move | null): move is Move => move !== null && startMs < (move.endMs ?? Infinity) && startMs + tookMs > move.startMs
+    for (const { long } of new Set([this.move, this.shown].filter(during))) {
+      long.frames++
+      long.workMs += workMs
+      long.longestMs = Math.max(long.longestMs, workMs)
+    }
   }
 
   /** Nothing had to be drawn for a moment. The next frame does not follow on the last one. */
@@ -297,9 +360,10 @@ export class FrameMeter {
   speed(nowMs: number): MapSpeed | null {
     const move = this.shown
     if (!move) return null
+    const { frames, workMs, longestMs } = move.long
     return {
       framesPerSecond: this.rate(), pictures: move.pictures, seconds: Math.max(0, (move.endMs ?? nowMs) - move.startMs) / 1000,
-      busyMs: move.busyCount > 0 ? move.busyMs / move.busyCount : null,
+      longFrames: this.hearsLongFrames ? { frames, workMs: frames > 0 ? workMs / frames : 0, longestMs } : null,
     }
   }
 }

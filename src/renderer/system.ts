@@ -1,5 +1,5 @@
 import type { Map as MapView } from 'maplibre-gl'
-import { bugReport, drawnRatioOf, FrameMeter, isSoftwareRenderer, onRatioChange, ratioToSet, rendererOf, systemNotices, type SystemInfo } from '../core/system'
+import { bugReport, drawnRatioOf, FrameMeter, isSoftwareRenderer, longFrameWork, onRatioChange, ratioToSet, rendererOf, systemNotices, type LongFrame, type MapSpeed, type SystemInfo } from '../core/system'
 import { make } from './dom'
 
 export interface SystemParts {
@@ -12,9 +12,18 @@ export interface SystemParts {
   opener: HTMLElement
 }
 
-/** Measures how fast the map is drawn while it moves. */
-function measure(map: MapView): FrameMeter {
-  const meter = new FrameMeter()
+/** The name under which Chromium tells of the page's long frames (w3c.github.io/long-animation-frames). Other browsers have none. */
+const LONG_FRAME = 'long-animation-frame'
+
+/** Measures how fast the map is drawn while it moves, and how long the page itself works in its long frames meanwhile. */
+function measure(map: MapView): { speed(nowMs: number): MapSpeed | null } {
+  const told = PerformanceObserver.supportedEntryTypes.includes(LONG_FRAME)
+  const meter = new FrameMeter(5000, told)
+  const hear = (frames: PerformanceEntryList) => {
+    for (const frame of frames as unknown as LongFrame[]) meter.longFrame(frame.startTime, frame.duration, longFrameWork(frame))
+  }
+  const longFrames = new PerformanceObserver((list) => hear(list.getEntries()))
+  if (told) longFrames.observe({ type: LONG_FRAME })
   let rendered = false
   let ticking = 0
   // The screen has turned once more. When the map was not drawn meanwhile, nothing had to be: a pause, not a slow frame.
@@ -31,18 +40,20 @@ function measure(map: MapView): FrameMeter {
   })
   map.on('render', () => {
     if (!map.isMoving()) return
-    const now = performance.now()
-    // The time at which the browser began this frame, on the same clock (developer.mozilla.org/en-US/docs/Web/API/AnimationTimeline/currentTime).
-    // What has passed since is the page's own work. A slow frame with little of it was slow somewhere else: in the graphics.
-    const began = document.timeline.currentTime
-    meter.frame(now, typeof began === 'number' ? now - began : undefined)
+    meter.frame(performance.now())
     rendered = true
   })
   map.on('moveend', () => {
     cancelAnimationFrame(ticking)
     meter.stop(performance.now())
   })
-  return meter
+  return {
+    speed(nowMs) {
+      // Those the browser has not handed over yet.
+      hear(longFrames.takeRecords())
+      return meter.speed(nowMs)
+    },
+  }
 }
 
 /**

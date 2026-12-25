@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, MAP_CANVAS_LIMIT, onRatioChange, ratioToSet, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
+import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, longFrameWork, MAP_CANVAS_LIMIT, onRatioChange, ratioToSet, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
 
 // Names as real drivers give them.
 const NVIDIA = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)'
@@ -188,7 +188,7 @@ describe('the line for bug reports', () => {
   const parts = (line: string) => line.split(' · ')
 
   it('names the build and the computer, what draws, the screen, the map, the power and the speed, in that order', () => {
-    const speed = { framesPerSecond: 58.7, pictures: 212, seconds: 3.66, busyMs: 4.26 }
+    const speed = { framesPerSecond: 58.7, pictures: 212, seconds: 3.66, longFrames: { frames: 0, workMs: 0, longestMs: 0 } }
     expect(parts(bugReport(mac({ arch: 'x64', translated: true, chip: 'VirtualApple @ 2.50GHz processor' }), drawing({ speed })))).toEqual([
       'Hookline 0.1.0',
       'darwin 26.1.0 x64, translated for an ARM chip, VirtualApple @ 2.50GHz processor',
@@ -197,7 +197,7 @@ describe('the line for bug reports', () => {
       'screen: scale 2, 120 Hz',
       'map: 1 map of 3024 x 1706 pixels, at pixel ratio 2',
       'power: not on battery, heat nominal',
-      'map speed: 59 frames a second while the map last moved (212 pictures in 3.7 seconds, page busy 4.3 ms a picture)',
+      'map speed: 59 frames a second while the map last moved (212 pictures in 3.7 seconds, no frame of the page of 50 ms or more)',
     ])
   })
 
@@ -242,15 +242,57 @@ describe('the line for bug reports', () => {
   })
 
   it('shows a slow map to a tenth of a frame', () => {
-    const line = bugReport(mac(), drawing({ speed: { framesPerSecond: 1.04, pictures: 5, seconds: 4.8, busyMs: null } }))
+    const line = bugReport(mac(), drawing({ speed: { framesPerSecond: 1.04, pictures: 5, seconds: 4.8, longFrames: null } }))
     expect(line).toMatch(/ · map speed: 1\.0 frames a second while the map last moved \(5 pictures in 4\.8 seconds\)$/)
   })
 
   it('still says how few pictures came when no two came in a row', () => {
-    const few = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 3, seconds: 4.2, busyMs: 2 } }))
-    expect(few).toMatch(/ · map speed: 3 pictures in 4\.2 seconds of moving, no two in a row, page busy 2\.0 ms a picture$/)
-    const one = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 1, seconds: 12.4, busyMs: null } }))
+    const few = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 3, seconds: 4.2, longFrames: { frames: 1, workMs: 2, longestMs: 2 } } }))
+    expect(few).toMatch(/ · map speed: 3 pictures in 4\.2 seconds of moving, no two in a row, page drew and ran scripts for 2\.0 ms in its 1 frame of 50 ms or more$/)
+    const one = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 1, seconds: 12.4, longFrames: null } }))
     expect(one).toMatch(/ · map speed: 1 picture in 12 seconds of moving, no two in a row$/)
+  })
+
+  it('tells a slow map whose page was at work from one whose page was waiting', () => {
+    const slow = { framesPerSecond: 1.04, pictures: 5, seconds: 4.8 }
+    const working = bugReport(mac(), drawing({ speed: { ...slow, longFrames: { frames: 5, workMs: 912.4, longestMs: 1003 } } }))
+    expect(working).toMatch(/\(5 pictures in 4\.8 seconds, page drew and ran scripts for 912 ms on average and 1003 ms at most in its 5 frames of 50 ms or more\)$/)
+    const waiting = bugReport(mac(), drawing({ speed: { ...slow, longFrames: { frames: 5, workMs: 6.24, longestMs: 9.5 } } }))
+    expect(waiting).toMatch(/\(5 pictures in 4\.8 seconds, page drew and ran scripts for 6\.2 ms on average and 9\.5 ms at most in its 5 frames of 50 ms or more\)$/)
+    // The page's frames were all short, and still the map came once a second.
+    const short = bugReport(mac(), drawing({ speed: { ...slow, longFrames: { frames: 0, workMs: 0, longestMs: 0 } } }))
+    expect(short).toMatch(/\(5 pictures in 4\.8 seconds, no frame of the page of 50 ms or more\)$/)
+    // The word "busy" claimed more than was measured.
+    for (const line of [working, waiting, short]) expect(line).not.toContain('busy')
+  })
+})
+
+describe('the page\'s own work in a long frame', () => {
+  it('is not the wait before the frame reached the page', () => {
+    // A short task asks for a picture at 1000. The graphics are behind: the page is told to draw at 1900, and is done by 1908.
+    const waited = { startTime: 1000, duration: 908, renderStart: 1900, scripts: [{ startTime: 1901, duration: 6, pauseDuration: 0 }] }
+    expect(longFrameWork(waited)).toBe(8)
+  })
+
+  it('is the whole of the drawing when the page draws for that long', () => {
+    // The map is drawn in a callback for the frame, which is a script inside the drawing and is not counted twice.
+    const drawing = { startTime: 1000, duration: 905, renderStart: 1005, scripts: [{ startTime: 1006, duration: 890, pauseDuration: 0 }] }
+    expect(longFrameWork(drawing)).toBe(900)
+  })
+
+  it('counts the scripts that ran before the drawing, less the time they stood still', () => {
+    const scripts = [{ startTime: 1000, duration: 300, pauseDuration: 0 }, { startTime: 1400, duration: 120, pauseDuration: 100 }, { startTime: 1702, duration: 20 }]
+    expect(longFrameWork({ startTime: 1000, duration: 730, renderStart: 1700, scripts })).toBe(30 + 300 + 20)
+  })
+
+  it('is the scripts alone in a frame in which nothing was drawn, and nothing when none is told', () => {
+    expect(longFrameWork({ startTime: 1000, duration: 80, renderStart: 0, scripts: [{ startTime: 1001, duration: 78, pauseDuration: 0 }] })).toBe(78)
+    expect(longFrameWork({ startTime: 1000, duration: 80, renderStart: 0 })).toBe(0)
+  })
+
+  it('is never more than the frame itself', () => {
+    const scripts = [{ startTime: 1000, duration: 60, pauseDuration: 0 }, { startTime: 1010, duration: 45, pauseDuration: 0 }]
+    expect(longFrameWork({ startTime: 1000, duration: 70, renderStart: 1065, scripts })).toBe(70)
   })
 })
 
@@ -322,9 +364,9 @@ describe('FrameMeter', () => {
       meter.frame(ms)
       meter.pause()
     }
-    expect(meter.speed(4000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 3, busyMs: null }) // Still moving.
+    expect(meter.speed(4000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 3, longFrames: null }) // Still moving.
     meter.stop(5000)
-    expect(meter.speed(60_000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 4, busyMs: null })
+    expect(meter.speed(60_000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 4, longFrames: null })
   })
 
   it('speaks of the last move, not of one before it', () => {
@@ -354,14 +396,46 @@ describe('FrameMeter', () => {
     expect(meter.speed(9000)).toMatchObject({ pictures: 51, seconds: 1 })
   })
 
-  it('gives the time the page itself worked on a picture, over the pictures where that is known', () => {
-    const meter = new FrameMeter()
+  it('gives the page\'s own work in the long frames of the move: how many, the average and the longest', () => {
+    const meter = new FrameMeter(5000, true)
     meter.start(0)
-    meter.frame(1000, 900)
-    meter.frame(2000, 700)
-    meter.frame(3000)
+    for (const ms of [1000, 2000, 3000]) meter.frame(ms)
+    meter.longFrame(40, 960, 900)
+    meter.longFrame(1010, 990, 700)
     meter.stop(3000)
-    expect(meter.speed(3000)).toEqual({ framesPerSecond: 1, pictures: 3, seconds: 3, busyMs: 800 })
+    expect(meter.speed(3000)).toEqual({ framesPerSecond: 1, pictures: 3, seconds: 3, longFrames: { frames: 2, workMs: 800, longestMs: 900 } })
+  })
+
+  it('says that the page had no long frame only where the browser tells of them', () => {
+    const [told, untold] = [new FrameMeter(5000, true), new FrameMeter()]
+    for (const meter of [told, untold]) {
+      meter.start(0)
+      meter.frame(16)
+      meter.frame(32)
+      meter.stop(40)
+    }
+    expect(told.speed(40)!.longFrames).toEqual({ frames: 0, workMs: 0, longestMs: 0 })
+    expect(untold.speed(40)!.longFrames).toBeNull()
+  })
+
+  it('counts a long frame for the move it fell into, also when it is heard of after the move or during the next', () => {
+    const meter = new FrameMeter(5000, true)
+    meter.longFrame(100, 300, 290) // Before any move: nothing to count it for.
+    meter.start(1000)
+    meter.frame(1500)
+    meter.stop(2000)
+    meter.longFrame(990, 510, 20) // It began just before the move and ended in it.
+    meter.longFrame(1990, 200, 150) // The last frame of the move.
+    meter.longFrame(2001, 400, 390) // After the move: the page was at work on something else.
+    expect(meter.speed(3000)!.longFrames).toEqual({ frames: 2, workMs: 85, longestMs: 150 })
+    // A move in which nothing is drawn, as when the window is resized, takes none of them away.
+    meter.start(5000)
+    meter.longFrame(1200, 100, 90)
+    meter.longFrame(5010, 100, 95)
+    expect(meter.speed(5200)!.longFrames).toEqual({ frames: 3, workMs: 260 / 3, longestMs: 150 })
+    // The next move with a picture starts anew, and gets the long frame that fell into it before its first picture.
+    meter.frame(5300)
+    expect(meter.speed(5300)!.longFrames).toEqual({ frames: 1, workMs: 95, longestMs: 95 })
   })
 
   it('takes a frame that comes after a move has ended as the first of another', () => {
@@ -371,7 +445,7 @@ describe('FrameMeter', () => {
     meter.stop(200)
     meter.frame(5000)
     meter.frame(5100)
-    expect(meter.speed(5100)).toEqual({ framesPerSecond: 10, pictures: 2, seconds: 0.1, busyMs: null })
+    expect(meter.speed(5100)).toEqual({ framesPerSecond: 10, pictures: 2, seconds: 0.1, longFrames: null })
   })
 
   it('gives the frames a second of a steady map', () => {

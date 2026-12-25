@@ -73,15 +73,72 @@ test('About ends with a line for bug reports: the build, the computer, what draw
     await page.getByTestId('about-open').click()
     const text = await line.innerText()
     await page.getByTestId('about-close').click()
-    const speed = /map speed: ([\d.]+) frames a second while the map last moved \((\d+) pictures in ([\d.]+) seconds, page busy ([\d.]+) ms a picture\)$/.exec(text)
+    // Whether the page had a long frame in this move depends on the computer. The next test makes both happen.
+    const speed = /map speed: ([\d.]+) frames a second while the map last moved \((\d+) pictures in ([\d.]+) seconds, (no frame of the page of 50 ms or more|page drew and ran scripts for [\d.]+ ms .*in its \d+ frames? of 50 ms or more)\)$/.exec(text)
     expect(speed, text).not.toBeNull()
-    const [rate, pictures, seconds, busyMs] = speed!.slice(1).map(Number) as [number, number, number, number]
+    const [rate, pictures, seconds] = speed!.slice(1, 4).map(Number) as [number, number, number]
     expect(rate).toBeGreaterThan(1)
     expect(pictures).toBeGreaterThan(2)
     expect(seconds).toBeGreaterThan(0)
-    // The page cannot have worked on a picture for longer than the picture took.
-    expect(busyMs).toBeLessThan(1000 / rate + 5)
   }).toPass({ timeout: 15_000 })
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the line for bug reports tells a map whose pictures come late from one whose page is at work', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
+  const box = (await page.locator('#map').boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  /** Drags the map to and fro, then reads what the line says of that move. */
+  const speedOfDrag = async () => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(x + (i % 2 ? 60 : -60), y + i)
+      await page.waitForTimeout(50)
+    }
+    await page.mouse.up()
+    await page.waitForTimeout(600)
+    await page.getByTestId('about-open').click()
+    const text = await page.getByTestId('about-system').innerText()
+    await page.getByTestId('about-close').click()
+    const speed = /map speed: ([\d.]+) frames a second while the map last moved \(\d+ pictures in [\d.]+ seconds, page drew and ran scripts for ([\d.]+) ms on average and ([\d.]+) ms at most in its (\d+) frames of 50 ms or more\)$/.exec(text)
+    expect(speed, text).not.toBeNull()
+    const [rate, workMs, longestMs, frames] = speed!.slice(1).map(Number) as [number, number, number, number]
+    return { rate, workMs, longestMs, frames }
+  }
+  // The test window is drawn off the screen, where Electron can say how often a picture is asked for. Five times a
+  // second, the page waits for most of every frame, as it does when the graphics are behind.
+  const framesASecond = (rate: number) => app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0]!.webContents.setFrameRate(to), rate)
+  await framesASecond(5)
+  await expect(async () => {
+    const late = await speedOfDrag()
+    expect(late.rate).toBeLessThan(8)
+    expect(late.frames).toBeGreaterThan(5)
+    // Each frame took 200 ms, and the page worked for a small part of it. The wait is not counted as its work.
+    expect(late.longestMs).toBeLessThan(50)
+    expect(late.workMs).toBeLessThanOrEqual(late.longestMs)
+  }).toPass({ timeout: 20_000 })
+
+  // Now pictures are asked for as often as a screen does, and the page itself takes 120 ms over each.
+  await framesASecond(60)
+  await page.evaluate(() => {
+    const spin = () => {
+      const until = performance.now() + 120
+      while (performance.now() < until);
+      requestAnimationFrame(spin)
+    }
+    requestAnimationFrame(spin)
+  })
+  await expect(async () => {
+    const working = await speedOfDrag()
+    expect(working.rate).toBeLessThan(9)
+    expect(working.frames).toBeGreaterThan(5)
+    expect(working.workMs).toBeGreaterThanOrEqual(120)
+    expect(working.longestMs).toBeGreaterThanOrEqual(working.workMs)
+    // The page cannot have worked on a frame for much longer than a frame took.
+    expect(working.workMs).toBeLessThan(1000 / working.rate + 20)
+  }).toPass({ timeout: 20_000 })
   expect(errors).toEqual([])
   await app.close()
 })
