@@ -29,6 +29,23 @@ describe('SizedCache', () => {
     c.set('c', '1234')
     expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual([undefined, '123456', '1234'])
   })
+  it('tells how much it holds, and gives up what was used longest ago down to a smaller size', () => {
+    const c = cache()
+    expect(c.size).toBe(0)
+    c.set('a', '123')
+    c.set('b', '123')
+    c.set('c', '123')
+    expect(c.size).toBe(9)
+    c.get('a')
+    c.trim(7)
+    expect(c.size).toBe(6)
+    expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual(['123', undefined, '123'])
+    c.trim(6)
+    expect(c.size).toBe(6)
+    c.trim(-1) // Also the newest one.
+    expect(c.size).toBe(0)
+    expect(c.get('c')).toBeUndefined()
+  })
 })
 
 describe('limiter', () => {

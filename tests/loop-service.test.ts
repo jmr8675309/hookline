@@ -234,7 +234,7 @@ describe('LoopService', () => {
   })
 
   it('keeps memory within its limit, dropping what was used longest ago', async () => {
-    const { loop, calls } = setup({ decode: reads(150) }, 1000) // Room for three pictures of 300 bytes that were asked for.
+    const { loop, calls } = setup({ decode: reads(150) }, 1000) // What is asked for has 900 bytes: three pictures of 300.
     await loop.list(5)
     await loop.frame(key(1), 'REF', 0.5, false)
     await loop.frame(key(2), 'REF', 0.5, false)
@@ -248,36 +248,59 @@ describe('LoopService', () => {
     expect(calls.decode).toBe(5)
   })
 
-  it('keeps every scan of an 80-scan loop of one product, and reads none of them again', async () => {
-    // A thousandth of the lowest tilt of KVAX on 25 December 2026: reflectivity 720 x 1832 gates, the other five 720 x 1192.
+  /**
+   * A loop of so many past scans, newest last, with pictures a thousandth of the size of the lowest
+   * tilt of KVAX on 25 December 2026: reflectivity 720 x 1832 gates, the other five 720 x 1192.
+   * So the 500 MB of the app are 500 kB here.
+   */
+  async function longLoop(count: number) {
     const gates = (p: string) => (p === 'REF' ? 1319 : 858)
     const stamp = (n: number) => `2026/12/24/KTLX/KTLX20261224_${String(Math.floor(n / 60)).padStart(2, '0')}${String(n % 60).padStart(2, '0')}00_V06`
-    const scans = Array.from({ length: 80 }, (_, n) => stamp(n))
+    const scans = Array.from({ length: count }, (_, n) => stamp(n))
     const { loop, calls } = setup({
       newestKey: () => scans.at(-1)!,
       onScreen: () => ({ id: 'live/KTLX/1', startMs: 7 }),
       keysUpTo: async () => scans,
       decode: async (_site, _file, products) => ({ sweeps: Object.fromEntries(products.map((p) => [p, sweepOf(p, gates(p))])) }),
     }, 500_000)
-    await loop.list(81)
-    const sweepOfScan = async (id: string) => ((await loop.frame(id, 'REF', 0.5, false)).picture as { sweep: MomentSweep }).sweep
+    await loop.list(count + 1)
+    const sweepOfScan = async (id: string, product: 'REF' | 'VEL') => ((await loop.frame(id, product, 0.5, false)).picture as { sweep: MomentSweep }).sweep
+    return { scans, calls, sweepOfScan }
+  }
+
+  it('keeps every scan of an 80-scan loop of one product, and reads none of them again', async () => {
+    const { scans, calls, sweepOfScan } = await longLoop(80)
     const first = []
-    for (const id of scans) first.push(await sweepOfScan(id))
+    for (const id of scans) first.push(await sweepOfScan(id, 'REF'))
     expect(first.map((s) => s.moment)).toEqual(scans.map(() => 'REF'))
     expect(calls.decode).toBe(80)
-    for (const [n, id] of scans.entries()) expect(await sweepOfScan(id)).toBe(first[n]) // The very same picture.
+    for (const [n, id] of scans.entries()) expect(await sweepOfScan(id, 'REF')).toBe(first[n]) // The very same picture.
     expect(calls.decode).toBe(80)
   })
 
+  it('changes the product of a 40-scan loop without reading a scan again', async () => {
+    const { scans, calls, sweepOfScan } = await longLoop(40)
+    const newestFirst = [...scans].reverse() // The order in which the page asks.
+    for (const id of newestFirst) await sweepOfScan(id, 'REF')
+    expect(calls.decode).toBe(40)
+    const wind = []
+    for (const id of newestFirst) wind.push(await sweepOfScan(id, 'VEL'))
+    expect(wind.map((s) => s.moment)).toEqual(scans.map(() => 'VEL'))
+    expect(calls.decode).toBe(40)
+    for (const id of newestFirst) await sweepOfScan(id, 'REF') // And back.
+    for (const [n, id] of newestFirst.entries()) expect(await sweepOfScan(id, 'VEL')).toBe(wind[n])
+    expect(calls.decode).toBe(40)
+  })
+
   it('never lets what came along unasked push out a picture that was asked for', async () => {
-    const { loop, calls } = setup({ decode: echoAndWind }, 1000) // Room for four that were asked for, and for one that came along.
+    const { loop, calls } = setup({ decode: echoAndWind }, 1000) // The four that are asked for leave room for two that came along.
     await loop.list(5)
     for (const n of [1, 2, 3, 4]) await loop.frame(key(n), 'REF', 0.5, false)
     for (const n of [1, 2, 3, 4]) await loop.frame(key(n), 'REF', 0.5, false)
     expect(calls.decode).toBe(4)
-    await loop.frame(key(4), 'VEL', 0.5, false) // Of the newest scan it is still there.
+    await loop.frame(key(4), 'VEL', 0.5, false) // Of the scan read last it is still there.
     expect(calls.decode).toBe(4)
-    await loop.frame(key(1), 'VEL', 0.5, false)
+    await loop.frame(key(1), 'VEL', 0.5, false) // Of the scan read first it had to go.
     expect(calls.decode).toBe(5)
   })
 
@@ -287,7 +310,7 @@ describe('LoopService', () => {
     await loop.frame(key(1), 'REF', 0.5, false)
     await loop.frame(key(1), 'VEL', 0.5, false)
     await loop.list(5) // The page starts over, and now wants reflectivity alone.
-    await loop.frame(key(2), 'REF', 0.5, false) // Its velocity comes along, where there is room for one.
+    await loop.frame(key(2), 'REF', 0.5, false) // Its velocity comes along.
     await loop.frame(key(1), 'VEL', 0.5, false)
     expect(calls.decode).toBe(2)
   })

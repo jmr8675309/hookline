@@ -10,12 +10,17 @@ import type { PastScan } from './motion-service'
 import { isGrid, isOfficial, type Found } from './product-service'
 import { SizedCache } from './sized-cache'
 
-/** One tilt with all it measures is about 11 MB, and one picture of it 2 to 3 MB. */
+/**
+ * For all pictures together, asked for or not. One tilt with all it measures is about 11 MB, and
+ * one picture of it 2 to 3 MB.
+ */
 const CACHE_BYTES = 500_000_000
 /**
- * The share for what was read but not asked for: the other measurements of a tilt come out of
- * the same records at no cost. That is room for those of about five scans. It is apart from the
- * room for what was asked for, so that they can never push such a picture out.
+ * What was asked for may fill all but this share. The other measurements of a tilt come out of
+ * the same records at no cost, and they stay for as long as there is room: a loop of up to about
+ * 44 scans fits with all six, so that it can change its product without reading a scan again.
+ * When room runs short they go first, the ones that came longest ago before the others,
+ * so they can never push out a picture that was asked for. This share is the least they get.
  */
 const SPARE_SHARE = 0.1
 /** A few kilobytes each. Enough for the longest loops of several radars. */
@@ -64,15 +69,15 @@ export class LoopService {
   private session: Session | null = null
   /** What the page asked for. */
   private readonly cache: SizedCache<Held>
-  /** What came along with it. */
+  /** What came along with it. It has the room that `cache` leaves: see `fit`. */
   private readonly spare: SizedCache<Held>
   /** Where the tilts are in each scan file that was read whole. Files never change, so this outlasts a change of radar. */
   private readonly indexes = new Map<string, ScanIndex>()
 
-  constructor(private readonly deps: LoopDeps, maxBytes = CACHE_BYTES) {
+  constructor(private readonly deps: LoopDeps, private readonly maxBytes = CACHE_BYTES) {
     const sizeOf = ({ sweep }: Held) => sweep?.raw.byteLength ?? 0
     this.cache = new SizedCache(maxBytes * (1 - SPARE_SHARE), sizeOf)
-    this.spare = new SizedCache(maxBytes * SPARE_SHARE, sizeOf)
+    this.spare = new SizedCache(maxBytes, sizeOf)
   }
 
   select(site: string): void {
@@ -164,6 +169,11 @@ export class LoopService {
     return along
   }
 
+  /** Keeps both kinds together within the limit, at the cost of what nobody asked for. */
+  private fit(): void {
+    this.spare.trim(this.maxBytes - this.cache.size)
+  }
+
   private remember(id: string, index: ScanIndex): void {
     this.indexes.delete(id)
     this.indexes.set(id, index)
@@ -195,6 +205,7 @@ export class LoopService {
         const into = along.has(product) ? this.spare : this.cache
         into.set(name, held)
       }
+      this.fit()
       return made
     } catch (error) {
       if (!(error instanceof BadScanError)) throw error

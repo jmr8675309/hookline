@@ -32,6 +32,19 @@ export class SizedCache<T> {
     return value
   }
 
+  /** The total size of what is held now. */
+  get size(): number {
+    return this.bytes
+  }
+
+  /** Drops what was used longest ago until no more than `maxBytes` are left. Nothing is spared. */
+  trim(maxBytes: number): void {
+    for (const old of this.held.keys()) {
+      if (this.bytes <= maxBytes) break
+      this.drop(old)
+    }
+  }
+
   clear(): void {
     this.held.clear()
     this.bytes = 0
