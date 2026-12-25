@@ -233,7 +233,7 @@ export function drawScale(scale: HTMLElement, info: SlotInfo, palette: Palette, 
   const unitName = namesSteps(info, simple) ? '' : info.units[info.shown]!.name
   write(unit, unitName)
   unit.classList.toggle('sign', SIGN.test(unitName))
-  // What the marks at its ends mean, for a pointer that rests on it.
+  // What the marks at its ends mean, for a pointer that rests on it. On a map, see `followPointer`.
   const note = legendNote(info, simple, palette)
   if (note) scale.title = note
   else scale.removeAttribute('title')
@@ -274,11 +274,42 @@ export function drawScale(scale: HTMLElement, info: SlotInfo, palette: Palette, 
   }))
 }
 
+// A bar on a map lets the pointer through to the map under it: a wheel, a drag or a click there is
+// meant for the map. So the bar's own `title` never shows on a map. While the pointer is over
+// such a bar, the map that lies under it says the bar's sentence instead.
+
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/** The sentence of the bar that lies at a point, or nothing. A bar that is not in view has an empty box. */
+export function noteAt(x: number, y: number, bars: readonly { box: Box; note: string }[]): string {
+  const under = bars.find(({ box }) => box.right > box.left && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
+  return under?.note ?? ''
+}
+
+let following = false
+
+/** Starts once, with the first bar on a map. `#view` holds the map, and lies over the map that the pointer is on. */
+function followPointer(): void {
+  const view = document.querySelector<HTMLElement>('#view')
+  if (following || !view) return
+  following = true
+  addEventListener('pointermove', (e) => {
+    // Not while a panel or a menu covers the bar.
+    const onMap = e.target instanceof Node && view.contains(e.target)
+    const bars = onMap ? [...document.querySelectorAll<HTMLElement>('.pane .scale[title]')].map((bar) => ({ box: bar.getBoundingClientRect(), note: bar.title })) : []
+    const note = noteAt(e.clientX, e.clientY, bars)
+    if (note === view.title) return
+    if (note) view.title = note
+    else view.removeAttribute('title')
+  })
+}
+
 /** The kinds found in a picture. Looking through one takes a moment, and its colors can change many times a second. */
 const kindsOf = new WeakMap<Picture, { known: string; found: number[] }>()
 
 /** The colors of the picture on screen, as they are on the map: a bar with its values, or a name for each kind. */
 export function drawLegend(legend: HTMLElement, picture: Picture | null, product: Product, palette: Palette = PALETTES[product], simple = false): void {
+  followPointer()
   legend.hidden = picture === null
   if (!picture) return
   const part = (name: string) => legend.querySelector<HTMLElement>(`[data-testid="legend-${name}"]`)!

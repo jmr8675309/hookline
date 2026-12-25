@@ -226,12 +226,18 @@ test('the color bar says where values go on past its ends', async () => {
   await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
   await expect(labels).toHaveText(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
   await expect(scale).toHaveAttribute('title', 'Everything above 134 mph is drawn in the same color, and so is everything below -134 mph.')
-  // The pointer can rest on the bar to read that, and the reading under it goes on.
+  // The bar lets the pointer through to the map, so the reading under it goes on.
   const bar = (await page.getByTestId('legend-bar').boundingBox())!
   const over = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 }
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.scale')?.getAttribute('title') ?? null, over)).toMatch(/^Everything above/)
+  const view = page.locator('#view')
+  expect(await page.evaluate(({ x, y }) => document.querySelector('#view')!.contains(document.elementFromPoint(x, y)), over)).toBe(true)
+  await expect(view).not.toHaveAttribute('title')
   await page.mouse.move(over.x, over.y)
   await expect(readout).toContainText('67 mph away')
+  // While the pointer rests there the map says the bar's sentence, and no longer once it has left.
+  await expect(view).toHaveAttribute('title', 'Everything above 134 mph is drawn in the same color, and so is everything below -134 mph.')
+  await page.mouse.move(over.x, bar.y - 150)
+  await expect(view).not.toHaveAttribute('title')
   await pick(page, 'ZDR')
   await page.locator('body[data-drawn="made-KTLX|ZDR|0"]').waitFor()
   await expect(labels).toHaveText(['≤-4', '-2', '0', '2', '4', '6', '8+'])
@@ -254,6 +260,63 @@ test('the color bar says where values go on past its ends', async () => {
   await page.locator('body[data-drawn="made-KTLX|MESHMAX|0"]').waitFor()
   await expect(labels.last()).toHaveText('Baseball')
   await expect(scale).not.toHaveAttribute('title')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the map under a color bar still answers a click, the wheel and a drag', async () => {
+  // Velocity: a bar with marked ends, which has a sentence to say. Far enough out to lie under the bar and beyond.
+  const { app, page, errors } = await open({ answers: { CLEAN: { code: 25_500, scale: 100, offset: 22_500, gates: 4000 } } })
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await expect(page.locator('.legend .scale')).toHaveAttribute('title', /^Everything above/)
+  const [box, bar] = [(await page.locator('#map').boundingBox())!, (await page.getByTestId('legend-bar').boundingBox())!]
+  const over = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 }
+  // A storm on the ground that lies under the middle of the bar. A click there opens it.
+  const world = 512 * 2 ** 7
+  const [dx, dy] = [over.x - box.x - box.width / 2, over.y - box.y - box.height / 2]
+  const lon = KTLX.lon + (dx / world) * 360
+  const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
+  const details = { tvs: false, hail: null, vil: 5, maxDbz: 52, topKft: 30 }
+  await sendStorms(app, { site: 'KTLX', storms: [{ ...storm(225, 40), lon, lat, details }] })
+  await expect(page.getByTestId('storms-open')).toHaveText('Storms 1')
+  await page.mouse.click(over.x, over.y)
+  await expect(page.getByTestId('storm')).toContainText('Storm A1')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('storms')).toBeHidden()
+
+  /** How far from the radar the ground is at a fixed place of the window, away from the bar. */
+  const far = { x: box.x + box.width / 2 + 200, y: box.y + box.height / 2 - 100 }
+  const miles = async () => {
+    await page.mouse.move(far.x, far.y)
+    await expect(page.getByTestId('readout')).toContainText(' mi at ')
+    return Number(/([\d.]+) mi at /.exec(await page.getByTestId('readout').innerText())![1])
+  }
+  const before = await miles()
+  await page.mouse.move(over.x, over.y)
+  await page.mouse.wheel(0, -300)
+  await page.waitForTimeout(900)
+  const zoomed = await miles()
+  expect(Math.abs(zoomed - before)).toBeGreaterThan(5)
+  await page.mouse.move(over.x, over.y)
+  await page.mouse.down()
+  await page.mouse.move(over.x + 150, over.y - 80, { steps: 10 })
+  await page.waitForTimeout(300) // Let go of a still map, so that it does not glide on.
+  await page.mouse.up()
+  await page.waitForTimeout(600)
+  const dragged = await miles()
+  console.log(`miles from the radar at one place of the window: ${before}, after the wheel on the bar ${zoomed}, after a drag from the bar ${dragged}`)
+  expect(Math.abs(dragged - zoomed)).toBeGreaterThan(5)
+
+  // With several maps the one map lies over the map under the pointer, and says the sentence of that one's bar.
+  await setPanes(page, 4)
+  await drawn(page, 0, 'made-KTLX|CLEAN|0')
+  const view = page.locator('#view')
+  const small = (await page.getByTestId('pane-0').getByTestId('legend-bar').boundingBox())!
+  await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2)
+  await expect(view).toHaveAttribute('title', /^Everything above 134 mph/)
+  await page.mouse.move(small.x + small.width / 2, small.y - 120)
+  await expect(view).not.toHaveAttribute('title')
   expect(errors).toEqual([])
   await app.close()
 })

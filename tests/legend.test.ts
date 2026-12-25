@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PALETTES, rgbaAt, type Palette } from '../src/core/colors'
 import { nativeTicks, shareOf, SLOTS, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
 import type { MomentSweep } from '../src/core/types'
-import { kindsIn, legendColorAt, legendLabels, legendMarks, legendNote, openEnds, type LegendLabel } from '../src/renderer/legend'
+import { kindsIn, legendColorAt, legendLabels, legendMarks, legendNote, noteAt, openEnds, type LegendLabel } from '../src/renderer/legend'
 
 const sweep = (raw: number[], scale: number, offset: number) => ({ sweep: { raw: Uint16Array.from(raw), scale, offset } as unknown as MomentSweep })
 
@@ -284,5 +284,24 @@ describe('the marks under the bar', () => {
     const hail = nativeTicks(slotInfo('hail'))
     expect(legendMarks(slotInfo('hail'), true)).toEqual([6.35, 19.05, 25.4, 44.45, 69.85].map((v) => shareOf(hail, v)))
     for (const s of BARS) for (const simple of [false, true]) for (const m of legendMarks(s, simple)) expect(m >= 0 && m <= 1, s.slot).toBe(true)
+  })
+})
+
+describe('the sentence of a bar on a map, which lets the pointer through', () => {
+  const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom })
+  const bars = [{ box: box(12, 700, 312, 740), note: 'left map' }, { box: box(652, 700, 952, 740), note: 'right map' }]
+
+  it('is that of the bar under the pointer, and nothing anywhere else', () => {
+    expect(noteAt(160, 720, bars)).toBe('left map')
+    expect(noteAt(700, 739, bars)).toBe('right map')
+    for (const [x, y] of [[12, 700], [312, 740]] as const) expect(noteAt(x, y, bars)).toBe('left map') // Its edges count.
+    for (const [x, y] of [[160, 699], [160, 741], [11, 720], [313, 720], [480, 720], [0, 0]] as const) expect(noteAt(x, y, bars)).toBe('')
+    expect(noteAt(160, 720, [])).toBe('')
+  })
+
+  it('is never that of a bar which is not in view', () => {
+    // A hidden bar has a box of nothing at the corner of the window.
+    expect(noteAt(0, 0, [{ box: box(0, 0, 0, 0), note: 'hidden' }])).toBe('')
+    expect(noteAt(0, 0, [{ box: box(0, 0, 0, 0), note: 'hidden' }, { box: box(0, 0, 300, 40), note: 'seen' }])).toBe('seen')
   })
 })
