@@ -16,7 +16,7 @@ import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
-import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, type LatestKeyOptions } from './feeds/level2'
+import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type LatestKeyOptions } from './feeds/level2'
 import { fetchMovements, fetchProduct, latestProduct } from './feeds/level3'
 import { LiveFeed, fetchPiece, listFolders, listPieces } from './feeds/live'
 import { fetchGrid, inWorker } from './feeds/mrms'
@@ -317,7 +317,8 @@ handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown)
   return scan && at ? products.get(scan, at, product) : null
 })
 // The page names no folder: only the one for scans, inside this app's own data, can be looked at or emptied.
-handle('scans:use', async () => cacheUse(scansFolder()))
+// What is too old or too much goes first, so that the page never counts scans that About says are not kept.
+handle('scans:use', async () => trimCache(scansFolder()).then(() => cacheUse(scansFolder())))
 handle('scans:clear', async () => clearCache(scansFolder(), app.getPath('userData')))
 // A build for Intel processors also opens on an ARM chip, where it is translated and slow. Only Electron can tell.
 handle('system:info', async (): Promise<SystemInfo> => ({
@@ -427,6 +428,8 @@ void app.whenReady().then(() => {
     lookNow()
   })
   openWindow()
+  // Scans are otherwise only removed when another one is saved, which may be days away or never.
+  void trimCache(scansFolder())
 })
 app.on('window-all-closed', () => {
   for (const p of [pool, livePool, loopPool]) p.close()

@@ -70,7 +70,7 @@ test('About says how much room the saved scans take, and its button removes them
   const [line, button] = [page.getByTestId('about-scans'), page.getByTestId('scans-clear')]
   await page.getByTestId('about-open').click()
   await expect(line).toHaveText('Saved right now: 2 MB in 1 scan.')
-  await expect(page.locator('#about')).toContainText('It keeps 500 MB at most, and no scan for longer than two days.')
+  await expect(page.locator('#about')).toContainText('It keeps 500 MB at most, and removes the scans that it saved more than two days ago. It can only remove them while it is open.')
   await button.click()
   await expect(line).toHaveText('Removed 2 MB.')
   await expect(button).toBeDisabled()
@@ -82,6 +82,39 @@ test('About says how much room the saved scans take, and its button removes them
   await page.getByTestId('about-open').click()
   await expect(line).toHaveText('Nothing is saved right now.')
   await expect(button).toBeDisabled()
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('scans saved more than two days ago are removed when Hookline starts, and again before About counts them', async () => {
+  const profile = await freshProfile()
+  const folder = join(profile, 'scans')
+  await mkdir(folder)
+  /** A scan as Hookline saves it, saved so many days ago. */
+  const plant = async (hhmmss: string, daysAgo: number): Promise<string> => {
+    const name = `KTLX20261224_${hhmmss}_V06`
+    const scan = Buffer.alloc(1_200_000, 7)
+    const savedMs = Date.now() - daysAgo * 86_400_000
+    const path = join(folder, `${name}.scan`)
+    await writeFile(path, Buffer.concat([Buffer.from(`hookline-level2-cache 1 ${savedMs} ${scan.length} ${createHash('sha256').update(scan).digest('hex')} 2026/12/24/KTLX/${name}\n`), scan]))
+    return path
+  }
+  const fresh = await plant('113700', 1)
+  const old = await plant('100000', 3)
+  const foreign = join(folder, 'KTLX20261224_090000_V06.scan')
+  await writeFile(foreign, 'not from Hookline')
+
+  const { app, page, errors } = await launch(profile)
+  // No scan is being saved, and About has not been opened.
+  await expect.poll(() => existsSync(old)).toBe(false)
+  expect(existsSync(fresh)).toBe(true)
+  // As a scan that turns two days old while Hookline stays open and saves nothing.
+  const late = await plant('101000', 3)
+  await page.getByTestId('about-open').click()
+  await expect(page.getByTestId('about-scans')).toHaveText('Saved right now: 1 MB in 1 scan.')
+  expect(existsSync(late)).toBe(false)
+  expect(existsSync(fresh)).toBe(true)
+  expect(await readFile(foreign, 'utf8')).toBe('not from Hookline')
   expect(errors).toEqual([])
   await app.close()
 })

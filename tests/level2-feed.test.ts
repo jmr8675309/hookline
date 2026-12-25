@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, truncate,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MAX_CACHE_AGE_MS, MAX_CACHE_BYTES, cacheSaved, cacheUse, clearCache, fetchScan as fetchScanNow, isInside, keysUpTo, latestKey, scanTimeMs, type FetchScanOptions } from '../src/main/feeds/level2'
+import { MAX_CACHE_AGE_MS, MAX_CACHE_BYTES, cacheSaved, cacheUse, clearCache, fetchScan as fetchScanNow, isInside, keysUpTo, latestKey, scanTimeMs, trimCache, type FetchScanOptions } from '../src/main/feeds/level2'
 
 /** Waits for the save too, which goes on after the scan is handed over. Most tests look into the cache folder next. */
 async function fetchScan(key: string, options: FetchScanOptions = {}): Promise<Uint8Array> {
@@ -328,12 +328,38 @@ describe('fetchScan', () => {
     expect(MAX_CACHE_BYTES).toBe(500_000_000)
     expect(MAX_CACHE_AGE_MS).toBe(2 * 24 * 3_600_000)
     const about = await readFile(join(import.meta.dirname, '../src/renderer/index.html'), 'utf8')
-    expect(about).toContain('It keeps 500 MB at most, and no scan for longer than two days.')
+    expect(about).toContain('It keeps 500 MB at most, and removes the scans that it saved more than two days ago. It can only remove them while it is open.')
   })
 
   describe('scans that were saved long ago', () => {
     const HOUR = 3_600_000
     const names = async () => (await readdir(cacheDir)).map((name) => name.slice(13, 19)).sort()
+
+    it('are removed when the folder is tidied, without another scan being saved', async () => {
+      const { fetch } = server()
+      await mkdir(cacheDir, { recursive: true })
+      const foreign = ['KTLX20261224_100000_V06.scan', 'notes.txt']
+      for (const name of foreign) await writeFile(join(cacheDir, name), 'x'.repeat(500))
+      await fetchScan(keyAt('110000'), options(fetch))
+      time += 47 * HOUR
+      await fetchScan(keyAt('111000'), options(fetch))
+      await trimCache(cacheDir, options(fetch))
+      expect(await readdir(cacheDir)).toHaveLength(4) // Nothing is two days old yet.
+      time += 2 * HOUR
+      await trimCache(cacheDir, options(fetch))
+      expect((await readdir(cacheDir)).sort()).toEqual(['KTLX20261224_100000_V06.scan', 'KTLX20261224_111000_V06.scan', 'notes.txt'])
+      time += 47 * HOUR
+      await trimCache(cacheDir, options(fetch))
+      expect((await readdir(cacheDir)).sort()).toEqual(foreign)
+      for (const name of foreign) expect(await readFile(join(cacheDir, name), 'utf8')).toBe('x'.repeat(500))
+      expect(problems).toEqual([])
+    })
+
+    it('are not looked for where nothing was ever saved', async () => {
+      await expect(trimCache(cacheDir, options(server().fetch))).resolves.toBeUndefined()
+      expect(existsSync(cacheDir)).toBe(false)
+      expect(problems).toEqual([])
+    })
 
     it('are removed after two days when another scan is saved, however much room there is', async () => {
       const { fetch } = server()
@@ -538,6 +564,23 @@ describe('fetchScan', () => {
     await fetchScan(keyAt('113500'), options(server(2400).fetch, 3500))
     expect(await kept()).toEqual(['113000', '114000'])
     expect(problems).toEqual([])
+  })
+
+  it('brings a folder that holds more than the limit down to it when it is tidied, oldest scans first', async () => {
+    const { fetch } = server()
+    // As the folder is found after the limit was lowered.
+    for (const t of ['113000', '110000', '114000', '112000', '111000']) await fetchScan(keyAt(t), options(fetch, 10_000))
+    await trimCache(cacheDir, options(fetch, 3500))
+    expect(await kept()).toEqual(['112000', '113000', '114000'])
+    expect(await cacheBytes()).toBeLessThanOrEqual(3500)
+    expect(problems).toEqual([])
+  })
+
+  it('tidies only after the scans that are still being saved', async () => {
+    const { fetch } = server()
+    for (const t of ['110000', '111000', '112000', '113000']) await fetchScanNow(keyAt(t), options(fetch, 10_000))
+    await trimCache(cacheDir, options(fetch, 2500))
+    expect(await kept()).toEqual(['112000', '113000'])
   })
 
   it('stays within the limit when scans arrive at the same time', async () => {

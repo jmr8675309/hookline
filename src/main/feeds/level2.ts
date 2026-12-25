@@ -43,7 +43,7 @@ export interface FetchScanOptions extends FeedOptions {
   cacheDir?: string
   /** How much the folder may hold. For a newer scan, the scans that the radar made longest ago give way. */
   maxCacheBytes?: number
-  /** Scans saved longer ago than this are removed when another one is saved. Two days when left out. */
+  /** Scans saved longer ago than this are removed when another one is saved or the folder is tidied. Two days when left out. */
   maxCacheAgeMs?: number
   /** Stamps cached scans, which decides when they are too old to keep. */
   clock?: () => number
@@ -350,6 +350,20 @@ async function tidy(
     await remove(file)
   }
   return over() <= 0
+}
+
+/**
+ * Tidies a cache folder as every save does, for when no scan is being saved: when the app starts,
+ * and before it says how much it keeps. Scans that are being saved meanwhile go first. Never rejects.
+ */
+export function trimCache(cacheDir: string, options: FetchScanOptions = {}): Promise<void> {
+  const dir = resolve(cacheDir)
+  const report = options.onCacheProblem ?? ((message: string) => console.warn(message))
+  const trimmed = (saveQueues.get(dir) ?? Promise.resolve())
+    .then(async () => void (await tidy(await listOwned(dir).catch(noFolder), Math.round((options.clock ?? Date.now)()), options, report)))
+    .catch((error: unknown) => report(`Could not tidy the saved scans: ${String(error)}`))
+  saveQueues.set(dir, trimmed)
+  return trimmed
 }
 
 /** How much a cache holds. */
