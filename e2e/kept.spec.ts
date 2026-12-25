@@ -106,7 +106,12 @@ test('what was set is there again after the app was closed at once and opened ag
   await again.keyboard.press('Escape')
   await setSimple(again, true)
   for (const full of ['loop-length', 'loop-speed', 'loop-hold']) await expect(again.getByTestId(full)).toBeHidden()
-  await expect(again.getByTestId('loop-pace').locator('option')).toHaveText(['Slow', 'Normal', 'Fast'])
+  await expect(again.getByTestId('loop-pace').locator('option:not([hidden])')).toHaveText(['Slow', 'Normal', 'Fast'])
+  await expect(again.getByTestId('loop-pace').locator('option:checked')).toHaveText('Fast')
+  // 17 a second reads "Fast", and picking Fast sets the speed of Fast. With its letter, as in any menu: that only counts when the name is not the chosen option already.
+  await again.getByTestId('loop-pace').focus()
+  await again.keyboard.press('f')
+  await expect(again.getByTestId('loop-speed')).toHaveValue('12')
   await expect(again.getByTestId('loop-pace').locator('option:checked')).toHaveText('Fast')
   await again.getByTestId('loop-pace').selectOption({ label: 'Slow' })
   await setSimple(again, false)
