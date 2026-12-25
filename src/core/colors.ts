@@ -36,12 +36,21 @@ const REFLECTIVITY: Palette = {
  * Blue toward the radar, orange away from it. Both sides get lighter away from zero, and both
  * keep their hue to the end: were they to fade to white, the fastest wind toward the radar
  * and the fastest away from it would look alike, right where the difference matters most.
+ *
+ * That has a price, taken on purpose: with the hue kept, little but lightness is left to tell
+ * a fast wind from a faster one on the same side. So each side climbs in even steps of
+ * lightness from 10 to 60 m/s, and turns a little within its hue on the way, from royal blue
+ * to sky blue and from red-orange to amber. Measured as distance in CIELAB (CIE 15:2004,
+ * Colorimetry, 3rd ed., section 8.2.1): two speeds 10 m/s apart on one side are at least 12
+ * apart, nearly what the fade to white gave (13 and 14), and the two sides are at least 70
+ * apart at every speed from 10 m/s up, where the fade to white left 19 at the end.
+ * tests/colors.test.ts holds both, so neither can be given up for the other unnoticed.
  */
 const WIND: Palette = {
   unit: 'm/s',
   stops: [
-    [-60, '#8fd8ff'], [-40, '#53b5fe'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'],
-    [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#f59c3c'], [60, '#ffc878'],
+    [-60, '#8fe2ff'], [-40, '#58b1f5'], [-25, '#3586e4'], [-10, '#24549c'], [0, '#22262b'],
+    [10, '#8a4a1c'], [25, '#cf5c08'], [40, '#f49a3a'], [60, '#ffd585'],
   ],
 }
 /** Inches. Small amounts get as much room as large ones. */

@@ -65,20 +65,21 @@ describe('buildLookup', () => {
   })
 })
 
+// Machado, Oliveira and Fernandes (2009), full severity, applied to linear light.
+const SIGHT = {
+  protanopia: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
+  deuteranopia: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
+  tritanopia: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039],
+}
+const seen = (rgb: readonly number[], m: readonly number[]) => {
+  const line = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return [0, 3, 6].map((r) => {
+    const v = Math.min(1, Math.max(0, m[r]! * line[0]! + m[r + 1]! * line[1]! + m[r + 2]! * line[2]!))
+    return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+  })
+}
+
 describe('velocity for color-blind viewers', () => {
-  // Machado, Oliveira and Fernandes (2009), full severity, applied to linear light.
-  const SIGHT = {
-    protanopia: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
-    deuteranopia: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
-    tritanopia: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039],
-  }
-  const seen = (rgb: readonly number[], m: number[]) => {
-    const line = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
-    return [0, 3, 6].map((r) => {
-      const v = Math.min(1, Math.max(0, m[r]! * line[0]! + m[r + 1]! * line[1]! + m[r + 2]! * line[2]!))
-      return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
-    })
-  }
   it.each(Object.entries(SIGHT))('toward and away stay apart with %s', (_name, matrix) => {
     // Up to the last color, and past it, where every faster wind takes the color of the end.
     for (let speed = 10; speed <= 70; speed += 2.5) {
@@ -107,7 +108,26 @@ describe('the fastest winds', () => {
   it('stay far apart for everyone, where they once faded to nearly the same white', () => {
     for (let speed = 10; speed <= 70; speed += 2.5) {
       const [t, a] = [-speed, speed].map((v) => lab(colorAt(PALETTES.VEL, v)))
-      expect(Math.hypot(t![0] - a![0], t![1] - a![1], t![2] - a![2]), `at ${speed} m/s`).toBeGreaterThan(60)
+      expect(Math.hypot(t![0] - a![0], t![1] - a![1], t![2] - a![2]), `at ${speed} m/s`).toBeGreaterThan(70)
+    }
+  })
+  it('can be told from slower winds on the same side, though the hue no longer changes much', () => {
+    // With the hue kept, little but lightness is left to set two speeds of one side apart. It once
+    // climbed too slowly here: 30 and 35 m/s away from the radar were 3.3 apart, about the least an eye can see.
+    const apart = (a: number, b: number, see = (rgb: readonly number[]): readonly number[] => rgb) => {
+      const [p, q] = [a, b].map((v) => lab(see(colorAt(PALETTES.VEL, v))))
+      return Math.hypot(p![0] - q![0], p![1] - q![1], p![2] - q![2])
+    }
+    for (const side of [-1, 1]) {
+      for (let speed = 10; speed <= END - 10; speed += 0.5) {
+        expect(apart(side * speed, side * (speed + 10)), `${side * speed} and ${side * (speed + 10)} m/s`).toBeGreaterThan(12)
+        // For the color-blind too. Blue and its lighter shades lie closest together without the blue cones.
+        for (const [name, matrix] of Object.entries(SIGHT)) {
+          const least = name === 'tritanopia' ? 7 : 10
+          expect(apart(side * speed, side * (speed + 10), (rgb) => seen(rgb, matrix)), `${side * speed} and ${side * (speed + 10)} m/s with ${name}`).toBeGreaterThan(least)
+        }
+      }
+      for (let speed = 10; speed <= END - 5; speed += 0.5) expect(apart(side * speed, side * (speed + 5)), `${side * speed} and ${side * (speed + 5)} m/s`).toBeGreaterThan(5.5)
     }
   })
   it('are still the lightest of their side, and each side only gets lighter away from zero', () => {
@@ -124,7 +144,7 @@ describe('the palettes', () => {
   // Written out again on purpose: a swapped or shifted color must fail a test.
   it.each([
     ['REF', [[5, '#24414d'], [15, '#2b7078'], [25, '#38a187'], [35, '#9cc75a'], [42, '#f0cf4e'], [50, '#f08a35'], [57, '#dc4440'], [64, '#b82f7c'], [70, '#c986e0'], [80, '#fbf3ff']]],
-    ['VEL', [[-60, '#8fd8ff'], [-40, '#53b5fe'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'], [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#f59c3c'], [60, '#ffc878']]],
+    ['VEL', [[-60, '#8fe2ff'], [-40, '#58b1f5'], [-25, '#3586e4'], [-10, '#24549c'], [0, '#22262b'], [10, '#8a4a1c'], [25, '#cf5c08'], [40, '#f49a3a'], [60, '#ffd585']]],
     ['SW', [[0, '#1d2733'], [4, '#2f5f7d'], [8, '#4fa39a'], [12, '#d9c65c'], [18, '#f2803c'], [30, '#fff0e2']]],
     ['ZDR', [[-4, '#5d4b8c'], [-1, '#4a5a78'], [0, '#39434d'], [1, '#2f8291'], [2, '#5cb87b'], [3.5, '#e6cf55'], [5, '#e8743b'], [8, '#ffe6ee']]],
     ['PHI', [[0, '#1f2f52'], [60, '#2b6c9b'], [120, '#3aa694'], [180, '#a5c95b'], [240, '#efb045'], [360, '#fbe9dc']]],
