@@ -182,6 +182,17 @@ export function colorAt(palette: Palette, value: number): Rgb {
   return [r, g, b]
 }
 
+/**
+ * Why a palette leaves the map clear at a value, where it does: the value is under the lowest
+ * one shown, or its color there is fully see-through. Null where it is drawn, however faintly.
+ * These are the two ways `buildLookup` ends up with nothing to see, so a cursor reading that
+ * asks here cannot disagree with the map.
+ */
+export function hiddenAt(palette: Palette, value: number): 'below' | 'clear' | null {
+  if (palette.hideBelow !== undefined && value < palette.hideBelow) return 'below'
+  return rgbaAt(palette, value)[3] === 0 ? 'clear' : null
+}
+
 /** RGBA for every raw gate code, so the GPU can color a gate with one lookup. */
 export function buildLookup(of: Product | Palette, scale: number, offset: number, codes = 256, atLeastBit = 0): Uint8Array {
   const palette = typeof of === 'string' ? PALETTES[of] : of

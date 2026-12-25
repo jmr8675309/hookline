@@ -130,6 +130,18 @@ test('the reading says where the map draws nothing, and follows the lowest value
   await page.getByTestId('colors-close').click()
   await setSimple(page, true)
   await expect(await read(702)).toHaveText(/^Very weak echo: drizzle, flurries, or not weather at all {4}\d+ mi from the radar$/)
+  // The weakest color made fully see-through: the map is clear there again, and the reading says so,
+  // though -5 dBZ is above the lowest value shown.
+  await setSimple(page, false)
+  await page.getByTestId('colors-open').click()
+  await page.getByTestId('stop-alpha-0').fill('0')
+  await page.getByTestId('stop-alpha-0').press('Enter')
+  await expect.poll(() => countOf(app, page, weakest)).toBe(0)
+  await expect(await read(704)).toHaveText(/^-5\.0 dBZ \(not drawn\) {4}[\d.]+ mi at \d+°/)
+  await page.getByTestId('colors-close').click()
+  await setSimple(page, true)
+  await expect(await read(706)).toHaveText(/^Not drawn in these colors {4}\d+ mi from the radar$/)
+  await expect(page.getByTestId('reading-0')).toHaveText('Not drawn in these colors')
   expect(errors).toEqual([])
   await app.close()
 })

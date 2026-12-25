@@ -1,3 +1,4 @@
+import { hiddenAt, type Palette } from '../colors'
 import { CLASSES, SLOT_OF, slotInfo, stepAt, type ColorSet } from '../palettes'
 import type { Reading } from '../sample'
 import type { Product } from '../types'
@@ -69,13 +70,13 @@ const UNCOVERED_TEXT = 'No radar covers this place'
 const TOO: Partial<Record<ColorSet, string>> = { reflectivity: 'weak', rotation: 'weak', hail: 'small', rain: 'little', rate: 'little', vil: 'little', width: 'little', tops: 'low' }
 
 /**
- * The value under the cursor, in the units people use. `lowest`: the lowest value that the
- * palette on that map draws, where it has one (its `hideBelow`). The reading of a weaker
- * value says that the map shows nothing there.
+ * The value under the cursor, in the units people use. `palette`: the one on that map. Where
+ * it leaves the map clear, because the value is under the lowest one it shows or because its
+ * color there is fully see-through, the reading says that the value is not drawn.
  */
-export function describeReading(product: Product, reading: Reading, lowest?: number): string {
+export function describeReading(product: Product, reading: Reading, palette?: Palette): string {
   const text = inUnits(product, reading)
-  if (reading.kind !== 'value' || lowest === undefined || reading.value >= lowest) return text
+  if (reading.kind !== 'value' || !palette || !hiddenAt(palette, reading.value)) return text
   return text.endsWith(')') ? `${text}, not drawn` : `${text} (not drawn)`
 }
 
@@ -111,13 +112,15 @@ function inUnits(product: Product, reading: Reading): string {
 }
 
 /** The same in everyday words. A value that is not drawn is never given the name of something falling. */
-export function describeSimply(product: Product, reading: Reading, lowest?: number): string {
+export function describeSimply(product: Product, reading: Reading, palette?: Palette): string {
   if (reading.kind === 'folded') return 'Cannot tell'
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT
   if (reading.kind !== 'value') return 'Nothing here'
   const { value: v } = reading
-  if (lowest !== undefined && v < lowest) {
-    const too = TOO[SLOT_OF[product]]
+  const hidden = palette && hiddenAt(palette, v)
+  if (hidden) {
+    // Only what is under the lowest value shown is too weak. A see-through color can lie anywhere.
+    const too = hidden === 'below' ? TOO[SLOT_OF[product]] : undefined
     return too ? `Too ${too} to be drawn` : 'Not drawn in these colors'
   }
   // The same steps that the Colors panel names, so that a color and a reading mean one thing.

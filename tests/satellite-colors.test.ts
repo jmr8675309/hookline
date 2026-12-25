@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { colorAt } from '../src/core/colors'
+import { colorAt, type Palette } from '../src/core/colors'
 import type { SatelliteBand } from '../src/core/satellite'
 import { BANDS, buildColors, COLOR_STEPS, describeSatellite, SATELLITE_PALETTES } from '../src/core/satellite-colors'
 
 const spread = (rgb: readonly number[]) => Math.max(...rgb) - Math.min(...rgb)
 const value = (v: number) => ({ kind: 'value', value: v }) as const
+/** The palette of a band, drawn from this value up. */
+const from = (band: SatelliteBand, hideBelow: number): Palette => ({ ...SATELLITE_PALETTES[band], hideBelow })
 
 describe('satellite colors', () => {
   test('infrared is gray for ground and low cloud, colored only for cold tops', () => {
@@ -52,11 +54,29 @@ describe('satellite texts', () => {
     expect(buildColors('IR')[3]).toBe(255)
   })
   test('say so where the picture is left clear, and nowhere else', () => {
-    expect(describeSatellite('IR', value(-58.2), -40)).toBe('Likely cloud top -58 °C (not drawn)')
-    expect(describeSatellite('IR', value(-40), -40)).toBe('Ground or cloud -40 °C')
-    expect(describeSatellite('VAPOR', value(-60), -55)).toBe('Water vapor layer -60 °C (not drawn)')
-    expect(describeSatellite('VISIBLE', value(0.04), 0.1)).toBe('Sunlight reflected 4% (not drawn)')
-    expect(describeSatellite('VISIBLE', value(0.624), 0.1)).toBe('Sunlight reflected 62%')
+    expect(describeSatellite('IR', value(-58.2), from('IR', -40))).toBe('Likely cloud top -58 °C (not drawn)')
+    expect(describeSatellite('IR', value(-40), from('IR', -40))).toBe('Ground or cloud -40 °C')
+    expect(describeSatellite('VAPOR', value(-60), from('VAPOR', -55))).toBe('Water vapor layer -60 °C (not drawn)')
+    expect(describeSatellite('VISIBLE', value(0.04), from('VISIBLE', 0.1))).toBe('Sunlight reflected 4% (not drawn)')
+    expect(describeSatellite('VISIBLE', value(0.624), from('VISIBLE', 0.1))).toBe('Sunlight reflected 62%')
+  })
+  test('say so for a color that is fully see-through, as someone makes it to keep only the cold tops', () => {
+    // Clear from -40 °C up, where the ground is, and solid for the cold tops.
+    const tops: Palette = { unit: '°C', stops: [[-90, '#ffffff'], [-41, '#5d5080', '#5d5080'], [-40, '#00000000'], [40, '#00000000']] }
+    expect(describeSatellite('IR', value(12), tops)).toBe('Ground or cloud 12 °C (not drawn)')
+    expect(describeSatellite('IR', value(-58.2), tops)).toBe('Likely cloud top -58 °C')
+    // Faint is not clear.
+    const faint: Palette = { unit: '%', stops: [[0, '#06060603'], [1, '#b0b0b003']] }
+    expect(describeSatellite('VISIBLE', value(0.5), faint)).toBe('Sunlight reflected 50%')
+    // Value by value, as the graphics card gets them.
+    const table = buildColors('IR', tops)
+    let clears = 0
+    for (let i = 0; i < COLOR_STEPS; i++) {
+      const clear = table[i * 4 + 3] === 0
+      if (clear) clears++
+      expect(describeSatellite('IR', value(-90 + (130 * i) / (COLOR_STEPS - 1)), tops).endsWith('(not drawn)'), `step ${i}`).toBe(clear)
+    }
+    expect(clears).toBeGreaterThan(COLOR_STEPS / 2)
   })
   test('spread the table over the same values whatever the palette, so that one far-off point cannot coarsen the picture', () => {
     const far = { unit: '°C', stops: [[-90, '#ffffff'], [40, '#000000'], [100_000, '#ff0000']] as const }
@@ -69,7 +89,7 @@ describe('satellite texts', () => {
   })
   test('say when there is nothing', () => {
     expect(describeSatellite('IR', { kind: 'none' })).toBe('No satellite data')
-    expect(describeSatellite('IR', { kind: 'none' }, -40)).toBe('No satellite data')
+    expect(describeSatellite('IR', { kind: 'none' }, from('IR', -40))).toBe('No satellite data')
     expect(describeSatellite('IR', { kind: 'outside' })).toBe('No satellite data')
   })
   test('tell a newcomer that high clouds are shifted', () => {

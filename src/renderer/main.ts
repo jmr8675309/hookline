@@ -624,8 +624,8 @@ async function start(): Promise<void> {
       const sample = 'grid' in s.picture ? null : sampleSweep(s.site, s.picture.sweep, s.beams, place)
       const reading = sample ? sample.reading : sampleGrid((s.picture as { grid: Parameters<typeof sampleGrid>[0] }).grid, place)
       if (reading.kind === 'outside') return panes.read(i, '')
-      // The palette on this map may leave weak values out. The reading then says so.
-      const text = (view.simple ? describeSimply : describeReading)(product, reading, paletteFor(colors.get(), product).hideBelow)
+      // The palette on this map may leave values out: weak ones, or ones whose color is see-through. The reading then says so.
+      const text = (view.simple ? describeSimply : describeReading)(product, reading, paletteFor(colors.get(), product))
       panes.read(i, text)
       if (i !== active) return
       // Over the ground, as a map of many radars measures it, so that two maps side by side agree.
@@ -642,7 +642,7 @@ async function start(): Promise<void> {
     const under = place && overhead.image && sampleSatellite(overhead.image, place)
     if (under && under.kind !== 'outside') {
       const { band } = overhead.image!
-      line = [line, describeSatellite(band, under, paletteOf(colors.get(), `sat-${band}`).hideBelow)].filter(Boolean).join('    ')
+      line = [line, describeSatellite(band, under, paletteOf(colors.get(), `sat-${band}`))].filter(Boolean).join('    ')
     }
     out.textContent = line
   }

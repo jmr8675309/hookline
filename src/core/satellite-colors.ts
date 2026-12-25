@@ -1,4 +1,4 @@
-import { rgbaAt, type Palette } from './colors'
+import { hiddenAt, rgbaAt, type Palette } from './colors'
 import type { Reading } from './sample'
 import type { SatelliteBand } from './satellite'
 
@@ -82,10 +82,10 @@ export function valueRange(band: SatelliteBand): [low: number, high: number] {
   return [stops[0]![0], stops.at(-1)![0]]
 }
 
-/** `lowest`: the lowest value that the palette in use draws, where it has one. */
-export function describeSatellite(band: SatelliteBand, reading: Reading, lowest?: number): string {
+/** `palette`: the one in use. Where it leaves the picture clear, the reading says so. */
+export function describeSatellite(band: SatelliteBand, reading: Reading, palette?: Palette): string {
   if (reading.kind !== 'value') return 'No satellite data'
-  const hidden = lowest !== undefined && reading.value < lowest ? ' (not drawn)' : ''
+  const hidden = palette && hiddenAt(palette, reading.value) ? ' (not drawn)' : ''
   if (band === 'VISIBLE') return `Sunlight reflected ${Math.round(reading.value * 100)}%${hidden}`
   const what = band === 'VAPOR' ? 'Water vapor layer' : reading.value < CLOUD_TOP_C ? 'Likely cloud top' : 'Ground or cloud'
   return `${what} ${Math.round(reading.value) || 0} °C${hidden}` // Never "-0".
