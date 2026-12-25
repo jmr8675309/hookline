@@ -6,6 +6,9 @@ import { sampleGrid } from '../src/core/sample'
 import { buildTilts, findTilt } from '../src/core/tilts'
 import type { Grid, Moment, MomentSweep } from '../src/core/types'
 
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 nautical mile = 1852 m, and a knot is one of them per hour.
+const M_PER_NAUTICAL_MILE = 1852
+
 const sweep = (moment: Moment, startMs: number, gateCount: number, gateKm: number, elevationDeg = 0.5): MomentSweep => ({
   moment, startMs, gateCount, gateKm, elevationDeg, plannedDeg: elevationDeg, firstGateKm: 0, azWidthDeg: 1, azimuthsDeg: new Float32Array(360), scale: 2, offset: 66, raw: new Uint16Array(0),
 })
@@ -78,6 +81,24 @@ it('says where the storms come from in degrees, in the unit of the full view', (
   // North is written 0, never 360, and never a negative angle.
   expect(describeMotion({ fromDeg: 359.7, ms: 10 }, 'kt')).toBe('from 0° at 19 kt')
   for (const unit of ['mph', 'kt', 'm/s'] as const) expect(describeMotion({ fromDeg: 170, ms: 0.1 }, unit)).toBe('hardly moving')
+})
+
+it('says "hardly moving" for a movement that would be written as zero', () => {
+  const knots = (kt: number) => ({ fromDeg: 250, ms: (kt * M_PER_NAUTICAL_MILE) / 3600 })
+  // Knots are written whole, so under half a knot would read "0 kt". Half a mile per hour is 0.43 knots.
+  for (const kt of [0, 0.2, 0.43, 0.44, 0.45, 0.49]) expect(describeMotion(knots(kt), 'kt'), `${kt} kt`).toBe('hardly moving')
+  expect(describeMotion(knots(0.5), 'kt')).toBe('from 250° at 1 kt')
+  // The other units, and the plain words, go by half a mile per hour as they did.
+  expect(describeMotion(knots(0.43), 'mph')).toBe('hardly moving')
+  expect(describeMotion(knots(0.43), 'm/s')).toBe('hardly moving')
+  expect(describeMotion(knots(0.43))).toBe('hardly moving')
+  expect(describeMotion(knots(0.44), 'mph')).toBe('from 250° at 1 mph')
+  expect(describeMotion(knots(0.44), 'm/s')).toBe('from 250° at 0.2 m/s')
+  expect(describeMotion(knots(0.44))).toBe('east at 1 mph')
+  // No movement at all is written with a speed of zero, in any unit.
+  for (let i = 0; i <= 600; i++) {
+    for (const unit of [undefined, 'mph', 'kt', 'm/s'] as const) expect(describeMotion({ fromDeg: 250, ms: i / 1000 }, unit), `${i / 1000} m/s in ${unit}`).not.toMatch(/ at 0(\.0)? /)
+  }
 })
 
 it('reads the cell of a grid under a point, also across the date line', () => {

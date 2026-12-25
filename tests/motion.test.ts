@@ -196,6 +196,17 @@ describe('a typed movement', () => {
     expect(describeTaken({ by: 'typed', motion: readTyped('180', '40', 'kt') as never }, readTyped('180', '40', 'kt') as never, null, false, 'mph')).toBe('typed by you, from 180° at 46 mph')
   })
 
+  it('calls a typed movement that would be written as zero "hardly moving", on the map and in the panel', () => {
+    // 0.45 knots is just over half a mile per hour, and knots are written whole.
+    const typed = readTyped('250', '0.45', 'kt') as { fromDeg: number; ms: number }
+    const choice: MotionChoice = { by: 'typed', motion: typed }
+    expect(describeTaken(choice, typed, null, false, 'kt')).toBe('typed by you, hardly moving')
+    expect(describeChoice(choice, null, { name: 'Storm-relative velocity', simple: false, past: false, unit: 'kt' })).toBe('Storm-relative velocity takes out the movement you typed, hardly moving.')
+    expect(describeTaken(choice, typed, null, false, 'mph')).toBe('typed by you, from 250° at 1 mph')
+    const half = readTyped('250', '0.5', 'kt') as { fromDeg: number; ms: number }
+    expect(describeTaken({ by: 'typed', motion: half }, half, null, false, 'kt')).toBe('typed by you, from 250° at 1 kt')
+  })
+
   it('has the same limit in every unit, and names it in the unit that is typed', () => {
     expect([maxTyped('kt'), maxTyped('mph'), maxTyped('m/s')]).toEqual([200, 230, 102])
     expect(readTyped('225', '230', 'mph')).toMatchObject({ fromDeg: 225 })

@@ -1,4 +1,4 @@
-import { movement, MS_PER_KNOT, speedFrom, speedIn, UNIT_WORDS, type SpeedUnit } from '../format'
+import { movement, MS_PER_KNOT, speed, speedFrom, speedIn, UNIT_WORDS, type SpeedUnit } from '../format'
 import type { Movement } from '../level3/storms'
 
 /** Where storms come from, and how fast. */
@@ -167,6 +167,15 @@ export function typedIn(text: string, from: SpeedUnit, to: SpeedUnit): string {
  * one, as the full view writes it: where they come from in degrees, and how fast in that unit.
  */
 export function describeMotion({ fromDeg, ms }: Motion, unit?: SpeedUnit): string {
-  // Under half a mile per hour, whatever the unit.
-  return Math.round(speedIn(ms, 'mph')) < 1 ? 'hardly moving' : movement(fromDeg, ms, unit)
+  return isStill(ms, unit) ? 'hardly moving' : movement(fromDeg, ms, unit)
+}
+
+/**
+ * Whether a movement is too slow to give a speed for: under half a mile per hour, whatever the
+ * unit, and also when the speed would be written as zero in that unit. Knots are written whole,
+ * and half a knot is more than half a mile per hour, so "at 0 kt" would be read otherwise.
+ * The limit is Hookline's own choice.
+ */
+function isStill(ms: number, unit?: SpeedUnit): boolean {
+  return Math.round(speedIn(ms, 'mph')) < 1 || (unit !== undefined && Number.parseFloat(speed(ms, unit)) === 0)
 }
