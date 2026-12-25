@@ -132,6 +132,8 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     const open = part<HTMLButtonElement>('tilt-open')
     open.hidden = steps.length === 0
     open.firstElementChild!.textContent = tiltLabel(steps[here], view.simple)
+    // What a screen reader calls the menu. It says "Beam tilt" in the page itself.
+    heights.setAttribute('aria-label', view.simple ? 'Height of the beam' : 'Beam tilt')
     if (focused) ladder.querySelector<HTMLElement>(`[data-testid="${focused}"]`)?.focus()
   }
 

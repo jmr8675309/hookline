@@ -187,6 +187,7 @@ test('a product that a height has nothing for says so in the words of the view, 
   await drawn(page, 0, 'made-KTLX|REF|1')
   await expect(page.getByTestId('tilt-open')).toHaveText('Height: Middle')
   await expect(onMap).toHaveText('Wind: not at this height.')
+  await expect(page.locator('#tilts')).toHaveAttribute('aria-label', 'Height of the beam') // For a screen reader.
   await page.getByTestId('product-open').click()
   await expect(wind).toHaveText('Not at this height')
   expect(await page.locator('#product-list').innerText()).not.toMatch(/tilt/i)
@@ -195,6 +196,7 @@ test('a product that a height has nothing for says so in the words of the view, 
   await setSimple(page, false)
   await expect(page.getByTestId('tilt-open')).toHaveText('Tilt 2.4°')
   await expect(onMap).toHaveText('Velocity: not at this tilt.')
+  await expect(page.locator('#tilts')).toHaveAttribute('aria-label', 'Beam tilt')
   await page.getByTestId('product-open').click()
   await expect(wind).toHaveText('Not at this tilt')
   await page.keyboard.press('Escape')
