@@ -7,11 +7,23 @@ Where each kind of data comes from, with tests, formats and terms:
 Reworked on December 24, 2026 around the owner's full feature list. Each phase ends
 with something that runs, and each feature gets a demo picture when it works.
 
-**Platform, since December 24, 2026:** Mac first, with the code kept cross-platform. The first
-versions were built and run on Windows only, so a run on a Mac is still to do. The rules for all
+**Platform, since December 24, 2026:** Mac first, with the code kept cross-platform. The rules for all
 work are in `CLAUDE.md`, the license is MIT, and the disclaimer is in `DISCLAIMER.md`.
 Every copy of the app has to carry `LICENSE`, `DISCLAIMER.md`, `THIRD_PARTY_LICENSES.md` and
 Electron's `LICENSES.chromium.html` (phase 11).
+
+## Where things stand (December 25, 2026)
+
+- Version 0.1.0 is out for Windows, Apple-chip Macs and Intel Macs, at
+  <https://github.com/jmr8675309/hookline/releases>. A tag such as `v0.1.1` builds, tests and releases the next
+  one. It needs the same version in `package.json` and notes in `docs/releases/0.1.1.md`.
+- **Open problem:** on an Apple M5 Mac with macOS 27, the map moved at about one frame a second. The Intel (x64)
+  file was probably installed there by mistake, but that was never confirmed, and the speed of neither Mac file
+  has been measured. Windows ran at 60 frames a second in the same test.
+- The Mac app was only tested in a hidden window. Before the next release, test it in a normal window at Retina
+  sharpness.
+- The Windows installer has been made and unpacked, but never run.
+- Next: the owner is reviewing every product and will send a list of changes.
 
 ## Phases
 
@@ -20,7 +32,7 @@ Electron's `LICENSES.chromium.html` (phase 11).
 | 1 | Live single-site radar: 6 products, every tilt, readout, scan age | Done |
 | 2 | Loops, warnings with full text, storm tracks, hail, rotation, tornado signatures | Done |
 | 3 | **Faster and sharper.** Live pieces (low tilt about a minute after the scan starts), 43 airport radars, storm-relative velocity, composite, 2, 4 and 8 panes, hail and rotation maps, GOES satellite and lightning under any radar product | Done |
-| 3b | **Mac app.** Test on the user's Mac, then an app for Apple and Intel Macs. The user moved this up from phase 11. Built on GitHub's Macs by `.github/workflows/downloads.yml` | Built. Draws live radar on an Apple-chip test Mac; opens and loads radar on an Intel one without a graphics card. Not yet tried on the user's Mac |
+| 3b | **Mac app.** Test on the user's Mac, then an app for Apple and Intel Macs. The user moved this up from phase 11. Built on GitHub's Macs by `.github/workflows/downloads.yml` | Built. Draws live radar on an Apple-chip test Mac; opens and loads radar on an Intel one without a graphics card. Tried on the owner's Mac: opens, but very slow (see above) |
 | 4 | **More safety.** Watches and county-based warnings, Windows notifications and sounds, tray, early signal from IEMBot | |
 | 5 | **Past storms.** Level 2 back to 1991 with the warnings of that time, 80-frame loops, saving a picture or loop | |
 | 6 | **Outlooks and reports.** SPC and WPC outlooks, discussions, storm reports, ProbSevere, spotters (view only), placefiles | |
