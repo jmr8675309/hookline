@@ -40,10 +40,12 @@ export function drawAlerts(map: MapView, alerts: Outline[], selected: string | n
   const waiting = ['get', 'waiting'] as unknown as boolean
   const opacity = (whole: number) => ['case', ['get', 'faint'], whole * FAINT, whole] as unknown as number
   // The dark edge stays whole under a dashed line, so that the dashes show over any radar color.
+  // Lowest first. The most urgent kind is on top within a layer only, so the dashed lines
+  // have theirs under the whole ones: what is in effect now is over all that has not started.
   const layers = [
     { id: `${LAYER}-edge`, color: '#05080a', extra: 3 },
-    { id: LAYER, color: ['get', 'color'] as unknown as string, extra: 0, filter: ['!', waiting] },
     { id: `${LAYER}-waiting`, color: ['get', 'color'] as unknown as string, extra: 0, filter: waiting, dashes: WAITING_DASHES },
+    { id: LAYER, color: ['get', 'color'] as unknown as string, extra: 0, filter: ['!', waiting] },
   ]
   for (const { id, color, extra, filter, dashes } of layers) {
     map.addLayer({

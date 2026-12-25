@@ -9,14 +9,18 @@ interface Data { features: { properties: Record<string, unknown> }[] }
 /** As much of a map as the outlines need. */
 function fakeMap() {
   const layers: Layer[] = []
+  const beneath: (string | undefined)[] = []
   let data: Data | null = null
   const map = {
     getStyle: () => ({ layers: [{ id: 'road', type: 'line' }, { id: 'place', type: 'symbol' }] }),
     getSource: () => (data ? { setData: (next: Data) => { data = next } } : undefined),
     addSource: (_id: string, source: { data: Data }) => { data = source.data },
-    addLayer: (layer: Layer) => void layers.push(layer),
+    addLayer: (layer: Layer, under?: string) => {
+      layers.push(layer)
+      beneath.push(under)
+    },
   }
-  return { map: map as unknown as MapView, layers, features: () => data!.features.map((f) => f.properties) }
+  return { map: map as unknown as MapView, layers, beneath, features: () => data!.features.map((f) => f.properties) }
 }
 const outline = (id: string, more: Partial<Outline> = {}): Outline => ({
   id, event: id, replaces: [], kind: 'flash', title: '', area: '', facts: [], text: '', instruction: '', sender: '', sentMs: 0, endsMs: null,
@@ -33,6 +37,14 @@ it('draws a warning that has not started with a dashed line, and the others whol
   expect(t.layers.find((l) => l.id === 'radar-alerts')!.filter).toEqual(['!', ['get', 'waiting']])
   // The dark edge is under both, so that the dashes show over any radar color.
   expect(t.layers.find((l) => l.id === 'radar-alerts-edge')!.filter).toBeUndefined()
+})
+
+it('draws every warning in effect over those that have not started', () => {
+  const t = fakeMap()
+  drawAlerts(t.map, [outline('later', { waiting: true }), outline('now', { kind: 'tornado' })], null)
+  // All go under the same layer, so the one added last is uppermost.
+  expect(t.beneath).toEqual(['place', 'place', 'place'])
+  expect(t.layers.map((l) => l.id)).toEqual(['radar-alerts-edge', 'radar-alerts-waiting', 'radar-alerts'])
 })
 
 it('draws a warning that may have ended dimly, edge and all', () => {

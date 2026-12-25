@@ -414,6 +414,10 @@ test('a warning that has not started says when it starts, and its outline is das
   await expect.poll(() => countOf(app, page, rgb('flash'))).toBeGreaterThan(100)
   await page.waitForTimeout(500)
   const dashed = await countOf(app, page, rgb('flash'))
+  // One in effect along the very same line covers every dash: what counts now is on top.
+  await sendAlerts(app, [later, alert('tornado')])
+  await expect.poll(() => countOf(app, page, rgb('tornado'))).toBeGreaterThan(200)
+  expect(await countOf(app, page, rgb('flash'))).toBeLessThan(dashed * 0.1)
   // The same outline once it has started: whole, so with more of its color. The map has not moved.
   await sendAlerts(app, [{ ...later, startsMs: Date.now() - 60_000 }])
   await expect.poll(() => countOf(app, page, rgb('flash'))).toBeGreaterThan(dashed * 1.4)

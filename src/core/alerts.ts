@@ -5,7 +5,8 @@ import { rangeAzimuth, type LatLon } from './geometry'
 export type AlertKind = 'tornado' | 'wind' | 'severe' | 'flash' | 'snow' | 'dust' | 'marine' | 'statement' | 'flood'
 
 /**
- * Most urgent first. This is also the order in lists, and what is drawn on top.
+ * Most urgent first. This is also the order in lists, and what is drawn on top among the
+ * outlines in effect. Those that have not started are under all of them (see alert-layer.ts).
  *
  * The colors are the ones an outline has until someone picks another. Each was measured
  * against every palette that Hookline starts with, and stays far enough from all of their
