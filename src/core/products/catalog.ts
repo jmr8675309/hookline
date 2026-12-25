@@ -79,6 +79,9 @@ export function describeReading(product: Product, reading: Reading, lowest?: num
   return text.endsWith(')') ? `${text}, not drawn` : `${text} (not drawn)`
 }
 
+/** The fastest wind that the beam under the cursor can measure before it wraps around, for raw velocity. */
+export const describeLimit = (limitMs: number): string => `limit ${(limitMs * MPH).toFixed(0)} mph (${limitMs.toFixed(1)} m/s)`
+
 function inUnits(product: Product, reading: Reading): string {
   if (reading.kind === 'folded') return 'Range folded'
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT

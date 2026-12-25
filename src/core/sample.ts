@@ -13,6 +13,11 @@ export interface Sample {
   azimuthDeg: number
   /** Beam center above sea level. */
   heightKm: number
+  /**
+   * The fastest wind in m/s that this beam can measure before it wraps around and shows the
+   * wrong way (its Nyquist velocity). Only raw velocity has it, and only where the radar's file gives it.
+   */
+  limitMs?: number
 }
 
 /** The gate under a point, found the same way the map finds it. */
@@ -30,7 +35,9 @@ export function sampleSweep(site: LatLon & { elevM: number }, sweep: MomentSweep
     const bit = sweep.atLeastBit ?? 0
     return { kind: 'value', value: ((code & ~bit) - sweep.offset) / sweep.scale, ...(code & bit ? { atLeast: true as const } : {}) }
   }
-  return { reading: read(), rangeKm, groundKm, azimuthDeg, heightKm: beamHeightKm(rangeKm, sweep.elevationDeg, siteKm) }
+  const limitMs = beam === 0 ? undefined : sweep.nyquistMs?.[beam - 1]
+  const limit = limitMs !== undefined && Number.isFinite(limitMs) && limitMs > 0 ? { limitMs } : {}
+  return { reading: read(), rangeKm, groundKm, azimuthDeg, heightKm: beamHeightKm(rangeKm, sweep.elevationDeg, siteKm), ...limit }
 }
 
 /** The cell of a grid under a point. */

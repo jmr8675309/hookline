@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATALOG, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
+import { CATALOG, describeLimit, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
 import { buildLookup, colorAt, PALETTES } from '../src/core/colors'
 import { bandsOf, slotInfo } from '../src/core/palettes'
 import type { Product } from '../src/core/types'
@@ -12,6 +12,12 @@ describe('describeReading', () => {
     expect(say('VEL', -20)).toBe('45 mph toward (-20.0 m/s)')
     expect(say('VEL', 20)).toBe('45 mph away (20.0 m/s)')
     expect(say('VEL', 0)).toBe('0 mph (0.0 m/s)')
+  })
+  it('says the limit of a beam of raw velocity in both units', () => {
+    expect(describeLimit(26.4)).toBe('limit 59 mph (26.4 m/s)')
+    expect(describeLimit(Math.fround(32.1))).toBe('limit 72 mph (32.1 m/s)')
+    // The help of raw velocity speaks of this limit.
+    expect(CATALOG.find((p) => p.id === 'VEL')!.help).toMatch(/above the radar's limit wraps around/)
   })
   it('uses the right unit for each product', () => {
     expect(say('REF', 52.5)).toBe('52.5 dBZ')

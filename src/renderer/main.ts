@@ -5,7 +5,7 @@ import { cleanColors, isUsual, paletteFor, paletteOf, warningColorOf } from '../
 import { rangeAzimuth } from '../core/geometry'
 import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
-import { describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
+import { describeLimit, describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
 import { stormRelative } from '../core/products/derive'
 import { averageMotion, describeMotion, type Motion } from '../core/products/motion'
 import { sampleGrid, sampleSweep } from '../core/sample'
@@ -634,7 +634,9 @@ async function start(): Promise<void> {
       if (view.simple || !sample || infoOf(product).per !== 'tilt') line = `${text}    ${miles} mi from the radar`
       else {
         const feet = Math.round((sample.heightKm * FEET_PER_KM) / 100) * 100
-        line = [text, `${miles} mi at ${sample.azimuthDeg.toFixed(0)}°`, `beam ${feet.toLocaleString('en-US')} ft MSL`].join('    ')
+        // Only raw velocity has a limit: wind above it wraps around, as its help says. It is given beside a speed, not beside "No data".
+        const limit = sample.limitMs === undefined || reading.kind !== 'value' ? null : describeLimit(sample.limitMs)
+        line = [text, limit, `${miles} mi at ${sample.azimuthDeg.toFixed(0)}°`, `beam ${feet.toLocaleString('en-US')} ft MSL`].filter(Boolean).join('    ')
       }
     })
     const under = place && overhead.image && sampleSatellite(overhead.image, place)

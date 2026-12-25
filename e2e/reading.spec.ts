@@ -57,6 +57,56 @@ test('the distance is the one over the ground, at a steep angle too', async () =
   await app.close()
 })
 
+test('raw velocity says the limit of the beam under the pointer', async () => {
+  const { app, page, errors } = await openFake(at(KTLX, hot), ready)
+  // 20 m/s away everywhere. Beams to the east can measure up to 26.4 m/s, beams to the west up to 32.1 m/s.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('radar:product')
+    ipcMain.handle('radar:product', (_e, _scan: string, _tilt: number, product: string) => ({
+      picture: {
+        sweep: {
+          moment: product, elevationDeg: 0.5, startMs: Date.now() - 60_000, azWidthDeg: 1, azimuthsDeg: Float32Array.from({ length: 360 }, (_, i) => i + 0.5),
+          // Nothing to the north, where no limit is given either.
+          gateCount: 1000, firstGateKm: 2.125, gateKm: 0.25, scale: 2, offset: 129, raw: new Uint16Array(360 * 1000).fill(169).fill(0, 0, 45 * 1000).fill(0, 315 * 1000),
+          ...(product === 'VEL' ? { nyquistMs: Float32Array.from({ length: 360 }, (_, i) => (i < 180 ? 26.4 : 32.1)) } : {}),
+        },
+      },
+    }))
+  })
+  const box = (await page.locator('#map').boundingBox())!
+  const [east, west] = [box.x + box.width / 2 + 150, box.x + box.width / 2 - 150]
+  const readout = page.getByTestId('readout')
+  await pick(page, 'VEL')
+  await page.locator('body[data-drawn="made-KTLX|VEL|0"]').waitFor()
+  await page.mouse.move(east, box.y + box.height / 2)
+  await expect(readout).toHaveText(/^45 mph away \(20\.0 m\/s\) {4}limit 59 mph \(26\.4 m\/s\) {4}[\d.]+ mi at 90° {4}beam [\d,]+ ft MSL$/)
+  await page.mouse.move(west, box.y + box.height / 2)
+  await expect(readout).toHaveText(/^45 mph away \(20\.0 m\/s\) {4}limit 72 mph \(32\.1 m\/s\) {4}[\d.]+ mi at 270° {4}/)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 150)
+  await expect(readout).toHaveText(/^No data {4}[\d.]+ mi at (0|360)° {4}/)
+  // It fits in a small window too.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 600))
+  await page.waitForTimeout(400)
+  const small = (await page.locator('#map').boundingBox())!
+  await page.mouse.move(small.x + small.width / 2 + 150, small.y + small.height / 2)
+  await expect(readout).toContainText('limit 59 mph (26.4 m/s)')
+  expect(await readout.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1 })).toBe(true)
+  // Velocity with the folds taken out has no limit to speak of.
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await page.mouse.move(small.x + small.width / 2 + 150, small.y + small.height / 2)
+  await expect(readout).toContainText('45 mph away')
+  await expect(readout).not.toContainText('limit')
+  // The simple view has no raw velocity, and its wind has no limit either.
+  await setSimple(page, true)
+  await page.keyboard.press('3')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await page.mouse.move(small.x + small.width / 2 + 150, small.y + small.height / 2)
+  await expect(readout).toHaveText(/^Moving away from the radar at 45 mph {4}\d+ mi from the radar$/)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the reading says where the map draws nothing, and follows the lowest value shown', async () => {
   // -5 dBZ everywhere, under the 5 dBZ that the palette starts at.
   const { app, page, errors } = await openFake(at(KTLX, { code: 56 }), ready)

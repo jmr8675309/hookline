@@ -40,6 +40,22 @@ describe('sampleSweep', () => {
     expect(s.rangeKm - s.groundKm).toBeGreaterThan(2.9)
     expect(s.rangeKm - s.groundKm).toBeLessThan(3.2)
   })
+  it('gives the limit of the very beam under the point, for a sweep that has limits', () => {
+    expect(over(200)).not.toHaveProperty('limitMs')
+    // The beam at 90.5° can measure up to 26.4 m/s, all others up to 32.1 m/s.
+    const nyquistMs = Float32Array.from({ length: 360 }, (_, i) => (i === 90 ? 26.4 : 32.1))
+    const velocity: MomentSweep = { ...sweep, moment: 'VEL', nyquistMs }
+    const at = (az: number) => sampleSweep(site, velocity, beams, destination(site.lat, site.lon, az, 50))
+    expect(at(90.5).limitMs).toBeCloseTo(26.4, 5)
+    expect(at(91.5).limitMs).toBeCloseTo(32.1, 5)
+    expect(at(270.5).limitMs).toBeCloseTo(32.1, 5)
+    // Empty and folded gates of that beam have the same limit: it belongs to the beam, not to the gate.
+    expect(sampleSweep(site, velocity, beams, destination(site.lat, site.lon, 90.5, groundRangeKm(2.125 + 201 * 0.25, 0.5, 0.37)))).toMatchObject({ reading: { kind: 'folded' }, limitMs: expect.closeTo(26.4, 5) })
+    // No limit where there is no beam, or where the file gave none.
+    const hole = beams.map((b) => (b === 91 ? 0 : b))
+    expect(sampleSweep(site, velocity, hole, destination(site.lat, site.lon, 90.5, 50))).not.toHaveProperty('limitMs')
+    expect(sampleSweep(site, { ...velocity, nyquistMs: new Float32Array(360) }, beams, destination(site.lat, site.lon, 90.5, 50))).not.toHaveProperty('limitMs')
+  })
   it('never reports a number for folded or empty gates', () => {
     expect(over(201).reading).toEqual({ kind: 'folded' })
     expect(over(202).reading).toEqual({ kind: 'none' })
