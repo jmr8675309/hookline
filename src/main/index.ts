@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -478,6 +478,8 @@ app.on('second-instance', () => {
 })
 void app.whenReady().then(async () => {
   if (!isOnlyCopy) return
+  // The page is dark whatever the system is set to. This makes what the system draws dark too: the title bar, the file dialogs and the menus.
+  nativeTheme.themeSource = 'dark'
   protocol.handle('app', servePage)
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !pageMayLoad(details.url) }))
