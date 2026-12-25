@@ -38,7 +38,26 @@ jobs:
           HOOKLINE_APP="$PWD/$app" npx playwright test packed.spec
       - uses: actions/upload-artifact@v7
         if: always() && github.event_name == 'workflow_dispatch'
-        with: { name: 'picture-${{ matrix.name }}', path: test-results/finished-app.png, if-no-files-found: ignore, retention-days: 1 }
+        with: { name: 'picture-${{ matrix.name }}', path: 'test-results/finished-app.*', if-no-files-found: ignore, retention-days: 1 }
+      # The test above keeps its window hidden, which is not how a Mac user sees the map. This step is new and has not
+      # run yet: until it has been seen working, it can say what it finds but cannot stop a release.
+      - name: Open it again in a window on the screen, as on a Mac
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        env:
+          HOOKLINE_SHOWN: '1'
+          HOOKLINE_EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          # On the Apple chip a graphics card has to draw the map. GitHub's Intel Macs have none.
+          if [ "${{ matrix.name }}" = Mac-Intel ]; then export HOOKLINE_NO_GRAPHICS=1; else export HOOKLINE_EXPECT_GRAPHICS=1; fi
+          HOOKLINE_APP="$PWD/dist/Hookline-darwin-${{ matrix.arch }}/Hookline.app/Contents/MacOS/Hookline" npx playwright test packed.spec
+      # Only for a build started by hand: whatever a tag's build uploads is put into the release.
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        with: { name: 'shown-${{ matrix.name }}', path: 'test-results/finished-app-shown.*', if-no-files-found: ignore, retention-days: 1 }
       - run: npm run installer
       - uses: actions/upload-artifact@v7
         with:
