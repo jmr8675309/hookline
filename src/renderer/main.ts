@@ -892,7 +892,9 @@ async function start(): Promise<void> {
     // It is closed by now: no key gets here while it is open. Arrows and the like stay its own.
     const menu = byMouse && (e.key.length === 1 || e.key === 'Escape') ? document.querySelector<HTMLElement>('#loop select:focus') : null
     menu?.blur()
-    if (e.key !== 'Shift') byMouse = false // Shift comes before the key that it goes with.
+    // Only a key that types, or that the page or what has the focus acts on, means that the keyboard is in use now.
+    // Not Shift, Alt, Control and the like: they come before the key that they go with, and with a switch to another program and back.
+    if (e.key.length === 1 || /^(Escape|Enter|Tab|Arrow|Home|End|Page)/.test(e.key)) byMouse = false
   }, true)
   addEventListener('click', () => {
     const held = document.activeElement as HTMLElement | null

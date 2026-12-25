@@ -162,6 +162,19 @@ test('a loop menu that the mouse was used on gives the keyboard back, so that no
   await expect(page.getByTestId('storms')).toBeHidden()
   await expect(pace).not.toBeFocused()
   await expect(pace.locator('option:checked')).toHaveText('Fast')
+  // A key that types nothing by itself comes first, as with a switch to another program and back. The menu is still one that the mouse was used on.
+  for (const [i, alone] of ['Control', 'Alt', 'Meta', 'Shift'].entries()) {
+    await pace.click()
+    await page.keyboard.press('Escape')
+    await expect(pace).toBeFocused()
+    await page.keyboard.press(alone)
+    await expect(pace).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(page.getByTestId('storms'), alone).toBeVisible({ visible: i % 2 === 0 })
+    await expect(pace, alone).not.toBeFocused()
+    await expect(pace.locator('option:checked'), alone).toHaveText('Fast')
+  }
+  expect(await keptSpeed()).toBe(12)
 
   // The full view, where the speeds begin with the digits that choose a product.
   await setSimple(page, false)
