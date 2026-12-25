@@ -205,21 +205,31 @@ describe('the ends of the bar', () => {
   })
 
   it('are open exactly where the codes of a file reach past the bar', () => {
-    // (code - offset) / scale, with the scales, offsets and highest codes that the radars send.
-    const reach = (scale: number, offset: number, last: number) => [(2 - offset) / scale, (last - offset) / scale] as const
+    /**
+     * Scale, offset and last code of what a radar measures. Not from a document: `decodeVolume` read
+     * them from three Level 2 files of KVAX of 25 December 2026 (04:58, 08:28 and 12:03 UTC). Velocity,
+     * width and correlation have codes of 8 bits there, which end at 255. Differential reflectivity and
+     * phase have 16 bits, and these were their highest codes in each of the files. Codes 0 and 1 are no
+     * values, so 2 is the lowest.
+     */
+    const SEEN = { velocity: [2, 129, 255], width: [2, 129, 255], zdr: [32, 418, 1058], rho: [300, -60.5, 255], phi: [2.8361001014709473, 2, 1022] } as const
+    /** The radar's own specific phase: the scale, offset and highest level that tests/digital.test.ts decodes. */
+    const KDP = [20, 43, 243] as const
+    const reach = ([scale, offset, last]: readonly [number, number, number]) => [(2 - offset) / scale, (last - offset) / scale] as const
     const past = (slot: Parameters<typeof slotInfo>[0], [low, high]: readonly [number, number]) => {
       const ticks = nativeTicks(slotInfo(slot))
       return { below: low < ticks[0]!, above: high > ticks.at(-1)! }
     }
-    expect(past('velocity', reach(2, 129, 255))).toEqual(open('velocity'))
-    expect(past('zdr', reach(32, 418, 1058))).toEqual(open('zdr'))
-    expect(reach(32, 418, 1058)).toEqual([-13, 20])
-    expect(past('kdp', reach(20, 43, 243))).toEqual(open('kdp'))
-    expect(past('phi', [0, 360])).toEqual(open('phi'))
+    expect(past('velocity', reach(SEEN.velocity))).toEqual(open('velocity'))
+    expect(past('zdr', reach(SEEN.zdr))).toEqual(open('zdr'))
+    expect(reach(SEEN.zdr)).toEqual([-13, 20])
+    expect(past('kdp', reach(KDP))).toEqual(open('kdp'))
+    expect(past('phi', reach(SEEN.phi))).toEqual(open('phi'))
+    expect(reach(SEEN.phi)[1]).toBeCloseTo(359.65, 2)
     // Spectrum width is never negative, and correlation ends a hair past 1.05, less than one step of its codes.
-    expect(past('width', reach(2, 129, 255)).above).toBe(true)
-    expect(reach(300, -60.5, 255)[1] - 1.05).toBeLessThan(1 / 300)
-    expect(reach(300, -60.5, 255)[0]).toBeGreaterThan(0.2)
+    expect(past('width', reach(SEEN.width)).above).toBe(true)
+    expect(reach(SEEN.rho)[1] - 1.05).toBeLessThan(1 / 300)
+    expect(reach(SEEN.rho)[0]).toBeGreaterThan(0.2)
   })
 
   it('are not marked at the low end when the palette on the map hides everything under it', () => {

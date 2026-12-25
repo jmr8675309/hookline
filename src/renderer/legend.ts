@@ -65,19 +65,26 @@ export function legendColorAt(palette: Palette, ticks: readonly number[], share:
  * Where the data can go past the ends of the bar. A value out there is drawn in the color of the
  * palette's end (see `rgbaAt`), so the bar must not look as if the data ended there.
  *
- * What the radar measures comes with its own scale and offset in each file (NWS document 2620002
- * for the RDA and RPG, message 31; read in level2/messages.ts). Velocity in steps of 0.5 m/s is
- * (code - 129) / 2 and reaches 63 m/s either way, and Hookline's own velocity goes further once
- * wrapped values are put right. The bar ends at 135 mph, which is 60 m/s. Spectrum width has the
- * same codes, and its bar ends at 60 mph, 27 m/s. Differential reflectivity is (code - 418) / 32
- * with codes of 16 bits: from -13 dB to about 20, where the bar shows -4 to 8. Correlation, at
- * (code + 60.5) / 300, and phase stay inside their bars.
+ * What the radar measures comes with its own scale and offset in each file (message 31, read in
+ * level2/messages.ts). The numbers here are not from the NWS document for those files (2620002),
+ * which we could not open. They were read with Hookline's own decoder from three Level 2 files of
+ * the radar KVAX of 25 December 2026 (04:58, 08:28 and 12:03 UTC, build "V06" in their names):
+ * Velocity has codes of 8 bits and is (code - 129) / 2, so it reaches 63 m/s either way, and
+ * Hookline's own velocity goes further once wrapped values are put right. The bar ends at 135 mph,
+ * which is 60 m/s. Spectrum width has the same codes, and its bar ends at 60 mph, 27 m/s.
+ * Differential reflectivity has codes of 16 bits and is (code - 418) / 32. Its codes ran from 2 to
+ * 1058 in every one of those files: from -13 dB to 20, where the bar shows -4 to 8. Correlation,
+ * at (code + 60.5) / 300 with 8 bits, ends at 1.052, and phase, at (code - 2) / 2.8361 with codes
+ * up to 1022, at 359.6 degrees: both stay inside their bars. Not confirmed: whether other radars
+ * or older files use other scales. The marks do not look at the file, so a file whose differential
+ * reflectivity ended under 8 dB would still show "8+".
  *
- * The radar's own products (NWS document 2620001 for class 1 users; read in level3/digital.ts):
- * specific phase is (code - 43) / 20 up to code 243, so from just under -2 to 10 degrees per km.
- * The highest level of VIL means "80 or more". Rain totals and rain rates can be far higher than
- * 12 in their files. How high a radar's rain rate really goes we could not confirm. Echo tops
- * above 70,000 ft are not sent as a value at all, so nothing lies past that end.
+ * The radar's own products are as level3/digital.ts decodes them, which names its documents. We
+ * did not open those again for this list, nor check these against a real file: specific phase is
+ * (code - 43) / 20 up to code 243 in that decoder's test, so from just under -2 to 10 degrees per
+ * km. The highest level of VIL means "80 or more". Rain totals and rain rates can be far higher
+ * than 12 in their files. How high a radar's rain rate really goes we could not confirm. Echo
+ * tops above 70,000 ft are not sent as a value at all, so nothing lies past that end.
  *
  * Hail size and rotation tracks from MRMS have no upper limit in their files. Hookline's own
  * shear is kept up to 0.1 per second either way (products/derive.ts).
