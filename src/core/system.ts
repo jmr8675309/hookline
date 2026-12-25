@@ -97,6 +97,34 @@ export function rendererOf(gl: Gl | null): string | null {
 export const drawnRatioFor = (software: boolean, screenRatio: number): number => (software ? 1 : screenRatio)
 
 /**
+ * The pixel ratio to hand to the map now, or null when it has the right one. `has` is what the map
+ * says it has: the screen's own until one was handed to it, and from then on the one it was
+ * handed. So a map that was drawn with one pixel for each point gets the screen's ratio back
+ * when a graphics card draws it again.
+ */
+export function ratioToSet(has: number, software: boolean, screenRatio: number): number | null {
+  const ratio = drawnRatioFor(software, screenRatio)
+  return has === ratio ? null : ratio
+}
+
+/** As `matchMedia` of a window: hears once when a question about the screen gets another answer. */
+type Media = (query: string) => { addEventListener(type: 'change', heard: () => void, options: { once: true }): void }
+
+/**
+ * Calls `then` each time the screen's pixel ratio changes: the window went to a screen of another
+ * kind, a monitor was unplugged, or the page was zoomed. A page can only listen to a question
+ * about the ratio it has now, so every change asks a new one, as MDN shows
+ * (developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio#monitoring_screen_resolution_or_zoom_level_changes).
+ */
+export function onRatioChange(media: Media, ratio: () => number, then: () => void): void {
+  const listen = () => media(`(resolution: ${ratio()}dppx)`).addEventListener('change', () => {
+    listen()
+    then()
+  }, { once: true })
+  listen()
+}
+
+/**
  * What to tell the user about a computer that Hookline is slow on, most important first. Empty
  * when nothing is known to be wrong. On Windows with an ARM chip there is no other download
  * to name, so nothing is said there.

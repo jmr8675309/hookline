@@ -54,6 +54,33 @@ test('a computer that draws the map without its graphics card is told so, and ca
   await app.close()
 })
 
+test('the map follows the screen when only its pixel ratio changes, as when the window goes to another screen', async () => {
+  const { app, page, errors } = await launch(await freshProfile())
+  const canvas = () => page.evaluate(() => {
+    const drawn = document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')!
+    const view = document.querySelector<HTMLElement>('#view')!
+    return { width: drawn.width, height: drawn.height, wide: view.clientWidth, high: view.clientHeight, ratio: devicePixelRatio }
+  })
+  const start = await canvas()
+  expect(start).toMatchObject({ width: start.wide * start.ratio, height: start.high * start.ratio })
+  // A window keeps its size in points when it goes to a screen with more pixels for each point: nothing is resized.
+  const debug = await page.context().newCDPSession(page)
+  // Chromium tells a page of a made-up screen only when one begins or ends, not when one follows another. So each ends first.
+  const screenOf = (deviceScaleFactor: number) => deviceScaleFactor === start.ratio
+    ? debug.send('Emulation.clearDeviceMetricsOverride')
+    : debug.send('Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor, mobile: false })
+  // To a dense screen and back, more than once: every change has to be heard, not only the first.
+  for (const ratio of [2, start.ratio, 1.5, start.ratio, 2]) {
+    await screenOf(ratio)
+    await expect.poll(canvas).toEqual({ width: Math.round(start.wide * ratio), height: Math.round(start.high * ratio), wide: start.wide, high: start.high, ratio })
+  }
+  // The line for bug reports goes by what is drawn now.
+  await page.getByTestId('about-open').click()
+  await expect(page.getByTestId('about-system')).toContainText(` · map: 1 map of ${start.wide * 2} x ${start.high * 2} pixels, at pixel ratio 2 · `)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('About says how much room the saved scans take, and its button removes them and nothing else', async () => {
   const profile = await freshProfile()
   const folder = join(profile, 'scans')

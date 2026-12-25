@@ -1,5 +1,5 @@
 import type { Map as MapView } from 'maplibre-gl'
-import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, isSoftwareRenderer, rendererOf, systemNotices, type SystemInfo } from '../core/system'
+import { bugReport, drawnRatioOf, FrameMeter, isSoftwareRenderer, onRatioChange, ratioToSet, rendererOf, systemNotices, type SystemInfo } from '../core/system'
 import { make } from './dom'
 
 export interface SystemParts {
@@ -61,9 +61,9 @@ export function watchSystem(map: MapView, { info, notice, line, opener }: System
     const canvas = map.getCanvas()
     // The map's own context: a canvas hands out the one it has.
     renderer = rendererOf(canvas.getContext('webgl2') ?? canvas.getContext('webgl'))
-    const ratio = drawnRatioFor(isSoftwareRenderer(renderer), devicePixelRatio)
-    // Otherwise the map follows the screen by itself, also when the window moves to another screen.
-    if (ratio !== devicePixelRatio && map.getPixelRatio() !== ratio) map.setPixelRatio(ratio)
+    // Also back to the screen's own ratio, when a graphics card draws the map again.
+    const ratio = ratioToSet(map.getPixelRatio(), isSoftwareRenderer(renderer), devicePixelRatio)
+    if (ratio !== null) map.setPixelRatio(ratio)
     const text = known ? systemNotices(known, renderer, devicePixelRatio).join(' ') : ''
     if (notice.dataset['text'] !== text) {
       notice.dataset['text'] = text
@@ -93,6 +93,13 @@ export function watchSystem(map: MapView, { info, notice, line, opener }: System
   look()
   // After the graphics card was reset, the map can be drawn by something else than before.
   map.on('webglcontextrestored', look)
+  // The map reads the screen's pixel ratio only when its box changes size. A window that goes to another screen keeps
+  // its size on a Mac, so the map would stay blurred there, or keep four times the pixels it needs. It is told here.
+  onRatioChange((query) => matchMedia(query), () => devicePixelRatio, () => {
+    look()
+    map.resize()
+    map.triggerRepaint()
+  })
   // The heat, the battery, the screen and what Chromium says of its graphics all change while Hookline
   // is open, and the last is not settled at the start. So the main process is asked each time.
   opener.addEventListener('click', () => {

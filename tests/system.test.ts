@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
+import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, onRatioChange, ratioToSet, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
 
 // Names as real drivers give them.
 const NVIDIA = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)'
@@ -34,6 +34,92 @@ describe('a map drawn without a graphics card', () => {
     expect(drawnRatioFor(true, 1)).toBe(1)
     expect(drawnRatioFor(false, 2)).toBe(2)
     expect(drawnRatioFor(false, 1.25)).toBe(1.25)
+  })
+})
+
+describe('the pixel ratio handed to the map', () => {
+  it('is none while the map has the screen\'s own and a graphics card draws it', () => {
+    expect(ratioToSet(2, false, 2)).toBeNull()
+    expect(ratioToSet(1, false, 1)).toBeNull()
+  })
+
+  it('is one pixel for each point without a graphics card, handed over once', () => {
+    expect(ratioToSet(2, true, 2)).toBe(1)
+    expect(ratioToSet(1, true, 2)).toBeNull()
+    expect(ratioToSet(1, true, 1)).toBeNull()
+  })
+
+  it('is the screen\'s again when a graphics card draws the map again', () => {
+    // The map still has the 1 it was handed. It was left with it.
+    expect(ratioToSet(1, false, 2)).toBe(2)
+  })
+
+  it('is the new screen\'s for a map that was handed the ratio of another screen', () => {
+    expect(ratioToSet(2, false, 1)).toBe(1)
+    expect(ratioToSet(2, false, 1.5)).toBe(1.5)
+  })
+})
+
+describe('a change of the screen\'s pixel ratio', () => {
+  /** As `matchMedia`, with the questions that were asked and a way to answer the newest one differently. */
+  const screen = () => {
+    const asked: string[] = []
+    const heard: ((() => void) | null)[] = []
+    const media = (query: string) => {
+      asked.push(query)
+      heard.push(null)
+      const at = heard.length - 1
+      return {
+        addEventListener: (_type: 'change', listener: () => void, options: { once: true }) => {
+          expect(options.once).toBe(true)
+          heard[at] = listener
+        },
+      }
+    }
+    /** A listener that asked to hear once is gone after it has heard. */
+    const change = (at: number) => {
+      const listener = heard[at]
+      heard[at] = null
+      listener?.()
+    }
+    return { asked, media, change }
+  }
+
+  it('is heard every time, by asking about the new ratio after each change', () => {
+    const { asked, media, change } = screen()
+    let ratio = 2
+    const seen: number[] = []
+    onRatioChange(media, () => ratio, () => seen.push(ratio))
+    expect(asked).toEqual(['(resolution: 2dppx)'])
+    expect(seen).toEqual([])
+    // The window goes from the MacBook's own screen to an ordinary monitor, and back.
+    ratio = 1
+    change(0)
+    expect(seen).toEqual([1])
+    expect(asked).toEqual(['(resolution: 2dppx)', '(resolution: 1dppx)'])
+    ratio = 2
+    change(1)
+    expect(seen).toEqual([1, 2])
+    expect(asked).toHaveLength(3)
+    // The first question is not listened to any more.
+    change(0)
+    expect(seen).toEqual([1, 2])
+  })
+
+  it('goes on being heard after a change that could not be handled', () => {
+    const { asked, media, change } = screen()
+    let ratio = 1
+    let calls = 0
+    onRatioChange(media, () => ratio, () => {
+      calls++
+      if (calls === 1) throw new Error('The map could not be resized')
+    })
+    ratio = 1.25
+    expect(() => change(0)).toThrow()
+    ratio = 2
+    change(1)
+    expect(calls).toBe(2)
+    expect(asked).toEqual(['(resolution: 1dppx)', '(resolution: 1.25dppx)', '(resolution: 2dppx)'])
   })
 })
 
