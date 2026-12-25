@@ -77,6 +77,8 @@ export class Player {
   private readonly failures = new Map<string, number>()
   private listFailed = false
   private playTimer: ReturnType<typeof setTimeout> | undefined
+  /** When the scan on screen was due, while a loop plays. The next one is timed from this and not from the end of the drawing, or the loop would be slower than the speed that was chosen. */
+  private due = 0
   private listTimer: ReturnType<typeof setTimeout> | undefined
   /** Moves asked for before the list had arrived. */
   private owedSteps = 0
@@ -176,6 +178,7 @@ export class Player {
     clearTimeout(this.playTimer)
     if (this.playing) {
       this.begin()
+      this.due = performance.now()
       this.next()
     } else if (this.following) this.deps.live() // The product may have changed meanwhile.
     this.deps.changed()
@@ -387,6 +390,10 @@ export class Player {
       this.deps.changed()
       if (f === ready.at(-1)) wait += this.holdS * 1000
     }
-    this.playTimer = setTimeout(() => this.next(), wait)
+    this.due += wait
+    // A computer that cannot keep up shows the scans as fast as it can, and does not hurry through some to catch up.
+    const now = performance.now()
+    if (this.due < now) this.due = now
+    this.playTimer = setTimeout(() => this.next(), this.due - now)
   }
 }

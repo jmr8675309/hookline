@@ -608,6 +608,56 @@ describe('Player', () => {
     })
   })
 
+  describe('the speed on a computer that takes time to draw a scan', () => {
+    /** Plays four scans. Drawing one takes `work.ms`, which the clock of the page counts. Gives when each scan came on screen. */
+    async function play(perSecond: number, holdS: number, workMs: number) {
+      const work = { ms: workMs }
+      let worked = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + worked)
+      const times: [id: string, ms: number][] = []
+      const player = new Player({
+        list: async () => frames(1, 2, 3, 4),
+        load: async (id, moment) => frameOf(id, moment),
+        show: (frame) => {
+          times.push([frame.id, performance.now()])
+          worked += work.ms
+        },
+        live() {},
+        changed() {},
+      }, { loopScans: 10, loopPerSecond: perSecond, loopHoldS: holdS })
+      player.setView(tilt('REF'))
+      player.newScan('s4')
+      player.toggle()
+      await vi.advanceTimersByTimeAsync(10_000)
+      /** How long each of the last scans stayed, newest last. */
+      const gaps = (count: number) => times.slice(-count - 1).map(([, ms], i, all) => (all[i + 1]?.[1] ?? NaN) - ms).slice(0, -1)
+      return { times, gaps, work }
+    }
+    afterEach(() => void vi.restoreAllMocks())
+    const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
+
+    it.each([[30, 10], [30, 30], [12, 25], [6, 100]])('shows %d scans in a second when drawing one takes %d ms', async (perSecond, workMs) => {
+      const t = await play(perSecond, 0, workMs)
+      expect(Math.abs(sum(t.gaps(perSecond)) - 1000)).toBeLessThanOrEqual(2)
+    })
+
+    it('still adds the hold once in every round', async () => {
+      const t = await play(30, 1, 10)
+      const newest = t.times.filter(([id]) => id === 's4').map(([, ms]) => ms)
+      expect(Math.abs(newest.at(-1)! - newest.at(-2)! - (4000 / 30 + 1000))).toBeLessThanOrEqual(2)
+    })
+
+    it('shows them as fast as it can when it cannot keep up, and does not rush through some when it can again', async () => {
+      const t = await play(30, 0, 50)
+      for (const gap of t.gaps(20)) expect(gap).toBeGreaterThanOrEqual(50)
+      for (const gap of t.gaps(20)) expect(gap).toBeLessThanOrEqual(52)
+      t.work.ms = 0
+      const before = t.times.length
+      await vi.advanceTimersByTimeAsync(1000)
+      for (const gap of t.gaps(t.times.length - before - 1)) expect(gap).toBeGreaterThanOrEqual(32)
+    })
+  })
+
   describe('while the newest scan is still being made', () => {
     it('gives it the newest place in the loop, which the app draws itself', async () => {
       const t = setup()
