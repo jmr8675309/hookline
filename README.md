@@ -88,9 +88,13 @@ Then click a radar on the map. That is all.
 |---|---|
 | `Space` | Plays or stops the loop |
 | `,` and `.` | One scan back or forward |
+| `N` | Back to the newest scan |
 | `[` and `]` | Lower or higher tilt |
 | `1` to `6` | The first products of the list |
 | `/` | Choose a radar by typing its ID or name |
+| `M` and `Shift`+`M` | With several maps: go to the next map, or the one before. The product buttons change that map |
+| `S`, `W` and `C` | Open or close Storms, Warnings and Colors |
+| `L` | Lightning on or off |
 | `Esc` | Closes a panel |
 
 ## About

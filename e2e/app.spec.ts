@@ -1,9 +1,10 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import electronPath from 'electron'
 import { spawn } from 'node:child_process'
+import type { Product } from '../src/core/types'
 import { HOME_VIEW } from '../src/shared/view'
 import { colorAt, PALETTES } from '../src/core/colors'
-import { countOf, KTLX, KVNX, openFake, PAEC, setPanes, setSimple, setSize } from './fake'
+import { countOf, KTLX, KVNX, openFake, PAEC, saved, setPanes, setSimple, setSize } from './fake'
 import { freshProfile, launch, pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -155,6 +156,107 @@ test('a radar is chosen by typing its ID or a part of its name, with the keyboar
   await page.keyboard.press('/') // Nothing opens behind it.
   await page.waitForTimeout(200)
   await expect(pop).toBeHidden()
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('keys go to the next map and the newest scan, open and close the three panels, and switch lightning', async () => {
+  const past = [{ minutesOld: 20, code: 130 }, { minutesOld: 10, code: 130 }, { minutesOld: 1, code: 210 }]
+  const view = { panes: 4 as const, products: ['REF', 'CLEAN', 'ZDR', 'RHO'] as Product[] }
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } }, past, view }, { waitFor: 'made-KTLX|REF|0' })
+  const active = () => page.locator('.pane.active').getAttribute('data-testid')
+  const panels = async () => (await Promise.all(['storms', 'alerts', 'colors'].map(async (id) => ((await page.getByTestId(id).isVisible()) ? id : '')))).filter(Boolean)
+  const lightning = page.getByTestId('lightning')
+
+  // M goes to the next map, Shift+M to the one before, and both go around at the ends.
+  expect(await active()).toBe('pane-0')
+  await page.keyboard.press('m')
+  expect(await active()).toBe('pane-1')
+  await expect(page.getByTestId('heading-1')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('m')
+  await page.keyboard.press('m')
+  expect(await active()).toBe('pane-3')
+  await page.keyboard.press('m')
+  expect(await active()).toBe('pane-0')
+  await page.keyboard.press('Shift+M')
+  expect(await active()).toBe('pane-3')
+  await page.keyboard.press('Shift+M')
+  expect(await active()).toBe('pane-2')
+  // The product keys now change that map.
+  await expect(page.getByTestId('heading-2').locator('b')).toHaveText('Differential reflectivity (ZDR)')
+  await page.keyboard.press('1')
+  await expect(page.getByTestId('heading-2').locator('b')).toHaveText('Reflectivity')
+  await expect(page.getByTestId('heading-0').locator('b')).toHaveText('Reflectivity')
+  await expect(page.getByTestId('heading-3').locator('b')).toHaveText('Correlation (CC)')
+
+  // N goes back to the newest scan.
+  await page.keyboard.press(',')
+  await expect(page.getByTestId('scan-age')).toContainText('PAST')
+  await page.keyboard.press('n')
+  await expect(page.getByTestId('scan-age')).not.toContainText('PAST')
+  await expect(page.getByTestId('loop-live')).toBeDisabled()
+  await page.keyboard.press('n') // Already there: nothing happens.
+  await expect(page.getByTestId('scan-age')).not.toContainText('PAST')
+
+  // S, W and C open and close the three panels, as their buttons do. Only one is open.
+  expect(await panels()).toEqual([])
+  await page.keyboard.press('s')
+  expect(await panels()).toEqual(['storms'])
+  await expect(page.getByTestId('storms-open')).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('w')
+  expect(await panels()).toEqual(['alerts'])
+  await page.keyboard.press('c')
+  expect(await panels()).toEqual(['colors'])
+  await page.keyboard.press('c')
+  expect(await panels()).toEqual([])
+  await page.keyboard.press('w')
+  await page.keyboard.press('w')
+  expect(await panels()).toEqual([])
+  // A capital letter does the same, as with Caps Lock on. A key that is held down acts once.
+  await page.keyboard.press('S')
+  expect(await panels()).toEqual(['storms'])
+  await page.keyboard.down('s')
+  expect(await panels()).toEqual([])
+  await page.keyboard.down('s')
+  await page.keyboard.down('s')
+  await page.keyboard.up('s')
+  expect(await panels()).toEqual([])
+
+  // L switches lightning on and off, and the choice is saved like the button's.
+  await expect(lightning).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('l')
+  await expect(lightning).toHaveAttribute('aria-pressed', 'true')
+  expect((await saved(app)).at(-1)!.lightning).toBe(true)
+  await page.keyboard.press('l')
+  await expect(lightning).toHaveAttribute('aria-pressed', 'false')
+  expect((await saved(app)).at(-1)!.lightning).toBe(false)
+
+  // None of them does anything with Ctrl held, in a box where they are text, or behind About.
+  await page.keyboard.press('Control+s')
+  await page.keyboard.press('Control+l')
+  await page.keyboard.press('/')
+  await page.keyboard.type('swclnm')
+  await expect(page.getByTestId('site-search')).toHaveValue('swclnm')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('about-open').click()
+  const keys = page.getByRole('dialog', { name: 'Hookline' }).locator('dl')
+  for (const key of ['s', 'w', 'c', 'l', 'm', 'n']) await page.keyboard.press(key)
+  await page.waitForTimeout(300)
+  expect(await panels()).toEqual([])
+  await expect(lightning).toHaveAttribute('aria-pressed', 'false')
+  expect(await active()).toBe('pane-2')
+  // About lists every one of them.
+  await expect(keys.locator('dt')).toHaveText(['1 to 6', '[ and ]', 'Space', ', and .', 'N', 'M and Shift+M', 'S, W and C', 'L', '/', 'Escape'])
+  await expect(keys).toContainText('Back to the newest scan')
+  await expect(keys).toContainText('Open or close Storms, Warnings and Colors')
+  await expect(keys).toContainText('Lightning on or off')
+  await page.keyboard.press('Escape')
+
+  // With one map there is no other map to go to.
+  await setPanes(page, 1)
+  await page.keyboard.press('m')
+  await page.keyboard.press('Shift+M')
+  await expect(page.locator('.pane')).toHaveCount(1)
   expect(errors).toEqual([])
   await app.close()
 })

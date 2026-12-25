@@ -9,6 +9,20 @@ import { PANE_COUNTS, type PaneCount } from './view'
 const GROUPS = ['Main', 'Storms', 'Rain and snow', 'Fine detail'] as const satisfies readonly ProductInfo['group'][]
 /** Keys 1 to 6. */
 const KEYS = 6
+/**
+ * Keys that press a button of the page: back to the newest scan, the three panels, and lightning.
+ * The key does nothing of its own, so a key and its button can never come to do different things.
+ */
+const PRESSES: Readonly<Record<string, string>> = { n: 'loop-live', s: 'storms-open', w: 'alerts-open', c: 'colors-open', l: 'lightning' }
+
+const press = (testid: string) => document.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.click()
+
+/** With several maps, the next or the one before becomes the map that the product buttons change. It goes around at the ends. */
+function stepMap(way: 1 | -1): void {
+  const maps = [...document.querySelectorAll<HTMLElement>('.pane')]
+  const here = maps.findIndex((m) => m.classList.contains('active'))
+  if (maps.length > 1 && here >= 0) maps[(here + way + maps.length) % maps.length]!.querySelector<HTMLButtonElement>('button.heading')?.click()
+}
 
 /** How many maps, in words. "1x" read as a speed beside the loop. */
 export const mapCount = (count: number): string => (count === 1 ? '1 map' : `${count} maps`)
@@ -85,6 +99,10 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     if (!state || e.ctrlKey || e.altKey || e.metaKey) return
     const product = Number(e.key) <= KEYS ? offered[Number(e.key) - 1] : undefined
     if (product) return choose(product)
+    const letter = e.key.toLowerCase()
+    // Not while a key is held down, or a panel would open and close many times a second.
+    if (!e.repeat && letter === 'm') return stepMap(e.shiftKey ? -1 : 1)
+    if (!e.repeat && PRESSES[letter]) return press(PRESSES[letter])
     const way = e.key === ']' ? 1 : e.key === '[' ? -1 : 0
     const { scan, products, view } = state
     if (!way || !scan) return

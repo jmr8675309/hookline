@@ -26,16 +26,16 @@
         <button data-testid="loop-play" title="Space plays or pauses the loop" aria-keyshortcuts="Space" disabled>Play</button>
         <div data-testid="loop-track" role="slider" tabindex="0" aria-label="Time" title="The , and . keys go one scan back or forward"></div>
         <span data-testid="loop-note"></span>
-        <button data-testid="loop-live" disabled>Newest</button>
+        <button data-testid="loop-live" title="The N key goes back to the newest scan" aria-keyshortcuts="N" disabled>Newest</button>
         <select data-testid="loop-length" aria-label="Loop length"></select>
         <select data-testid="loop-speed" aria-label="Loop speed in frames per second" title="How many scans the loop shows in a second (frames per second)"></select>
         <select data-testid="loop-hold" aria-label="Hold on the newest scan" title="How much longer the newest scan stays on screen before the loop starts over"></select>
         <select data-testid="loop-pace" aria-label="Loop speed" title="How fast the loop plays"></select>
       </section>
-      <button id="storms-open" data-testid="storms-open" aria-expanded="false" aria-controls="storms">Storms <b></b></button>
-      <button id="alerts-open" data-testid="alerts-open" aria-expanded="false" aria-controls="alerts">Warnings <b></b></button>
+      <button id="storms-open" data-testid="storms-open" aria-expanded="false" aria-controls="storms" title="The S key opens and closes the list of storms" aria-keyshortcuts="S">Storms <b></b></button>
+      <button id="alerts-open" data-testid="alerts-open" aria-expanded="false" aria-controls="alerts" aria-keyshortcuts="W">Warnings <b></b></button>
       <button id="layers-open" data-testid="layers-open" popovertarget="layers"><span>Layers</span></button>
-      <button id="colors-open" data-testid="colors-open" aria-expanded="false" aria-controls="colors">Colors</button>
+      <button id="colors-open" data-testid="colors-open" aria-expanded="false" aria-controls="colors" title="The C key opens and closes the colors" aria-keyshortcuts="C">Colors</button>
       <button id="panes-open" data-testid="panes-open" popovertarget="panes" title="How many maps to show side by side"><span></span></button>
       <button id="about-open" data-testid="about-open">About</button>
     </nav>
@@ -91,10 +91,14 @@
         <dt>[ and ]</dt><dd>Look lower or higher</dd>
         <dt>Space</dt><dd>Play or pause the loop</dd>
         <dt>, and .</dt><dd>One scan back or forward</dd>
+        <dt>N</dt><dd>Back to the newest scan</dd>
+        <dt>M and Shift+M</dt><dd>With several maps: go to the next map, or the one before</dd>
+        <dt>S, W and C</dt><dd>Open or close Storms, Warnings and Colors</dd>
+        <dt>L</dt><dd>Lightning on or off</dd>
         <dt>/</dt><dd>Choose a radar by typing its ID or name</dd>
         <dt>Escape</dt><dd>Close a menu or a list</dd>
       </dl>
-      <p>With several maps, click one first. The product buttons then change that map. All maps move together.</p>
+      <p>With several maps, click one first, or go to it with M. The product buttons then change that map. All maps move together.</p>
       <p>Airport radars have small marks that show up when you zoom in. They see fine detail close by.</p>
       <h2>Colors</h2>
       <p data-testid="about-colors">Under Colors you can change the colors of every picture, of the warning outlines and of the satellite pictures, and how solid the radar picture is. Colors never change the data or the reading under the pointer. The palettes that come with Hookline are its own, and it can read and write the .pal color table files that other radar programs use.</p>
