@@ -113,6 +113,27 @@ describe('createKeptStore', () => {
     expect(disk.written).toEqual([{ loopScans: 80 }])
   })
 
+  it('does not write an old value over a newer one when the failure only comes after the newer one was sent', async () => {
+    const written: Partial<KeptSettings>[] = []
+    let tries = 0
+    // The first save takes 400 ms to fail, as with a file that another program holds.
+    const store = createKeptStore(FIRST_KEPT, async (change) => {
+      if (++tries === 1) {
+        await new Promise((done) => setTimeout(done, 400))
+        throw new Error('EBUSY')
+      }
+      written.push(change)
+    }, () => {})
+    store.set({ loopScans: 20, loopHoldS: 3 })
+    await later(300)
+    store.set({ loopScans: 80 })
+    await later(10_000)
+    expect(written.at(-1)).toMatchObject({ loopScans: 80 })
+    // What failed and was not changed since is still written.
+    expect(written.some((change) => change.loopHoldS === 3)).toBe(true)
+    expect(store.get()).toMatchObject({ loopScans: 80, loopHoldS: 3 })
+  })
+
   it('resolves a flush also when the save fails, so that the window can close', async () => {
     const { store, disk } = open()
     disk.broken = true

@@ -42,8 +42,8 @@ export function createKeptStore(first: KeptSettings, save: (change: Partial<Kept
     waiting = {}
     underWay = underWay.then(() => save(change)).then(() => { again = 0 }, (error: unknown) => {
       failed(error)
-      // What was changed since then is newer.
-      waiting = { ...change, ...waiting }
+      // What failed goes again with the value of now. A newer one may already have gone to be saved, and the old one must not be written after it.
+      for (const key of Object.keys(change) as (keyof KeptSettings)[]) if (!(key in waiting)) Object.assign(waiting, { [key]: now[key] })
       // With a timer set there is a newer change, which is written soon anyway.
       if (again >= TRIES_AGAIN || timer !== undefined) return
       again++
