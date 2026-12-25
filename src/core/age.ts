@@ -7,7 +7,7 @@ export const ageLevel = (ms: number): 'fresh' | 'aging' | 'stale' | 'unknown' =>
   ms < -AHEAD_LIMIT_MS ? 'unknown' : ms > 20 * MIN ? 'stale' : ms > 10 * MIN ? 'aging' : 'fresh'
 
 export function formatAge(ms: number): string {
-  if (ageLevel(ms) === 'unknown') return 'age unknown, check the PC clock'
+  if (ageLevel(ms) === 'unknown') return "age unknown, check this computer's clock"
   const minutes = Math.floor(ms / MIN)
   if (minutes < 1) return 'under 1 min old'
   if (minutes < 60) return `${minutes} min old`

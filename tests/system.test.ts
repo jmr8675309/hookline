@@ -169,6 +169,19 @@ describe('what the user is told', () => {
     expect(dense).toMatch(/less sharp/)
     expect(systemNotices(mac({ arch: 'x64', translated: true }), SWIFTSHADER, 2)).toHaveLength(2)
   })
+
+  it('does not send a Mac user to look for a graphics driver, which only comes with macOS', () => {
+    for (const ratio of [1, 2]) {
+      const [onMac] = systemNotices(mac(), 'Apple Software Renderer', ratio)
+      expect(onMac).toMatch(/Restarting the Mac or updating macOS may help\.$/)
+      expect(onMac).not.toMatch(/driver|\bPC\b/)
+      for (const platform of ['win32', 'linux']) {
+        const [elsewhere] = systemNotices(pc({ platform }), SWIFTSHADER, ratio)
+        expect(elsewhere).toMatch(/Restarting the computer or updating its graphics driver may help\.$/)
+        expect(elsewhere).not.toMatch(/Mac/)
+      }
+    }
+  })
 })
 
 describe('the line for bug reports', () => {

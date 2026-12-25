@@ -83,7 +83,7 @@ describe('scan age', () => {
   it('never calls a scan from the future fresh', () => {
     for (const ahead of [3, 60, 20 * 60]) {
       expect(ageLevel(-ahead * min)).toBe('unknown')
-      expect(formatAge(-ahead * min)).toBe('age unknown, check the PC clock')
+      expect(formatAge(-ahead * min)).toBe("age unknown, check this computer's clock")
     }
   })
 })

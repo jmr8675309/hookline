@@ -199,7 +199,7 @@ test('choosing the same site again keeps its radar on screen', async () => {
 test('ages use the feed time when the PC clock is wrong', async () => {
   const day = 24 * 60
   const { app, page } = await openFake(at(KTLX, { ...hot, minutesOld: 13.5 - day }), { waitFor: 'made-KTLX|REF|0' })
-  await expect(page.getByTestId('scan-age')).toHaveText('age unknown, check the PC clock')
+  await expect(page.getByTestId('scan-age')).toHaveText("age unknown, check this computer's clock")
   await expect(page.getByTestId('scan-age')).toHaveAttribute('data-level', 'unknown')
   await sendStatus(app, { site: 'KTLX', scan: { ...scanInfo('KTLX'), id: 'made-KTLX' }, nowMs: Date.now() + day * 60_000 })
   await expect(page.getByTestId('scan-age')).toHaveText('13 min old')

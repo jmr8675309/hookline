@@ -136,7 +136,9 @@ export function systemNotices(info: SystemInfo, renderer: string | null, screenR
   }
   if (isSoftwareRenderer(renderer)) {
     const less = screenRatio > 1 ? ' Hookline draws the map less sharp to keep up.' : ''
-    notices.push(`This computer is drawing the map without its graphics card, which can be slow.${less} Restarting the computer or updating its graphics driver may help.`)
+    // A Mac's graphics drivers are part of macOS and only change with it.
+    const help = info.platform === 'darwin' ? 'Restarting the Mac or updating macOS may help.' : 'Restarting the computer or updating its graphics driver may help.'
+    notices.push(`This computer is drawing the map without its graphics card, which can be slow.${less} ${help}`)
   }
   return notices
 }

@@ -949,6 +949,6 @@ async function start(): Promise<void> {
 start().catch((error) => {
   console.error(error)
   notify(error instanceof GPUInitializationError
-    ? 'This computer cannot draw the map. Hookline needs working graphics (WebGL2). Restart the computer or update its graphics driver.'
+    ? 'This computer cannot draw the map. Hookline needs working graphics (WebGL2). Restart the computer, or update its system software or graphics driver.'
     : 'Could not start Hookline. Close it and open it again.', 'alarm')
 })
