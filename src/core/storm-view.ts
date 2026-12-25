@@ -13,12 +13,13 @@ export const STORM_PARTS = [
 ] as const
 export type StormPart = (typeof STORM_PARTS)[number]['part']
 
+/** The short form, for the map and for the line of the rotation that carries the signature. The caution stands above that line. */
+const PLAIN_TVS_SHORT = 'Possible tornado rotation'
 /**
  * The simple view's words for the radar's tornado signature (TVS). They say whose finding it is,
  * so that it is not taken for a tornado warning or for something that Hookline worked out.
  */
-export const PLAIN_TVS = 'Possible tornado rotation, as flagged by the radar\'s software'
-const PLAIN_ROTATION = 'Rotation seen by the radar'
+export const PLAIN_TVS = `${PLAIN_TVS_SHORT}, as flagged by the radar's software`
 /** The same caution in both views, after their own words for the signature. */
 const NOT_PROOF = 'This is not proof of a tornado, and tornadoes also happen without it.'
 
@@ -28,7 +29,11 @@ const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest',
 
 export const hasTvs = (s: Storm, rotations: Rotation[]): boolean => (s.details?.tvs ?? false) || rotations.some((r) => r.tvs && r.storm === s.id)
 export const hasHail = (s: Storm): boolean => (s.details?.hail?.chance ?? 0) >= 50
-const isStrongRotation = (r: Rotation): boolean => r.tvs || r.rank >= 5
+/** The radar ranks rotation from 1 to 25. From this rank on it is strong here: the limit between the two switches for rotation. */
+const STRONG_RANK = 5
+const isStrongRotation = (r: Rotation): boolean => r.tvs || r.rank >= STRONG_RANK
+/** The simple view leaves out the rank, so it says on which side of that limit a rotation lies. Else a rank of 2 reads like one of 20. */
+const plainRotation = (rank: number): string => `${rank >= STRONG_RANK ? 'Strong' : 'Weaker'} rotation seen by the radar`
 /** The radar leaves the weakest storms out of its details. Without any details, nothing says that a storm is weak. */
 const isWeak = (s: Storm, { rotations, detailed }: StormStatus): boolean =>
   (s.details ? s.details.maxDbz < 45 : detailed) && !hasHail(s) && !hasTvs(s, rotations) && !rotations.some((r) => r.storm === s.id && isStrongRotation(r))
@@ -79,10 +84,10 @@ export function describeHail(s: Storm, detailed: boolean, simple = false): strin
   return simple ? size : `${size}. Severe hail: ${hail.severeChance}%`
 }
 
-/** The simple view leaves out the radar's rank from 1 to 25 and the height of the base. */
+/** The simple view leaves out the height of the base, and says strong or weaker in place of the radar's rank from 1 to 25. */
 export function describeRotation(r: Rotation, simple = false): string {
   const [near, mph] = [r.lowLevel ? ', near the ground' : '', Math.round(r.maxKnots * MPH_PER_KNOT)]
-  if (simple) return `${PLAIN_ROTATION}${near}, spinning at up to ${mph} mph`
+  if (simple) return `${r.tvs ? PLAIN_TVS_SHORT : plainRotation(r.rank)}${near}, spinning at up to ${mph} mph`
   return `Rotation: strength ${r.rank} of 25${near}, up to ${mph} mph, base ${r.baseUnder ? 'under ' : ''}${(r.baseKft * 1000).toLocaleString('en-US')} ft`
 }
 
@@ -123,7 +128,7 @@ export function stormRow(s: Storm, status: StormStatus, shown: Rotation[], simpl
   const movement = s.alone ? 'Not part of a tracked storm' : describeMovement(s)
   if (simple) {
     // A tornado signature is rotation too, so it is named once.
-    const extra = [tvs ? PLAIN_TVS : strongest ? PLAIN_ROTATION : '', chance ? `Hail ${chance}% chance` : '']
+    const extra = [tvs ? PLAIN_TVS : strongest ? plainRotation(strongest) : '', chance ? `Hail ${chance}% chance` : '']
     return { title: stormName(s, status, true), movement, extra: extra.filter(Boolean) }
   }
   const extra = [tvs ? 'Tornado signature' : '', strongest ? `Rotation strength ${strongest}` : '', chance ? `Hail ${chance}%` : '']
@@ -150,6 +155,6 @@ export function stormFacts(s: Storm, status: StormStatus, simple: boolean): stri
  * newcomer, so the simple view leaves it out and keeps what matters: hail and a tornado signature.
  */
 export function stormLabel(s: Storm, marks: { tvs: boolean; hail: boolean }, simple: boolean): string {
-  const lines = [simple ? '' : s.id, marks.tvs ? (simple ? 'Possible tornado rotation' : 'TVS') : '', marks.hail ? `Hail ${hailSize(s.details!.hail!)}` : '']
+  const lines = [simple ? '' : s.id, marks.tvs ? (simple ? PLAIN_TVS_SHORT : 'TVS') : '', marks.hail ? `Hail ${hailSize(s.details!.hail!)}` : '']
   return lines.filter(Boolean).join('\n')
 }

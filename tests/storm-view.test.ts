@@ -87,12 +87,12 @@ describe('what is said about a storm, in the full and in the simple view', () =>
 
   it('uses plain words in the simple view, with none of the radar\'s codes, units or ranks', () => {
     expect(STORM_PARTS.map((p) => partName(p.part, true))).toEqual(['Storms and their paths', 'Weaker storms', 'Hail, 50% chance or more', 'Strong rotation, and possible tornado rotation', 'Weaker rotation'])
-    expect(stormRow(strong, all, all.rotations, true)).toEqual({ title: 'Strong storm', movement: 'Moving northeast at 46 mph', extra: ['Rotation seen by the radar', 'Hail 80% chance'] })
+    expect(stormRow(strong, all, all.rotations, true)).toEqual({ title: 'Strong storm', movement: 'Moving northeast at 46 mph', extra: ['Strong rotation seen by the radar', 'Hail 80% chance'] })
     expect(stormRow(all.storms[2]!, all, all.rotations, true)).toEqual({ title: 'Strong storm', movement: 'Moving northeast at 46 mph', extra: ['Possible tornado rotation, as flagged by the radar\'s software'] })
     // A tornado signature is rotation too, so the row names it once.
     expect(stormRow(alone, all, all.rotations, true)).toEqual({ title: 'Rotation', movement: 'Not part of a tracked storm', extra: [PLAIN_TVS] })
-    expect(stormFacts(strong, all, true)).toEqual(['Moving northeast at 46 mph', 'Top: at least 38,400 ft', 'Hail: 80% chance, up to 1.25 in', 'Rotation seen by the radar, near the ground, spinning at up to 46 mph'])
-    expect(stormFacts(alone, all, true)).toEqual(['Not part of a storm that the radar tracks', 'Rotation seen by the radar, spinning at up to 46 mph'])
+    expect(stormFacts(strong, all, true)).toEqual(['Moving northeast at 46 mph', 'Top: at least 38,400 ft', 'Hail: 80% chance, up to 1.25 in', 'Strong rotation seen by the radar, near the ground, spinning at up to 46 mph'])
+    expect(stormFacts(alone, all, true)).toEqual(['Not part of a storm that the radar tracks', 'Possible tornado rotation, spinning at up to 46 mph'])
     expect(describeGone('A1', true)).toBe('That storm is not in the newest scan.')
     expect(describeGone('Rotation 1', true)).toBe('That rotation is not in the newest scan.')
     for (const text of everything(true)) expect(text).not.toMatch(TERMS)
@@ -111,9 +111,9 @@ describe('what is said about a storm, in the full and in the simple view', () =>
     const two = status([storm('A1', 52), storm('B2', 50)], [spin('A1', 2), spin('B2', 9)])
     expect(visibleStorms(two, on(...START)).rotations.map((r) => r.storm)).toEqual(['B2'])
     expect(said(two, START, false)).toEqual({ A1: [], B2: ['Rotation strength 9'] })
-    expect(said(two, START, true)).toEqual({ A1: [], B2: ['Rotation seen by the radar'] })
+    expect(said(two, START, true)).toEqual({ A1: [], B2: ['Strong rotation seen by the radar'] })
     expect(said(two, [...START, 'weakRotation'], false)).toEqual({ A1: ['Rotation strength 2'], B2: ['Rotation strength 9'] })
-    expect(said(two, [...START, 'weakRotation'], true)).toEqual({ A1: ['Rotation seen by the radar'], B2: ['Rotation seen by the radar'] })
+    expect(said(two, [...START, 'weakRotation'], true)).toEqual({ A1: ['Weaker rotation seen by the radar'], B2: ['Strong rotation seen by the radar'] })
     // With "Rotation" off, a rotation with a tornado signature is off the map, and so is the red edge of its row.
     const flagged = status([storm('A1', 52)], [spin('A1', 12, true)])
     for (const simple of [false, true]) expect(said(flagged, ['tracks', 'hail'], simple)).toEqual({ A1: [] })
@@ -122,6 +122,27 @@ describe('what is said about a storm, in the full and in the simple view', () =>
     // The storm keeps its name: how strong it is does not depend on the switches.
     const row = stormRow(flagged.storms[0]!, flagged, [], true)
     expect(row.title).toBe('Strong storm')
+  })
+
+  it('tells strong rotation from weaker in the simple view, by the limit between the two switches', () => {
+    // The simple view leaves out the rank, so without these words a rank of 2 would read like one of 20.
+    const ranks = [1, 2, 4, 5, 9, 20, 25]
+    const one = status(ranks.map((rank) => storm(`S${rank}`, 50)), ranks.map((rank) => spin(`S${rank}`, rank)))
+    const word = (text: string) => /^(Strong|Weaker) rotation seen by the radar/.exec(text)?.[1]
+    const rows = one.storms.map((s) => word(stormRow(s, one, one.rotations, true).extra[0]!))
+    expect(rows).toEqual(['Weaker', 'Weaker', 'Weaker', 'Strong', 'Strong', 'Strong', 'Strong'])
+    expect(one.rotations.map((r) => word(describeRotation(r, true)))).toEqual(rows)
+    // The same split as the switches make.
+    expect(visibleStorms(one, on('rotation')).rotations.map((r) => r.rank)).toEqual(ranks.filter((_, i) => rows[i] === 'Strong'))
+    expect(visibleStorms(one, on('weakRotation')).rotations.map((r) => r.rank)).toEqual(ranks.filter((_, i) => rows[i] === 'Weaker'))
+    // A storm goes by its strongest rotation that is on the map.
+    const both = status([storm('A1', 50)], [spin('A1', 3), spin('A1', 8)])
+    expect(stormRow(both.storms[0]!, both, both.rotations, true).extra).toEqual(['Strong rotation seen by the radar'])
+    expect(stormRow(both.storms[0]!, both, visibleStorms(both, on('tracks', 'weakRotation')).rotations, true).extra).toEqual(['Weaker rotation seen by the radar'])
+    // The rotation that carries a tornado signature says that, whatever its rank, under the caution.
+    const flagged = { ...spin('A1', 2, true), lowLevel: true }
+    expect(describeRotation(flagged, true)).toBe('Possible tornado rotation, near the ground, spinning at up to 46 mph')
+    expect(describeRotation(flagged)).toBe('Rotation: strength 2 of 25, near the ground, up to 46 mph, base 5,000 ft')
   })
 
   it('names a storm in the simple view by the limit that hides the weaker ones, and claims nothing it does not know', () => {
