@@ -103,55 +103,55 @@ few hours and several files, **large** is a day or more. File and line numbers a
 
 | # | Problem | Proof | Fix | Size | Done |
 |---|---|---|---|---|---|
-| D1 | Colors cannot be changed at all, and there is no way to make the radar see-through. | Palettes, warning colors and satellite colors are constants (`colors.ts:44`, `alerts.ts:7-15`, `satellite-colors.ts:12`). The lookup table was cached under a name with no palette in it (`radar-layer.ts:213`). The shader had no opacity (`shaders.ts:18`). | The Colors panel (Part 2 of the work). | large | |
-| D2 | The legend labels only its two ends, and is drawn evenly by value. | `legend.ts:46-54`. Rain: the first five of ten colors share 14 of 170 pixels, 6 of 70 with eight maps. In the Simple view it says "5 ... 80 dBZ" while the reading says "Heavy rain or snow". | Values along the bar, evenly spaced by legend value, from the same palette as the map. Step names in the Simple view. | medium | |
-| D3 | Most palettes get darker as the weather gets stronger, the code says the opposite, and no test looks. | L\* of reflectivity: 84 at 42 dBZ, 44 at 64 dBZ. Simulated red-green color blindness: 64 dBZ against 19 dBZ, distance 2.1. Comment at `colors.ts:43`. | Correct the comment. Add color-blind friendly palettes whose lightness only rises, with a test that measures it. | medium | |
-| D4 | Warning outlines have the colors of what lies under them, and green means both flash flood and rain. | See "three things" above. Marine against 49 dBZ: 5. Snow squall against velocity: 3. | New outline colors that stay at least 15 away from every built-in default palette, the old ones kept as a "Traditional" set, and a hint in the Colors panel when an outline is hard to see. | small | |
-| D5 | The Mac slowdown cannot be diagnosed from the app. | No use of `runningUnderARM64Translation`, of the graphics status or of any frame time in `src`, `e2e` or `scripts`. `map.ts:68` takes MapLibre's defaults. | Say so on screen when the Intel build runs on an Apple chip, and when graphics run in software. Measure frame time and show it in About. | medium | |
-| D6 | The Warnings panel covers 11 event names and never says so. | `alerts.ts:6-16`. On the live feed that night 772 alerts were active, 171 were asked for, and 173 of the rest had names ending in "Warning" (blizzard, winter storm, high wind, gale and so on). | One fixed line in the panel and in About: which kinds are shown, which are not, and where to look for those. | small | |
-| D7 | The Simple view says more than the data knows. | `catalog.ts:105`: "Wind 45 mph toward the radar", though the radar sees only the part along the beam. 0 m/s reads "Wind 0 mph away from the radar". -20 dBZ reads "Very light, may not reach the ground", though it is often not weather at all. | Reword: "Moving toward the radar at 45 mph", with a note that wind across the beam does not show; "no movement toward or away" near zero; allow for "not weather" at the weak end. | small | |
-| D8 | The map says "Hail 0.50 in" when the radar said under 0.50 in. | `storm-layer.ts:29` ignores `hail.under`, which `storm-view.ts:62` uses. | Print "Hail under 0.50 in". | small | |
-| D9 | After the PC sleeps, ended warnings can stay on the map as if in effect. | `alert-panel.ts:60` goes by a clock that pauses during sleep (`steady-time.ts:37`). | Count the time slept. Draw an outline that may have ended differently and keep it out of the count. | medium | |
-| D10 | Hookline's own velocity is never compared with the radar's own. | `scripts/check-accuracy.ts` compares reflectivity only. The decoder for the radar's own unfolded velocity exists (`level3/digital.ts:72`). | Extend the script: share of gates within 2 m/s, and share off by a whole wrap. | medium | |
-| D11 | One failed read of `settings.json` wipes every other setting. | `store.ts:5-10` turns any error into "no file"; `store.ts:26` then writes only the one changed entry. Reproduced with one busy read: the view and the accepted disclaimer were gone. | Treat only a missing file as empty. Otherwise try again, then refuse to write. Keep a damaged file as `settings.json.bad`. | small | |
-| D12 | The number on the Warnings button, and its tornado color, are for the whole country. The list is not by distance. | `alert-panel.ts:83-87`. That night the button said 8 for a radar in Oklahoma; the nearest of the 8 was 1,400 km away. | Count and list what is within reach of the chosen radar first, then "elsewhere". | medium | |
-| D13 | Warnings that have not started yet are shown as in effect. | `alerts.ts:70-103` never reads `onset`. On the live feed 40 of 151 kept warnings started later, up to 36 hours later. | Read the start, say "Starts Sat 1:00 PM". | small | |
-| D14 | Flood warnings are hidden at the start, the count gives no hint, and the choice is forgotten. | `alert-panel.ts:39` and `:83`. Live: 151 kept, the button said 8. | Say how many are hidden. Save the choice. | small | |
-| D15 | A warning list up to 3 minutes old looks current, and never shows when it was updated. | `alert-panel.ts:7`, `LATE_MS = 180_000`. | Always show "Updated 8:31 PM". Speak up after two missed checks. | small | |
-| D16 | The reading speaks where the map draws nothing. | `colors.ts:166`: values under the lowest shown value are not drawn, yet a blank patch reads "Very light, may not reach the ground". | Say "too weak to be drawn" (Simple) or "(not drawn)" (Full), from the palette in use. | small | |
-| D17 | Values past the end of a palette take the end color, and the legend does not say so. | `colors.ts:146-147`. 90 m/s looks like 60 m/s. | Mark the ends of the legend "or more" and "or less" where data can go further. | small | |
-| D18 | The fastest winds toward and away fade to nearly the same white. | Ends `#e3f8ff` and `#fff3dc` (`colors.ts:29-30`): distance 19 at 60 m/s, against 104 at 30 m/s. The test stops at 45 m/s. | Keep the hue at both ends, and test the whole range. | small | |
-| D19 | Recovery after a lost connection is slow, and the alarm outlives the outage. | `radar-service.ts:194` waits up to 5 minutes; nothing tells the main process that the connection is back. | Pass the page's "online" on. Clear the alarm when data arrives. | small | |
-| D20 | Each new picture is scanned three times on the window's thread. | `radar-layer.ts:209`, `main.ts:115`, `legend.ts:14` use slow loops: 12 ms against 1 ms for one sweep, measured. | Plain indexed loops. | small | |
-| D21 | Each step of a loop rewrites every map's heading N+1 times. | `main.ts:420-423` and `:491`; time formatting builds a new formatter each time (`main.ts:111`). 144 formats a step with 8 maps. | Describe once per step. Keep the formatters. | small | |
-| D22 | Help can only be read for the product already chosen. | `controls.ts:44-48` closes the menu on choosing; `main.ts:541` shows the active product's help only. | Show the help of the product under the pointer or the keyboard. | small | |
-| D23 | A first start is a dark map of gray rings with one line of small gray text. | `index.html:48`; `main.ts:426` returns before any message. | A sentence in the middle of the map: "Click a circle to choose a radar". | small | |
-| D24 | The storm list and the storm labels ignore the Simple view. | No use of `simple` in `storm-panel.ts`, `storm-layer.ts` or `storm-view.ts`. It says "TVS", "dBZ", "VIL". | Plain words in the Simple view. | medium | |
-| D25 | No time on screen names its zone, and there is no UTC. | `main.ts:631`, `:111`, `loop-bar.ts:5`, `alert-panel.ts:11`, `storm-panel.ts:112`. | Add the short zone name everywhere. A UTC switch in the Full view. | medium | |
-| D26 | No choice of units; storm movement is rounded to eight compass words. | `catalog.ts:77`, `storm-view.ts:54`, `motion.ts:28`. | A units setting (mph, kt, m/s; mi, km, nmi). Degrees and knots in the Full view. | medium | |
-| D27 | Storm-relative velocity always removes the average of all storms. | `main.ts:308`, `motion.ts:13-19`. With one right-moving storm among four, the error is 9 m/s. | "Use this storm's movement" in the storm list, and a typed movement. | medium | |
-| D28 | Most of what the user sets is forgotten at the next start. | Only the radar, the disclaimer and five view fields are saved (`api.ts:55-64`). Tilt, loop speed and length, hidden warning kinds, storm switches and the map position are not. | Save them, each under its own key. | medium | |
-| D29 | Loading a loop unpacks every scan whole for one tilt, and again for each tilt change. | `decode-worker.ts:63-67`, `loop-service.ts:162`. 1.2 seconds of CPU a scan, measured. | Unpack only the records of the wanted tilt. | medium | |
-| D30 | Several maps copy the whole picture many times a frame. | `radar-layer.ts:127-156`: two readbacks, then two full copies and a canvas copy per map. Not measured on a Mac. | Measure first. Then reuse the textures and skip the copy for the map under the pointer. | medium | |
-| D31 | A loop is held twice in memory, and the main copy is mostly pictures nobody asked for. | `loop-service.ts:145-151`: asking for one measurement stores all six. An 80-scan loop keeps reflectivity for 44 scans only. | Store what was asked for. | medium | |
-| D32 | Every circle of a live scan sends and uploads every map again. | `radar-service.ts:138` gives each circle a new id; `main.ts:673` treats it as a new scan. | Skip pictures whose sweep did not change. | medium | |
-| D33 | "mi from the radar" is the length along the beam, not over the ground. | `sample.ts:20`, `main.ts:561`. Two maps side by side can disagree. | Show the ground distance. | small | |
-| D34 | Hail words start just under the sizes they name, with no source. | `catalog.ts:107`: 25 mm is "Quarter-size" but reads 0.98 in. | Use the real sizes and cite the NWS chart. | small | |
-| D35 | "Cloud top" is stated as fact below -40 °C. | `satellite-colors.ts:76`; the app's own help says cold ground can look like cloud. | "Likely cloud top". | small | |
-| D36 | "Tilt" is never explained. The Simple legend said "dBZ" and "Range folded". | `controls.ts:120`; `index.html:55`. | One sentence in the tilt menu. Plain words on the Simple legend. | small | |
-| D37 | The help says "Yellow is heavy", but the reading calls yellow "Steady". | `catalog.ts:27` against `catalog.ts:104`. | Take the color words out of the help; the legend now names the steps. | small | |
-| D38 | Keys are listed only deep in About, and the map-count button says "1x". | `index.html:34`, `:68-75`. | "1 map". Keys in tooltips and beside the first six products. | small | |
-| D39 | Failed picture loads are tried again every 5 seconds for ever. | `player.ts:328`, `pictures.ts:80`: 2,080 failed loads a minute with a 40-scan loop offline. | Double the wait each time, up to a minute. | small | |
-| D40 | Outlines of now lie on past scans with no note on the map. | The sentence exists only inside the panel (`alert-panel.ts:115`). | A short notice while a past scan is shown. | small | |
-| D41 | Up to 2 GB of scans are kept on disk with no age limit, notice or control. | `level2.ts:14`, `:268-272`. | A smaller limit, an age limit, and a line in About with a button to clear. | medium | |
-| D42 | Correlation paints ordinary rain in the colors that mean heavy rain next door. | CC 0.98 against 51 dBZ: distance 1.2. | A second built-in palette for correlation that keeps its bright colors for the low values that matter. | small | |
-| D43 | A radar cannot be chosen by typing, and few things have keys. | `sites.ts:98-103`; `controls.ts:11`. | A search box for an ID or a name. More keys. | medium | |
-| D44 | Loop controls are three named speeds, four lengths and a fixed pause. | `loop-bar.ts:3`, `player.ts:10-15`. | Frames per second, and a hold on the newest frame in seconds. | medium | |
-| D45 | The storm list is not a table. | `storm-panel.ts:126-150`. | A sortable table in the Full view. | medium | |
-| D46 | Raw velocity never says its limit. | The limit is known per beam (`types.ts:41`) and never shown. | Add it to the Full reading. | medium | |
-| D47 | A downloaded scan waits for the disk before it is decoded. | `level2.ts:101`; each save reopens every cached file. | Decode first, save in the background. | small | |
-| D48 | One window test fails in the hour after midnight. | `e2e/sky.spec.ts:86` expects a time without a date; a picture from "62 minutes ago" then has yesterday's date. Failed 3 of 3 at 12:58 AM. | Accept the date. | small | |
-| D49 | Echo under 5 dBZ can never be shown. | `colors.ts:20`. | "Lowest value shown" in the Colors panel. | small | |
+| D1 | Colors cannot be changed at all, and there is no way to make the radar see-through. | Palettes, warning colors and satellite colors are constants (`colors.ts:44`, `alerts.ts:7-15`, `satellite-colors.ts:12`). The lookup table was cached under a name with no palette in it (`radar-layer.ts:213`). The shader had no opacity (`shaders.ts:18`). | The Colors panel (Part 2 of the work). | large | Yes: `6dec0a2` |
+| D2 | The legend labels only its two ends, and is drawn evenly by value. | `legend.ts:46-54`. Rain: the first five of ten colors share 14 of 170 pixels, 6 of 70 with eight maps. In the Simple view it says "5 ... 80 dBZ" while the reading says "Heavy rain or snow". | Values along the bar, evenly spaced by legend value, from the same palette as the map. Step names in the Simple view. | medium | Yes: `6dec0a2`, `8f8691c`, `59e1615` |
+| D3 | Most palettes get darker as the weather gets stronger, the code says the opposite, and no test looks. | L\* of reflectivity: 84 at 42 dBZ, 44 at 64 dBZ. Simulated red-green color blindness: 64 dBZ against 19 dBZ, distance 2.1. Comment at `colors.ts:43`. | Correct the comment. Add color-blind friendly palettes whose lightness only rises, with a test that measures it. | medium | Partly: `6dec0a2`. The comment is true now, a test measures lightness, and each product has a built-in palette whose lightness rises all the way. The usual palette still falls after 42 dBZ. |
+| D4 | Warning outlines have the colors of what lies under them, and green means both flash flood and rain. | See "three things" above. Marine against 49 dBZ: 5. Snow squall against velocity: 3. | New outline colors that stay at least 15 away from every built-in default palette, the old ones kept as a "Traditional" set, and a hint in the Colors panel when an outline is hard to see. | small | Yes: `6dec0a2`, `465cccd`, `6c0d653` |
+| D5 | The Mac slowdown cannot be diagnosed from the app. | No use of `runningUnderARM64Translation`, of the graphics status or of any frame time in `src`, `e2e` or `scripts`. `map.ts:68` takes MapLibre's defaults. | Say so on screen when the Intel build runs on an Apple chip, and when graphics run in software. Measure frame time and show it in About. | medium | Partly: `296302d`. The app now says what it runs on and measures frames. No Mac was at hand, so the cause is still unknown. |
+| D6 | The Warnings panel covers 11 event names and never says so. | `alerts.ts:6-16`. On the live feed that night 772 alerts were active, 171 were asked for, and 173 of the rest had names ending in "Warning" (blizzard, winter storm, high wind, gale and so on). | One fixed line in the panel and in About: which kinds are shown, which are not, and where to look for those. | small | Yes: `6ee8839`, `1306efe` |
+| D7 | The Simple view says more than the data knows. | `catalog.ts:105`: "Wind 45 mph toward the radar", though the radar sees only the part along the beam. 0 m/s reads "Wind 0 mph away from the radar". -20 dBZ reads "Very light, may not reach the ground", though it is often not weather at all. | Reword: "Moving toward the radar at 45 mph", with a note that wind across the beam does not show; "no movement toward or away" near zero; allow for "not weather" at the weak end. | small | Yes: `2443500` |
+| D8 | The map says "Hail 0.50 in" when the radar said under 0.50 in. | `storm-layer.ts:29` ignores `hail.under`, which `storm-view.ts:62` uses. | Print "Hail under 0.50 in". | small | Yes: `bd33670` |
+| D9 | After the PC sleeps, ended warnings can stay on the map as if in effect. | `alert-panel.ts:60` goes by a clock that pauses during sleep (`steady-time.ts:37`). | Count the time slept. Draw an outline that may have ended differently and keep it out of the count. | medium | Yes: `b973ca4`, `c98c50c` |
+| D10 | Hookline's own velocity is never compared with the radar's own. | `scripts/check-accuracy.ts` compares reflectivity only. The decoder for the radar's own unfolded velocity exists (`level3/digital.ts:72`). | Extend the script: share of gates within 2 m/s, and share off by a whole wrap. | medium | Yes: `5c342e0`. It found a new fault: see Part E. |
+| D11 | One failed read of `settings.json` wipes every other setting. | `store.ts:5-10` turns any error into "no file"; `store.ts:26` then writes only the one changed entry. Reproduced with one busy read: the view and the accepted disclaimer were gone. | Treat only a missing file as empty. Otherwise try again, then refuse to write. Keep a damaged file as `settings.json.bad`. | small | Yes: `c0477c1` |
+| D12 | The number on the Warnings button, and its tornado color, are for the whole country. The list is not by distance. | `alert-panel.ts:83-87`. That night the button said 8 for a radar in Oklahoma; the nearest of the 8 was 1,400 km away. | Count and list what is within reach of the chosen radar first, then "elsewhere". | medium | Yes: `9715f99`, `b1498be`, `8b815b9` |
+| D13 | Warnings that have not started yet are shown as in effect. | `alerts.ts:70-103` never reads `onset`. On the live feed 40 of 151 kept warnings started later, up to 36 hours later. | Read the start, say "Starts Sat 1:00 PM". | small | Yes: `e5ead5a`, `b2ec663` |
+| D14 | Flood warnings are hidden at the start, the count gives no hint, and the choice is forgotten. | `alert-panel.ts:39` and `:83`. Live: 151 kept, the button said 8. | Say how many are hidden. Save the choice. | small | Yes: `592777b`, `79516ef` |
+| D15 | A warning list up to 3 minutes old looks current, and never shows when it was updated. | `alert-panel.ts:7`, `LATE_MS = 180_000`. | Always show "Updated 8:31 PM". Speak up after two missed checks. | small | Yes: `9e479e1` |
+| D16 | The reading speaks where the map draws nothing. | `colors.ts:166`: values under the lowest shown value are not drawn, yet a blank patch reads "Very light, may not reach the ground". | Say "too weak to be drawn" (Simple) or "(not drawn)" (Full), from the palette in use. | small | Yes: `aa2dd6d`, `cbb9127` |
+| D17 | Values past the end of a palette take the end color, and the legend does not say so. | `colors.ts:146-147`. 90 m/s looks like 60 m/s. | Mark the ends of the legend "or more" and "or less" where data can go further. | small | Yes: `8f8691c`, `59e1615` |
+| D18 | The fastest winds toward and away fade to nearly the same white. | Ends `#e3f8ff` and `#fff3dc` (`colors.ts:29-30`): distance 19 at 60 m/s, against 104 at 30 m/s. The test stops at 45 m/s. | Keep the hue at both ends, and test the whole range. | small | Yes: `6edcaa8`, `0a1d7fc` |
+| D19 | Recovery after a lost connection is slow, and the alarm outlives the outage. | `radar-service.ts:194` waits up to 5 minutes; nothing tells the main process that the connection is back. | Pass the page's "online" on. Clear the alarm when data arrives. | small | Yes: `28df0bd`, `0f94f8f` |
+| D20 | Each new picture is scanned three times on the window's thread. | `radar-layer.ts:209`, `main.ts:115`, `legend.ts:14` use slow loops: 12 ms against 1 ms for one sweep, measured. | Plain indexed loops. | small | Yes: `f0219fc` |
+| D21 | Each step of a loop rewrites every map's heading N+1 times. | `main.ts:420-423` and `:491`; time formatting builds a new formatter each time (`main.ts:111`). 144 formats a step with 8 maps. | Describe once per step. Keep the formatters. | small | Yes: `d981d63` |
+| D22 | Help can only be read for the product already chosen. | `controls.ts:44-48` closes the menu on choosing; `main.ts:541` shows the active product's help only. | Show the help of the product under the pointer or the keyboard. | small | Yes: `5227a07` |
+| D23 | A first start is a dark map of gray rings with one line of small gray text. | `index.html:48`; `main.ts:426` returns before any message. | A sentence in the middle of the map: "Click a circle to choose a radar". | small | Yes: `7b094e3` |
+| D24 | The storm list and the storm labels ignore the Simple view. | No use of `simple` in `storm-panel.ts`, `storm-layer.ts` or `storm-view.ts`. It says "TVS", "dBZ", "VIL". | Plain words in the Simple view. | medium | Yes: `34c5e6a`, `628c739`, `7f271ba` |
+| D25 | No time on screen names its zone, and there is no UTC. | `main.ts:631`, `:111`, `loop-bar.ts:5`, `alert-panel.ts:11`, `storm-panel.ts:112`. | Add the short zone name everywhere. A UTC switch in the Full view. | medium | Yes: `cc246f5`, `7b81414` |
+| D26 | No choice of units; storm movement is rounded to eight compass words. | `catalog.ts:77`, `storm-view.ts:54`, `motion.ts:28`. | A units setting (mph, kt, m/s; mi, km, nmi). Degrees and knots in the Full view. | medium | Yes: `90a6934`. The full view chooses mph, kt or m/s and mi, km or nmi; storm movement there reads "from 250° at 35 kt". The simple view keeps mph, miles and compass words. |
+| D27 | Storm-relative velocity always removes the average of all storms. | `main.ts:308`, `motion.ts:13-19`. With one right-moving storm among four, the error is 9 m/s. | "Use this storm's movement" in the storm list, and a typed movement. | medium | Yes: `50ea694` |
+| D28 | Most of what the user sets is forgotten at the next start. | Only the radar, the disclaimer and five view fields are saved (`api.ts:55-64`). Tilt, loop speed and length, hidden warning kinds, storm switches and the map position are not. | Save them, each under its own key. | medium | Yes: `79516ef`, `38c61e9` |
+| D29 | Loading a loop unpacks every scan whole for one tilt, and again for each tilt change. | `decode-worker.ts:63-67`, `loop-service.ts:162`. 1.2 seconds of CPU a scan, measured. | Unpack only the records of the wanted tilt. | medium | Yes: `a71c25e` |
+| D30 | Several maps copy the whole picture many times a frame. | `radar-layer.ts:127-156`: two readbacks, then two full copies and a canvas copy per map. Not measured on a Mac. | Measure first. Then reuse the textures and skip the copy for the map under the pointer. | medium | Partly: `2e8d22e`. The textures are made once. Not measured on a Mac. |
+| D31 | A loop is held twice in memory, and the main copy is mostly pictures nobody asked for. | `loop-service.ts:145-151`: asking for one measurement stores all six. An 80-scan loop keeps reflectivity for 44 scans only. | Store what was asked for. | medium | Yes: `f562979` |
+| D32 | Every circle of a live scan sends and uploads every map again. | `radar-service.ts:138` gives each circle a new id; `main.ts:673` treats it as a new scan. | Skip pictures whose sweep did not change. | medium | Partly: `bbf3223`. An unchanged picture is left alone on the page. It is still sent from the main process. |
+| D33 | "mi from the radar" is the length along the beam, not over the ground. | `sample.ts:20`, `main.ts:561`. Two maps side by side can disagree. | Show the ground distance. | small | Yes: `a6e92f3` |
+| D34 | Hail words start just under the sizes they name, with no source. | `catalog.ts:107`: 25 mm is "Quarter-size" but reads 0.98 in. | Use the real sizes and cite the NWS chart. | small | Yes: `e5e06a0`, `b77ee43` |
+| D35 | "Cloud top" is stated as fact below -40 °C. | `satellite-colors.ts:76`; the app's own help says cold ground can look like cloud. | "Likely cloud top". | small | Yes: `6098e2a` |
+| D36 | "Tilt" is never explained. The Simple legend said "dBZ" and "Range folded". | `controls.ts:120`; `index.html:55`. | One sentence in the tilt menu. Plain words on the Simple legend. | small | Yes: `10cce63`, `0ffbe57`, `ce11198` |
+| D37 | The help says "Yellow is heavy", but the reading calls yellow "Steady". | `catalog.ts:27` against `catalog.ts:104`. | Take the color words out of the help; the legend now names the steps. | small | Yes: `cd150a1` |
+| D38 | Keys are listed only deep in About, and the map-count button says "1x". | `index.html:34`, `:68-75`. | "1 map". Keys in tooltips and beside the first six products. | small | Yes: `58a4337` |
+| D39 | Failed picture loads are tried again every 5 seconds for ever. | `player.ts:328`, `pictures.ts:80`: 2,080 failed loads a minute with a 40-scan loop offline. | Double the wait each time, up to a minute. | small | Yes: `8817449` |
+| D40 | Outlines of now lie on past scans with no note on the map. | The sentence exists only inside the panel (`alert-panel.ts:115`). | A short notice while a past scan is shown. | small | Yes: `9879722` |
+| D41 | Up to 2 GB of scans are kept on disk with no age limit, notice or control. | `level2.ts:14`, `:268-272`. | A smaller limit, an age limit, and a line in About with a button to clear. | medium | Yes: `f25a2ef`, `372227b`, `ce056af`, `908c011` |
+| D42 | Correlation paints ordinary rain in the colors that mean heavy rain next door. | CC 0.98 against 51 dBZ: distance 1.2. | A second built-in palette for correlation that keeps its bright colors for the low values that matter. | small | Yes: `6dec0a2` ("Low values stand out") |
+| D43 | A radar cannot be chosen by typing, and few things have keys. | `sites.ts:98-103`; `controls.ts:11`. | A search box for an ID or a name. More keys. | medium | Yes: `cfe410a`, `61ad014` |
+| D44 | Loop controls are three named speeds, four lengths and a fixed pause. | `loop-bar.ts:3`, `player.ts:10-15`. | Frames per second, and a hold on the newest frame in seconds. | medium | Yes: `f45a7d2` |
+| D45 | The storm list is not a table. | `storm-panel.ts:126-150`. | A sortable table in the Full view. | medium | Yes: `bd7611e` |
+| D46 | Raw velocity never says its limit. | The limit is known per beam (`types.ts:41`) and never shown. | Add it to the Full reading. | medium | Yes: `c0bf409` |
+| D47 | A downloaded scan waits for the disk before it is decoded. | `level2.ts:101`; each save reopens every cached file. | Decode first, save in the background. | small | Yes: `44ca281`, `0c5e5b0` |
+| D48 | One window test fails in the hour after midnight. | `e2e/sky.spec.ts:86` expects a time without a date; a picture from "62 minutes ago" then has yesterday's date. Failed 3 of 3 at 12:58 AM. | Accept the date. | small | Yes: `9d8c0cd` |
+| D49 | Echo under 5 dBZ can never be shown. | `colors.ts:20`. | "Lowest value shown" in the Colors panel. | small | Yes: `6dec0a2` |
 
 ### Large items, listed and not started
 
@@ -161,6 +161,181 @@ few hours and several files, **large** is a day or more. File and line numbers a
 | L2 | One settings store for every fixed cut-off (storm strength, age limits, line widths, lightning fade, map style). | About thirty constants in a dozen files, each needing a default, a check and a control. |
 | L3 | Watches, county-based warnings, sounds and notifications. | This is phase 4 of the plan. Until then the panel has to say plainly what it leaves out (D6). |
 | L4 | Keeping loop pictures on the graphics card, and one framebuffer per map. | A redesign of the drawing layer. It should follow a measurement on a Mac (D5, D30), not come before it. |
+
+## E. After the work
+
+Written on December 25, 2026, against the branch `review-and-colors`: more than 140 commits on top of
+`d40b1e0`, one fix per commit, each with a test. Nothing was pushed, published or released. The
+"Done" column of Part D names the commits of each item.
+
+How the work was checked: every group of fixes was read by a second reviewer who did not write it
+and whose job was to find faults. Those reviews found more faults in the new code: 19 in the second round of fixes, 7 in the units,
+23 on the Mac side, and 17 more in the fixes for those. They were fixed too, each again with a
+test, apart from the ones listed below as left for the owner. Findings that a second reader could
+refute were dropped.
+
+### Checks at the end
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Clean. |
+| `npm test` | 2,029 of 2,029 passed, in 89 files. 0.1.0 had 752 in 57. |
+| The same unit tests on a copy with Mac line endings, in the time zones UTC, Tokyo, St. John's and Auckland | 2,020 of 2,020 passed in each. GitHub's Macs run in UTC with those line endings. |
+| `npm run e2e` (window tests, hidden window) | 217 passed, none failed, 1 skipped (it needs the packaged app, see the next row). 0.1.0 had 139 passed, 1 failed. An earlier full run on this branch had 1 failure, which was a real fault: a menu could open outside a window that had been made narrower. Fixed in `b6c47b8`. |
+| The packaged Windows app on live radar (`e2e/packed.spec.ts`) | Passed. It drew live radar with 4 maps, then with 4 maps and with 1 map at pixel ratio 2 (2880 x 1640 pixels), at 60 to 62 frames a second on this PC. The path for a computer without a graphics card passed 3 times of 3. |
+| `node scripts/check-accuracy.ts` on live data | Reflectivity: 30,727 of 30,727 gates at KBOX and 49,821 of 49,821 at TJUA within 1 dB. Velocity, new: 99.95% of 355,376 gates at TJUA and 98.67% of 59,696 gates at KBOX within 2 m/s of the radar's own unfolded velocity; the rest are off by whole wraps. |
+| Pictures of the real app | 55 pictures on live data from KBOX and 55 from TJUA (San Juan), by `scripts/review-shots.ts`. No page errors. First picture 6.5 seconds after the start at KBOX, as before (6.6). KBOX had no storms on the afternoon of the 25th, so the storm table, the storm list and storm-relative velocity were photographed at TJUA, which had 12. A chosen set is in `docs/review/after/`; files that begin with `tjua-` are from San Juan. |
+
+### What changed, in plain words
+
+**Colors (Part 2 of the work).** A Colors panel in both views. In the simple view the colors have
+names ("Heavy rain or snow") and a click changes one. In the full view the color points have exact
+values and can be added, moved and removed. Each product has built-in palettes, among them
+color-blind friendly ones whose lightness only rises. The radar can be made see-through. Warning
+outlines and the satellite picture have colors of their own. Everything is kept over a restart,
+shows on the map and on the legend at once, and can be undone. Color table files (`.pal`) can be
+imported and exported, and come back with the same colors. Proof:
+`docs/review/after/tjua-colors-simple-heavy.jpg` (heavy rain made pink in the simple view, on the
+map and on the legend), `docs/review/after/colors-full.jpg`, and the window tests in
+`e2e/colors.spec.ts`, which restart the app and read the colors off the map.
+
+**Reading the map.** Legends have values along the bar, or words in the simple view, and say "or
+more" where data can go past the end. Every time names its zone, and the full view can write UTC.
+The full view chooses its units. The reading under the pointer gives the ground distance, says
+when a value is too weak to be drawn, and gives the speed limit of raw velocity. The words of the
+simple view no longer claim more than the radar knows ("Moving toward the radar at 45 mph").
+
+**Beginners.** A first start says what to do. "Tilt" is explained. The help of a product can be
+read before choosing it. The storm list and the storm labels use plain words in the simple view.
+
+**Experts.** Knots, m/s, km and nautical miles. Storm movement as "from 250° at 35 kt". A storm
+table that sorts by any column. Storm-relative velocity with one chosen storm's movement or a
+typed one. Frames per second and a hold time for loops. A radar chosen by typing. Keys for the
+next map, the newest scan, the panels and lightning.
+
+**Warnings.** The panel says which kinds it shows and which it leaves out. It counts and lists
+what is near the chosen radar first. It says when a warning has not started, how many are hidden,
+and when the list was last updated. After the computer slept, an outline that may have ended is
+drawn differently and not counted. A notice on the map says when the outlines of now lie on a
+past scan.
+
+**Speed and memory.** A loop reads only the tilt on screen, holds only what was asked for, and
+changes product from memory. The slow loops over each new picture are plain ones now, and a
+loop step writes each heading once. The radar textures are made once per map and not per frame.
+
+**Not losing things.** One unreadable settings file no longer wipes the others. The tilt, the
+loop settings, the units, the panels' choices and the place of the map are kept. A lost
+connection is noticed at once when it is back. Failed loads wait longer each time. Saved scans
+stop at 500 MB and two days, and About shows and clears them.
+
+**The Mac.** See its own section below.
+
+### Before and after
+
+| Before | After | What to look at |
+|---|---|---|
+| `before/full-REF.jpg` | `after/full-REF.jpg` | The legend: two numbers became ten. The time names its zone. The bar has the loop's speed and hold, and "1 map" where it said "1x". |
+| `before/simple-REF.jpg` | `after/simple-REF.jpg`, `after/tjua-simple-REF.jpg` | The simple legend says Light, Steady, Heavy where it said "5 ... 80 dBZ". |
+| `before/full-RAINT.jpg` | `after/full-RAINT.jpg` | The rain legend gives each amount the same room. |
+| `before/full-CLASS.jpg` | `after/colors-warnings.jpg`, `after/full-CLASS.jpg` | Flash flood outlines are cyan and no longer the green of "Rain". No flash flood warning was in effect on the afternoon of the 25th, so the new color is shown in the Colors panel and not on a live outline. |
+| `before/full-maps-8.jpg` | `after/full-maps-8.jpg` | Eight legends that can be read. |
+| `before/warnings.jpg` | `after/warnings.jpg` | Which kinds are shown, what is near and what is elsewhere, and when the list was updated. |
+| none | `after/tjua-storms-table.jpg` | 12 real storms as a table, in knots, nautical miles and UTC. |
+| none | `after/tjua-full-SRV.jpg` | The heading says whose movement was taken out: "from 58° at 24 mph, average of 11 storms". |
+| none | `after/search.jpg`, `after/units-reading.jpg`, `after/loop.jpg` | Typing a radar's name; a reading in nautical miles and UTC; a loop with its speed. |
+
+### Scores again
+
+The same scale. Where a score did not move, that is said.
+
+| | Before | After | Why |
+|---|---|---|---|
+| Accuracy | 6 | 7 | The words now match what the radar knows (D7, D8, D16, D33, D34, D35), and the ends of the legends say when data goes further (D17, D18). Velocity is now compared with the radar's own, and that found a fault that is **not fixed**: at long range Hookline unfolds some gates the radar's own does not, up to 1.8% of the lowest tilt at KENX and 1.3% at KBOX today. KDP, VIL and echo tops made by Hookline are still unproven in strong storms. |
+| Speed | 4 | 5 | Real gains in loops (D29, D31) and in small things (D20, D21, D47). On this PC a single product draws as fast as before (16 to 640 ms, the slow ones are downloads), and the packaged app held 60 frames a second with a Retina-size canvas. But the score was low because of the Mac, and **the Mac is still not measured**. What changed is that the app now says what it runs on and how fast the map moved, so the next report from a Mac will name the cause. Several maps still copy the picture more often than needed (D30 partly, L4). |
+| Readability | 5 | 7 | Legends, time zones, outline colors and the color-blind palettes. The usual palette still gets darker above 42 dBZ (D3 is only partly done: the honest palettes are a choice, not the start). Nothing was seen by eye in a visible window or with a Mac's fonts. |
+| Ease for beginners | 6 | 7 | D22, D23, D24, D36, D37, D38 and the simple Colors panel. No beginner has tried it; this is judged from the screens. The simple view still shows six products whose pictures need explaining. |
+| Depth for experts | 5 | 7 | D25, D26, D27, D43, D44, D45, D46. Still missing: a tilt, a radar or a place per map (L1), cross sections, and everything in phases 4 to 10 of the plan. |
+| Customization | 2 | 6 | Colors, opacity, units, UTC, loop speed, and everything remembered. Not yet: the fixed cut-offs for storms and ages, line widths, the map's own style, text size (L2). |
+| Warnings | 5 | 6 | D6, D9, D12, D13, D14, D15, D40: the panel is honest about what it covers and how fresh it is. It still has no watches, no county-based warnings, no sound and no notification (L3), and a tornado or severe thunderstorm outline was again only seen in tests: none was in effect anywhere on the 25th. |
+| Reliability | 7 | 7 | More is guarded (D11, D19, D39, D41, quitting, saving) and far more is tested: 752 unit tests became 2,029 and 141 window tests became 218. It stays at 7 because the branch is more than 140 commits of new code that no person has used yet, none of it has run on a Mac, sleep and wake were only tested with a faked clock, and under heavy load a hidden test window sometimes died on this PC ("worker process exited unexpectedly", code 3221226505) for a reason that was not found. |
+
+### What is still weak
+
+1. **The Mac is unproven.** See below.
+2. **Velocity unfolding at long range** differs from the radar's own in up to about 2 of 100 gates. `scripts/check-accuracy.ts` now reports it. Not fixed: the radar's own is an estimate too, and it needs a careful look at which one is right.
+3. **The usual reflectivity palette** still breaks the rule that stronger is lighter. Changing the starting colors of the app is a choice for the owner.
+4. **Live scans** still send every picture again for each new circle from the main process (D32 partly).
+5. **Several maps** still cost more per frame than they should (D30 partly, L4).
+6. **A hidden test window sometimes dies** when many tests run at once on this PC. It was seen four times during this work, each time while other test runs were going on at once, and never in a full run by itself. Not understood.
+7. **`describeNone`** ("The radar gave no movement for storm A1 at this scan") is also shown when that scan's storm file is only missing. Small, found late, not changed.
+8. **KCBW**, the one radar in the accuracy check that never answered, was never compared.
+
+### What could not be checked
+
+- **A Mac**, in any way. Not the app, not the tests, not the fonts.
+- **A visible window.** All tests and pictures used the hidden one. Hover, the system's color picker and the file windows for `.pal` files were not seen.
+- **The Windows installer.** Not run by this review. (The owner has 0.1.0 installed, so it has run at least once.)
+- **Severe weather.** No tornado, severe thunderstorm or flash flood warning was in effect on the afternoon of the 25th, and no storm had hail or rotation.
+- **Real sleep and wake.** Only with a faked clock.
+- **The changes to the GitHub workflow.** They run only on GitHub.
+- **A real person** who is a beginner, color-blind, or a forecaster.
+
+### The Mac
+
+No Mac was at hand, so this part is reasoning and preparation, not proof.
+
+*Why it was slow.* Reading the drawing code found no path that is slow on Apple graphics with one
+map: nothing is read back from the graphics card, nothing repaints without a reason, and the
+textures are ordinary. That leaves two causes that can make one map move at one frame a second:
+the Intel file running translated on an Apple chip, or the map being drawn without the graphics
+card at Retina size. Neither is proven.
+
+*What was done about it.*
+- The app says on the map when the Intel file runs on an Apple chip, and when no graphics card draws.
+- About ends with a line for bug reports: system, chip, what draws the map, Chromium's graphics status, the screen, the size of the map, power and heat, and how fast the map last moved, with how long the page itself worked. That line tells the causes apart. `docs/mac-check.md` says how to read it.
+- The map and the color bars follow a change of the screen's pixel ratio.
+- A Mac menu bar, a dark title bar, settings saved on every way of quitting with a limit of three seconds, and a font for numbers that exists on a Mac.
+- The README gives the first-open steps for current macOS and names macOS 13 as the oldest that works.
+- The build on GitHub's Macs can now open the finished app in a shown window at Retina sharpness and print that line, and opens the `.dmg` itself. Both steps are new and cannot stop a release.
+
+*What was checked from Windows.* The unit tests pass with Mac line endings in four time zones. No
+file name differs from its import by letter case. Four reviewers then read the branch for anything
+that passes on Windows and would fail or misbehave on a Mac. They found no unit test that
+would fail there, nothing wrong in the times or the languages, and nothing in the menus, the keys,
+the quitting or the fonts. They found three things. Nothing was prepared for the next version: done
+since, see below. The test on GitHub's Intel Mac needs the radar KMHX to be on the air: unchanged,
+and "Re-run failed jobs" gets past it. And one disputed point: a first window of 1440 by 900 is
+taller than the free screen of a 13- or 14-inch MacBook, so the bar might open behind the Dock.
+The second reader thinks that macOS cuts such a window to fit by itself. The first window is now
+sized to the free screen anyway (`2c53225`), which is certain to help a narrow screen and a small
+Windows laptop.
+
+*What has to happen on a Mac.* `docs/mac-check.md` is the list: read the line, run the tests, look
+at twelve things by hand.
+
+### Left for the owner
+
+Not started, because each is large, changes the release, or is a choice:
+
+- **L1 to L4** in Part D.
+- **One Mac download for both chips** (a universal build). It would end the wrong-file mistake for good, and makes the file about twice as large. The packaging tool can do it without a new library.
+- **A larger largest canvas** for 5K and 6K screens. Today one map on such a screen is drawn a little less sharp than the screen.
+- **The Mac icon's size**, which fills more of its square than Apple's icons do and so looks larger in the Dock. And Zoom In and Zoom Out in the Mac's View menu: left out, because each step makes a sharp screen draw many more pixels and the zoom is remembered.
+- **Running the window tests on GitHub's Macs.** Today only the finished app's test runs there.
+- **The settings folder on a Mac disk that tells capitals apart.** The app is now named "Hookline" with a capital letter. On such a disk (rare) 0.1.0's settings are not found. About six lines would look in the old folder.
+- **Velocity unfolding at long range** (above).
+- **The release itself.** The branch is prepared for 0.2.0 by one commit (`4130ab6`): the number, the notes in `docs/releases/0.2.0.md` and the README. Nothing is tagged. A tag without its notes now fails in the first step of its build and not in the last (`04f30dd`), and `tests/release.test.ts` fails when the number, the notes and the README disagree.
+
+### Choices that could well be made the other way
+
+- Flash flood outlines are cyan now; the old colors are the "Traditional" set.
+- The ends of the velocity palette keep their hue and no longer fade to white.
+- Saved scans stop at 500 MB and two days (0.1.0 kept up to 2 GB for ever).
+- The full view starts in mph and miles, not knots.
+- Storm movement in the full view is always "from N° at ...", as wind is written. The simple view keeps "toward the northeast".
+- m/s keeps one decimal. A typed storm speed stops at 230 mph, 200 kt or 102 m/s.
+- The simple view has no units choice and no UTC.
+- Quitting waits at most three seconds for the settings to be written.
 
 [rs-store]: https://apps.apple.com/us/app/radarscope/id288419283
 [rs-dtn]: https://www.dtn.com/radarscope-4-0/

@@ -213,6 +213,59 @@ async function colors(app: ElectronApplication, page: Page): Promise<void> {
   await setSimple(page, false)
 }
 
+/** What came after the first review: search, units, UTC, the storm table and a loop. Each is skipped by a version of the app that has none. */
+async function newer(app: ElectronApplication, page: Page): Promise<void> {
+  const snap = async (file: string, what: string) => {
+    await page.waitForTimeout(900)
+    await save(app, page, file)
+    shots.push({ file, view: 'full', what, ...(await describe(page)) })
+    console.log(file)
+  }
+  const has = async (id: string) => (await page.getByTestId(id).count()) > 0
+  await pick(page, 'REF')
+  await settle(page, 'REF')
+  if (await has('site-search')) {
+    await page.getByTestId('site-open').click()
+    await page.keyboard.type('bos')
+    await snap('search.jpg', 'Choosing a radar by typing a part of its name')
+    await page.keyboard.press('Escape')
+  }
+  if (await has('speed-kt')) {
+    await page.getByTestId('product-open').click()
+    await page.getByTestId('speed-kt').click()
+    await page.getByTestId('distance-nmi').click()
+    if (await has('mode-utc')) await page.getByTestId('mode-utc').click()
+    await snap('units-menu.jpg', 'The product menu with knots, nautical miles and UTC chosen')
+    await page.keyboard.press('Escape')
+    await page.mouse.move(520, 330)
+    await snap('units-reading.jpg', 'The reading under the pointer and the times, in the chosen units and in UTC')
+  }
+  await page.getByTestId('storms-open').click()
+  if (await has('storms-as-table')) {
+    await page.getByTestId('storms-as-table').click()
+    await snap('storms-table.jpg', 'The storms as a table, in the chosen units')
+    await page.getByTestId('storms-as-list').click()
+  }
+  await page.getByTestId('storms-open').click()
+  if (await has('loop-play')) {
+    await page.getByTestId('loop-play').click()
+    // The note says 'Loaded 3 of 10' while scans are still being read, and the loop's span once all are there.
+    await page.waitForFunction(() => { const note = document.querySelector('[data-testid="loop-note"]')?.textContent ?? ''; return note !== '' && !/^Loaded|^Finding/.test(note) }, null, { timeout: 90_000 }).catch(() => {})
+    await page.waitForTimeout(4000)
+    await snap('loop.jpg', 'A loop of past scans playing, with its speed and length')
+    await page.getByTestId('loop-play').click()
+    if (await has('loop-live')) await page.getByTestId('loop-live').click().catch(() => {})
+  }
+  if (await has('speed-mph')) {
+    await page.getByTestId('product-open').click()
+    await page.getByTestId('speed-mph').click()
+    await page.getByTestId('distance-mi').click()
+    if ((await page.getByTestId('mode-utc').getAttribute('aria-pressed')) === 'true') await page.getByTestId('mode-utc').click()
+    await page.keyboard.press('Escape')
+  }
+  await settle(page, 'REF')
+}
+
 await mkdir(out, { recursive: true })
 const profile = await mkdtemp(join(tmpdir(), 'hookline-shots-'))
 const all = CATALOG.map((p) => p.id)
@@ -237,6 +290,7 @@ try {
   await products(app, page, 'full', all)
   await extras(app, page)
   await colors(app, page)
+  await newer(app, page)
   await panes(app, page, 'full')
   await setSimple(page, true)
   await page.getByTestId('product-open').click()
