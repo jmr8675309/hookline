@@ -19,3 +19,16 @@ export function graphicsDoubts(about: readonly string[]): string[] {
     return []
   })
 }
+
+/** True when the line gives a speed and not "not measured yet". */
+export const hasSpeed = (line: string): boolean => /frames a second/.test(line)
+
+/**
+ * Says so when the speed of a reading can be an older one. `before` is the line as it was before the
+ * map was moved for this reading. The app's meter forgets old frames only when a new one comes
+ * (FrameMeter in src/core/system.ts), so a speed that was there before stays when the map then does
+ * not move. Null when the speed is this reading's own, or when there is none.
+ */
+export function olderSpeedNote(before: string, after: string): string | null {
+  return hasSpeed(before) && hasSpeed(after) ? 'The map had already moved before this reading, so this speed can be the one from then.' : null
+}

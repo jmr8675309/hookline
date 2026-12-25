@@ -2,7 +2,7 @@ import { _electron, expect, test, type ElectronApplication, type Page } from '@p
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HooklineApi, ScanInfo } from '../src/shared/api'
-import { graphicsDoubts, isBugReportLine } from './bug-report-line'
+import { graphicsDoubts, isBugReportLine, olderSpeedNote } from './bug-report-line'
 import { freshProfile } from './launch'
 
 // Opens the finished app, not the code, on live data. HOOKLINE_APP is the path of its program file.
@@ -20,7 +20,11 @@ const file = (ending: string) => join('test-results', `finished-app${shown ? '-s
 
 /** How long finding out how the app draws may take. What is not known by then is left out. */
 const TELL_MS = 120_000
-/** The app averages its speed over the last five seconds of moving (FrameMeter in src/core/system.ts). Longer than that, so that one reading holds one setup only. */
+/**
+ * The app averages its speed over the last five seconds of moving (FrameMeter in src/core/system.ts).
+ * Longer than that, so that a reading in which the map moves holds one setup only. The app keeps its
+ * last speed for as long as its page lives, so the page is loaded anew before each later reading.
+ */
 const MOVE_MS = 5600
 
 interface Told {
@@ -44,26 +48,39 @@ async function moveMap(page: Page): Promise<void> {
   }
 }
 
-/** The line in About that says how this copy runs, with the number of maps and of pixels it was read with. */
-async function aboutLine(page: Page): Promise<{ setup: string; line: string }> {
-  await moveMap(page)
+/** The line in About that says how this copy runs, as it is now. */
+async function aboutLine(page: Page): Promise<string> {
+  await page.getByTestId('about-open').click()
+  const line = (await page.getByTestId('about-system').innerText()).trim()
+  await page.getByTestId('about-close').click()
+  return line
+}
+
+/** The number of maps and of pixels that a reading is taken with. */
+async function setupOf(page: Page): Promise<string> {
   const maps = (await page.getByTestId('panes-open').innerText()).trim()
   const pixels = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')
     return `window ${innerWidth} x ${innerHeight} at pixel ratio ${devicePixelRatio}, one map drawn with ${canvas?.width} x ${canvas?.height} pixels`
   })
-  await page.getByTestId('about-open').click()
-  const line = (await page.getByTestId('about-system').innerText()).trim()
-  await page.getByTestId('about-close').click()
-  return { setup: `${maps}, ${pixels}`, line }
+  return `${maps}, ${pixels}`
 }
 
 const drawnAgain = (page: Page) => expect(page.getByTestId('pane-0')).toHaveAttribute('data-drawn', /\|REF\|/, { timeout: 60_000 })
 
+/** Loads the page anew, which starts the app's speed meter anew, and waits for the radar over the satellite picture. */
+async function afresh(page: Page): Promise<void> {
+  await page.reload()
+  await page.locator('body[data-ready="true"]').waitFor({ timeout: 30_000 })
+  await drawnAgain(page)
+  await expect(page.getByTestId('heading-0')).toContainText('over infrared', { timeout: 40_000 })
+}
+
 /**
  * Finds out how this copy draws: what it was made for, what the graphics say, and the line for
- * bug reports with four maps, with four maps on a dense screen and with one map there. It only
- * measures: whatever cannot be read becomes a line that says so, and never a failed test.
+ * bug reports with four maps, with four maps on a dense screen and with one map there. Each of
+ * the three is read on a page that was just loaded, so that no speed is carried from one to the
+ * next. It only measures: whatever cannot be read becomes a line that says so, and never a failed test.
  */
 async function tell(app: ElectronApplication, page: Page, hasMap: boolean): Promise<Told> {
   const told: Told = { arch: null, lines: [], about: [] }
@@ -77,10 +94,14 @@ async function tell(app: ElectronApplication, page: Page, hasMap: boolean): Prom
     }
   }
   const measure = (what: string) => attempt(what, async () => {
-    const { setup, line } = await aboutLine(page)
+    // On a page that was just loaded the app has no speed yet. If it has one, that is said below.
+    const before = await aboutLine(page)
+    await moveMap(page)
+    const line = await aboutLine(page)
     if (!isBugReportLine(line)) throw new Error(`About says "${line}"`)
     told.about.push(line)
-    return `${setup}\n    ${line}`
+    const older = olderSpeedNote(before, line)
+    return [await setupOf(page), line, ...(older ? [older] : [])].join('\n    ')
   })
   const all = async () => {
     await attempt('Made for', async () => {
@@ -96,10 +117,7 @@ async function tell(app: ElectronApplication, page: Page, hasMap: boolean): Prom
     const dense = await attempt('Pixel ratio 2', async () => {
       const debug = await page.context().newCDPSession(page)
       await debug.send('Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 2, mobile: false })
-      await page.reload()
-      await page.locator('body[data-ready="true"]').waitFor({ timeout: 30_000 })
-      await drawnAgain(page)
-      await expect(page.getByTestId('heading-0')).toContainText('over infrared', { timeout: 40_000 })
+      await afresh(page)
       return 'set, and the radar is drawn again over the satellite picture'
     })
     await measure(dense ? 'On a dense screen' : 'After that')
@@ -107,7 +125,10 @@ async function tell(app: ElectronApplication, page: Page, hasMap: boolean): Prom
       await page.getByTestId('panes-open').click()
       await page.getByTestId('panes-1').click()
       await drawnAgain(page)
-      return 'chosen with the app\'s own button, and drawn'
+      // The app saves the choice. Without loading the page anew, a map that then does not move would still show the speed of four maps.
+      await afresh(page)
+      await expect(page.getByTestId('panes-open')).toHaveText('1 map')
+      return 'chosen with the app\'s own button, kept after the page was loaded anew, and drawn'
     })
     await measure(dense ? 'On a dense screen' : 'After that')
   }
