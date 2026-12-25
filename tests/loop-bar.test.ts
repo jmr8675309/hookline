@@ -22,24 +22,46 @@ describe('nearestSpeed', () => {
 /** As much of a menu as the bar uses. Like a real one, it tells of a change only when another option is picked. */
 class Choice {
   hidden = false
+  menu: Part | null = null
   constructor(public text = '', public value = '') {}
+  remove() { this.menu?.take(this) }
 }
 class Part {
   options: Choice[] = []
-  private chosen = 0
+  private chosen: Choice | undefined
   private listeners: { type: string; listener: () => void }[] = []
-  append(...options: Choice[]) { this.options.push(...options) }
-  get value(): string { return this.options[this.chosen]?.value ?? '' }
-  set value(value: string) { this.chosen = this.options.findIndex((o) => o.value === value) }
-  get shown(): Choice | undefined { return this.options[this.chosen] }
+  append(...options: Choice[]) {
+    for (const option of options) {
+      option.remove()
+      option.menu = this
+      this.options.push(option)
+    }
+    this.chosen ??= this.options[0]
+  }
+  take(option: Choice) {
+    this.options = this.options.filter((o) => o !== option)
+    option.menu = null
+    if (this.chosen === option) this.chosen = this.options[0]
+  }
+  get value(): string { return this.chosen?.value ?? '' }
+  set value(value: string) { this.chosen = this.options.find((o) => o.value === value) }
+  get shown(): Choice | undefined { return this.chosen }
   addEventListener(type: string, listener: () => void) { this.listeners.push({ type, listener }) }
+  private choose(option: Choice | undefined): void {
+    if (!option || option === this.chosen) return
+    this.chosen = option
+    for (const l of this.listeners) if (l.type === 'change') l.listener()
+  }
   /** What a click on an option of the open list does. */
   pick(text: string): void {
-    const at = this.options.findIndex((o) => o.text === text && !o.hidden)
-    if (at < 0) throw new Error(`No "${text}" in the list`)
-    if (at === this.chosen) return
-    this.chosen = at
-    for (const l of this.listeners) if (l.type === 'change') l.listener()
+    const option = this.options.find((o) => o.text === text && !o.hidden)
+    if (!option) throw new Error(`No "${text}" in the list`)
+    this.choose(option)
+  }
+  /** What a letter key does on the closed menu that has the focus: the next option whose word begins with it, also one that is not in sight. Seen in Electron 45 (Chrome 156) on Windows. */
+  press(letter: string): void {
+    const from = this.chosen ? this.options.indexOf(this.chosen) : -1
+    this.choose([...this.options.slice(from + 1), ...this.options.slice(0, from + 1)].find((o) => o.text.toLowerCase().startsWith(letter)))
   }
 }
 
@@ -81,6 +103,25 @@ describe('the speed menu of the simple view', () => {
     expect(t.kept).toEqual([{ loopPerSecond: named }])
     expect(t.pace.shown).toMatchObject({ text: name, hidden: false })
     expect(t.speed.value).toBe(String(named))
+  })
+
+  it.each([[17, 'f', 12], [30, 'f', 12], [1, 's', 3], [4, 's', 3], [5, 'n', 6], [7, 'n', 6]])('stays at the speed of the name when a loop of %d a second gets the letter %s again and again', (perSecond, letter, named) => {
+    const t = open(perSecond)
+    for (let times = 0; times < 3; times++) {
+      t.pace.press(letter)
+      expect(t.player.perSecond).toBe(named)
+    }
+    expect(t.kept).toEqual([{ loopPerSecond: named }])
+  })
+
+  it('has no option out of sight while a name is chosen, so that no key can pick one', () => {
+    for (const [, named] of LOOP_SPEEDS) expect(open(named).pace.options.map((o) => o.hidden)).toEqual([false, false, false])
+    const t = open(17)
+    expect(t.pace.options.map((o) => o.text)).toEqual(['Slow', 'Normal', 'Fast', 'Fast'])
+    t.pace.pick('Slow')
+    expect(t.pace.options.map((o) => o.text)).toEqual(['Slow', 'Normal', 'Fast'])
+    t.speed.pick('17 fps')
+    expect(t.pace.shown).toMatchObject({ text: 'Fast', value: '17', hidden: true })
   })
 
   it('goes from one unnamed speed to another without a name being chosen', () => {

@@ -114,6 +114,12 @@ test('what was set is there again after the app was closed at once and opened ag
   await again.keyboard.press('f')
   await expect(again.getByTestId('loop-speed')).toHaveValue('12')
   await expect(again.getByTestId('loop-pace').locator('option:checked')).toHaveText('Fast')
+  // The letter again changes nothing: nothing else in the menu begins with it, in sight or not. A second apart, so that the menu does not read "ff".
+  await again.waitForTimeout(1200)
+  await again.keyboard.press('f')
+  await again.waitForTimeout(300)
+  await expect(again.getByTestId('loop-speed')).toHaveValue('12')
+  await expect(again.getByTestId('loop-pace').locator('option')).toHaveText(['Slow', 'Normal', 'Fast'])
   await again.getByTestId('loop-pace').selectOption({ label: 'Slow' })
   await setSimple(again, false)
   await expect(again.getByTestId('loop-speed').locator('option:checked')).toHaveText('3 fps')

@@ -27,17 +27,23 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
   // The name itself is then not the chosen option, so picking it tells of a change: "Fast" sets the speed of Fast, also when a faster loop reads "Fast".
   const unnamed = new Option()
   unnamed.hidden = true
-  pace.append(unnamed)
+  /** The speed that the stand-in is in the menu for. Null while a name is chosen: it is taken out then, because a letter key picks by the word, also an option that is not in sight. */
+  let standsFor: number | null = null
+  const standFor = (perSecond: number | null) => {
+    if (perSecond === standsFor) return
+    standsFor = perSecond
+    unnamed.remove()
+    if (perSecond === null) return
+    unnamed.text = LOOP_SPEEDS.find(([, named]) => named === nearestSpeed(perSecond))![0]
+    unnamed.value = String(perSecond)
+    pace.append(unnamed)
+  }
   /** A speed between two names shows as the nearer name. */
   const showChoice = () => {
     const p = player()
     speed.value = String(p.perSecond)
     hold.value = String(p.holdS)
-    const nearest = nearestSpeed(p.perSecond)
-    if (nearest !== p.perSecond && unnamed.value !== String(p.perSecond)) {
-      unnamed.text = LOOP_SPEEDS.find(([, named]) => named === nearest)![0]
-      unnamed.value = String(p.perSecond)
-    }
+    standFor(nearestSpeed(p.perSecond) === p.perSecond ? null : p.perSecond)
     pace.value = String(p.perSecond)
   }
   showChoice()
