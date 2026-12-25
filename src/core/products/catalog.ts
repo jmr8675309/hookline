@@ -8,7 +8,7 @@ export interface ProductInfo {
   name: string
   /** What a newcomer would call it. */
   plain: string
-  /** One or two short sentences for someone who has never read a radar. */
+  /** One or two short sentences for someone who has never read a radar. Where it names colors, a test holds them to the palette and to the steps of the reading. */
   help: string
   /** The same for when someone has picked other colors, where `help` names the colors Hookline starts with. */
   helpOtherColors?: string
@@ -26,7 +26,7 @@ export const MAKERS: Record<ProductInfo['by'], string> = {
 }
 
 export const CATALOG: readonly ProductInfo[] = [
-  { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Yellow is heavy, red and purple are very heavy or hail.', helpOtherColors: 'How strongly rain, snow or hail echoes back. The colors are your own choice: the bar at the bottom of the map shows which is which.' },
+  { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Green is light, yellow is steady, orange is heavy, red is very heavy, purple is likely hail.', helpOtherColors: 'How strongly rain, snow or hail echoes back. The colors are your own choice: the bar at the bottom of the map shows which is which.' },
   { id: 'CLEAN', name: 'Velocity', plain: 'Wind', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind along the beam. Blue blows toward the radar, orange blows away from it. Wind blowing across the beam does not show, so the real wind can be stronger. Bright blue right beside bright orange can mean rotation.', helpOtherColors: 'Wind along the beam, toward the radar or away from it. Wind blowing across the beam does not show, so the real wind can be stronger. The colors are your own choice: the bar at the bottom of the map shows which is which. Strong wind toward the radar right beside strong wind away from it can mean rotation.' },
   { id: 'SRV', name: 'Storm-relative velocity', plain: 'Wind inside storms', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind with the average movement of the storms taken out, so that rotation stands out. For a past scan, that is their movement at that time. Wind blowing across the beam does not show, so the real wind can be stronger.' },
   { id: 'RHO', name: 'Correlation (CC)', plain: 'Same or mixed', group: 'Main', per: 'tilt', by: 'measured', help: 'How alike the things in the air are. Plain rain or snow is near 1. Low spots inside a storm can be hail, melting snow or debris.' },

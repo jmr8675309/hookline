@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
-import { PALETTES } from '../src/core/colors'
+import { colorAt, PALETTES } from '../src/core/colors'
+import { bandsOf, slotInfo } from '../src/core/palettes'
 import type { Product } from '../src/core/types'
 
 const say = (product: Product, value: number) => describeReading(product, { kind: 'value', value })
@@ -70,6 +71,43 @@ describe('the simple view never says more than the radar knows', () => {
       for (const dbz of [-20, -5, 4.5, 19.9]) expect(simply(product, dbz)).toBe('Very weak echo: drizzle, flurries, or not weather at all')
       expect(simply(product, 20)).toBe('Light rain or snow')
     }
+  })
+})
+
+describe('the colors that the reflectivity help names', () => {
+  /** Where each color word lies on the color wheel, in degrees. Red runs past 360. */
+  const HUES: Record<string, readonly [from: number, to: number]> = { green: [75, 170], yellow: [45, 75], orange: [15, 45], red: [335, 375], purple: [260, 335] }
+  /** The color word of the help, and the short name of the step that the reading gives those values. */
+  const NAMED = [['green', 'Light'], ['yellow', 'Steady'], ['orange', 'Heavy'], ['red', 'Very heavy'], ['purple', 'Hail likely']] as const
+  const hueOf = ([r, g, b]: readonly number[]) => {
+    const [max, min] = [Math.max(r!, g!, b!), Math.min(r!, g!, b!)]
+    const turn = max === r ? ((g! - b!) / (max - min)) % 6 : max === g ? (b! - r!) / (max - min) + 2 : (r! - g!) / (max - min) + 4
+    return (turn * 60 + 360) % 360
+  }
+  const { help } = CATALOG.find((p) => p.id === 'REF')!
+  const { steps } = slotInfo('reflectivity')
+  const bands = bandsOf(slotInfo('reflectivity'))
+
+  it('are the colors of the palette at the middle of the steps they are said to mean', () => {
+    for (const [word, short] of NAMED) {
+      const step = steps!.find((s) => s.short === short)!
+      const band = bands.find((b) => b.name === step.name)!
+      // The reading gives this very name to the value in the middle.
+      expect(simply('REF', (band.from + band.to) / 2), word).toBe(step.name)
+      const hue = hueOf(colorAt(PALETTES.REF, (band.from + band.to) / 2))
+      const [from, to] = HUES[word]!
+      expect(hue >= from && hue < to || hue + 360 >= from && hue + 360 < to, `${word} for "${short}" is at ${hue.toFixed(0)}°`).toBe(true)
+    }
+  })
+  it('are called what the reading calls them', () => {
+    for (const [word, short] of NAMED) {
+      const said = short === 'Hail likely' ? 'likely hail' : short.toLowerCase()
+      expect(help).toMatch(new RegExp(`\\b${word} is ${said}[,.]`, 'i'))
+    }
+    // Every step but the weakest, which may not be weather, has its color named. No other color is.
+    expect(NAMED.map(([, short]) => short)).toEqual(steps!.slice(1).map((s) => s.short))
+    const words = help.toLowerCase().match(/\b(green|yellow|orange|red|purple|pink|blue|teal|white|gray|brown)\b/g)
+    expect(words).toEqual(NAMED.map(([word]) => word))
   })
 })
 
