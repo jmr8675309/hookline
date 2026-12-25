@@ -1,10 +1,14 @@
-import { ALERT_KINDS, NOT_SHOWN, colorOf, hasStarted, isActive, isLate, type Alert, type AlertKind, type Outline } from '../core/alerts'
+import { ALERT_KINDS, NOT_SHOWN, REACH_KM, colorOf, hasStarted, isActive, isLate, isWithinReach, type Alert, type AlertKind, type Outline } from '../core/alerts'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { make, refill } from './dom'
 
 const FIRST_LOAD_MS = 30_000
 const NO_OUTLINE = 'It has no outline, so it is not on the map.'
+/** In the list, where it also explains why such a warning is never counted as near. */
+const NOT_PLACED = 'It has no outline, so it is not on the map and cannot be placed. It may be near.'
+/** 1.609344 km to the mile, by definition (international yard and pound agreement, 1959). */
+const REACH_MILES = Math.round(REACH_KM / 1.609344)
 const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -42,7 +46,17 @@ export interface AlertPanelDeps {
   color?(kind: AlertKind): string
 }
 
-/** The list of warnings, and the full text of one or of several at one place. */
+/** The radar that "near" is measured from. */
+export interface AlertPlace {
+  id: string
+  lat: number
+  lon: number
+}
+
+/**
+ * The list of warnings, and the full text of one or of several at one place. The number on
+ * the button and the top of the list are about the chosen radar. The rest of the country follows.
+ */
 export function createAlertPanel({ panel, button, notice, changed, goTo, opened, color = colorOf }: AlertPanelDeps) {
   const hidden = new Set<AlertKind>(['flood']) // Often over a hundred at once, and lasting for days.
   let all: Alert[] = []
@@ -61,6 +75,11 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let drawn = ''
   let built = ''
   let past = false
+  let place: AlertPlace | null = null
+  /** The ids of the warnings within reach of the radar. Worked out once per list and per radar. */
+  let near = new Set<string>()
+  const findNear = () => { near = new Set(all.filter((a) => isWithinReach(a, place)).map((a) => a.id)) }
+  const isNear = (a: Alert) => near.has(a.id)
   // Beside the number, small and gray: how many more there are that the switches keep off the map and out of the list.
   const more = make('small', '', 'alerts-hidden-count')
   more.hidden = true
@@ -102,24 +121,39 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(outlines, selected)
     }
-    button.querySelector('b')!.textContent = agoMs !== null ? String(visible.length) : ''
-    const unseen = agoMs !== null ? known.length - visible.length : 0
-    const hint = unseen > 0 ? `+${unseen} hidden` : ''
-    if (more.textContent !== hint) more.textContent = hint
-    more.hidden = hint === ''
-    const worst = visible[0]
-    // The bar stays black and white. Only a tornado warning gives the number a color.
-    if (worst?.kind === 'tornado') button.style.setProperty('--kind', color('tornado'))
-    else button.style.removeProperty('--kind')
+    showCount(known, visible)
     showNotice(visible.some((a) => a.rings.length > 0))
     // Only what is on show. Most changes are about warnings elsewhere.
-    const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => a.kind), [...hidden]]
+    const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => [a.kind, isNear(a)]), [...hidden], place?.id]
     const soon = (picked.length > 0 ? picked.map((p) => p.alert) : visible).map(waiting)
     const view = JSON.stringify([picked, content, soon, agoMs !== null, ended, past])
     if (!panel.hidden && view !== built) {
       built = view
       build(known, visible)
     } else for (const refresh of liveLines) refresh() // Rebuilding would undo a text selection.
+  }
+
+  /**
+   * The bar is about the chosen radar, like the number of storms beside it: how many shown
+   * warnings are within its reach, and in small how many more of those the switches keep out.
+   * With no radar chosen nothing is near, so there is no number, only what there is elsewhere.
+   */
+  function showCount(known: Alert[], visible: Alert[]): void {
+    const loaded = agoMs !== null
+    const here = visible.filter(isNear)
+    const unseen = known.filter((a) => hidden.has(a.kind) && (!place || isNear(a))).length
+    const count = loaded && place ? String(here.length) : ''
+    const hints = loaded ? [place ? '' : `${visible.length} elsewhere`, unseen > 0 ? `+${unseen} hidden` : ''].filter(Boolean).join(' ') : ''
+    const b = button.querySelector('b')!
+    if (b.textContent !== count) b.textContent = count
+    if (more.textContent !== hints) more.textContent = hints
+    more.hidden = hints === ''
+    // For whoever wonders what the number counts.
+    const meaning = !loaded ? '' : place ? `${here.length} within reach of ${place.id}, ${visible.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
+    if (button.title !== meaning) button.title = meaning
+    // The bar stays black and white. Only a tornado warning within reach gives the number a color.
+    if (here.some((a) => a.kind === 'tornado')) button.style.setProperty('--kind', color('tornado'))
+    else button.style.removeProperty('--kind')
   }
 
   /**
@@ -162,7 +196,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       refill(panel, [head, ...picked.map((p) => describe(p.alert, p.updated))])
     } else {
       head.append(make('h2', 'Warnings'), updatedLine(), close, ...news)
-      refill(panel, [head, kindSwitches(known), ...hiddenNote(known), list(visible)])
+      refill(panel, [head, kindSwitches(known), ...sections(known, visible)])
     }
   }
 
@@ -200,27 +234,41 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     return box
   }
 
-  /** At the top of the list, for whoever looks there for a warning that a switch keeps out. */
+  /** First what is within reach of the chosen radar, then the rest of the country, each with its own count. */
+  function sections(known: Alert[], visible: Alert[]): HTMLElement[] {
+    if (agoMs === null) return [make('p', 'Warnings have not loaded yet.', 'alerts-none')]
+    const part = (name: string, testid: string, isIn: (a: Alert) => boolean, note = '') => {
+      const [inKnown, inVisible] = [known.filter(isIn), visible.filter(isIn)]
+      const title = make('h3', name, testid)
+      title.className = 'reach'
+      title.append(' ', make('b', String(inVisible.length)))
+      return [title, ...(note ? [make('p', note, `${testid}-note`)] : []), ...hiddenNote(inKnown), list(inVisible)]
+    }
+    if (!place) return [make('p', 'Choose a radar to see which warnings are within its reach.', 'alerts-no-radar'), ...part('Elsewhere', 'alerts-far', () => true)]
+    return [
+      ...part(`Within reach of ${place.id}`, 'alerts-near', isNear, `Up to ${REACH_MILES} miles from the radar, which is as far as it sees rain.`),
+      ...part('Elsewhere', 'alerts-far', (a) => !isNear(a)),
+    ]
+  }
+
+  /** At the top of a list, for whoever looks there for a warning that a switch keeps out. */
   function hiddenNote(known: Alert[]): HTMLElement[] {
     const unseen = known.filter((a) => hidden.has(a.kind))
-    if (agoMs === null || unseen.length === 0) return []
+    if (unseen.length === 0) return []
     const kinds = ALERT_KINDS.filter(({ kind }) => unseen.some((a) => a.kind === kind)).map((k) => k.name.toLowerCase())
     const [are, them] = unseen.length === 1 ? ['is', 'it'] : ['are', 'them']
     return [make('p', `${unseen.length} more ${are} hidden: ${kinds.join(', ')}. Tick a kind above to show ${them}.`, 'alerts-hidden')]
   }
 
   function list(visible: Alert[]): HTMLElement {
-    if (visible.length === 0) {
-      const none = make('p', agoMs !== null ? 'None of the kinds you chose right now.' : 'Warnings have not loaded yet.', 'alerts-none')
-      return none
-    }
+    if (visible.length === 0) return make('p', hidden.size > 0 ? 'None of the kinds you chose right now.' : 'None right now.', 'alerts-none')
     const items = make('ul')
     for (const a of visible) {
       const item = make('button', '', 'alert-item')
       item.style.setProperty('--kind', color(a.kind))
       item.dataset['key'] = a.event
       item.append(make('strong', a.title), make('span', a.area), make('small', endsText(a)))
-      if (a.rings.length === 0) item.append(make('small', NO_OUTLINE))
+      if (a.rings.length === 0) item.append(make('small', place ? NOT_PLACED : NO_OUTLINE))
       item.addEventListener('click', () => { pick([a]); goTo(a) })
       const row = make('li')
       row.append(item)
@@ -283,6 +331,13 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
 
   return {
     pick, shown,
+    /** The radar that was chosen, or null when there is none. */
+    setPlace(next: AlertPlace | null): void {
+      if (next?.id === place?.id && next?.lat === place?.lat && next?.lon === place?.lon) return
+      place = next && { id: next.id, lat: next.lat, lon: next.lon }
+      findNear()
+      update()
+    },
     setPast(on: boolean): void {
       if (on === past) return
       past = on
@@ -301,6 +356,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       missed = status.missed ?? 0
       if (JSON.stringify(status.alerts) !== JSON.stringify(all)) {
         all = status.alerts
+        findNear()
         drawn = '' // An update may keep its id but change its outline.
       }
       update()

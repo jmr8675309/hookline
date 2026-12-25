@@ -1,5 +1,7 @@
 /** Warnings from the National Weather Service. Everything in the reply is treated as untrusted. */
 
+import { rangeAzimuth, type LatLon } from './geometry'
+
 export type AlertKind = 'tornado' | 'wind' | 'severe' | 'flash' | 'snow' | 'dust' | 'marine' | 'statement' | 'flood'
 
 /**
@@ -189,6 +191,60 @@ export const hasStarted = (a: Alert, nowMs: number): boolean => a.startsMs == nu
 /** Warnings whose outline holds this point, most urgent first. */
 export function alertsAt(alerts: Alert[], lon: number, lat: number): Alert[] {
   return alerts.filter((a) => a.rings.some((ring) => inside(ring, lon, lat)))
+}
+
+/**
+ * How far a radar's picture of rain reaches: the 248 nautical miles (460 km) of the WSR-88D's
+ * long-range reflectivity. Source: NOAA Radar Operations Center, Interface Control Document
+ * for the RPG to Class 1 User (2620001), product 20, "Base Reflectivity, 248 nmi".
+ */
+export const REACH_KM = 460
+/** The sphere of geometry.ts, whose distances are turned back into angles here. */
+const EARTH_RADIUS_KM = 6371
+const rad = (deg: number): number => (deg * Math.PI) / 180
+
+/**
+ * Kilometers over the ground from a place to the nearest point of the great-circle path from `a` to `b`.
+ *
+ * The distance to the whole great circle is the cross-track distance, and the distance along it to
+ * the point abeam is the along-track distance. Both from Ed Williams, Aviation Formulary V1.47,
+ * "Cross track error" (edwilliams.org/avform147.htm#XTE):
+ *   XTD = asin(sin(dist_AD) * sin(crs_AD - crs_AB))
+ *   ATD = asin(sqrt(sin(dist_AD)^2 - sin(XTD)^2) / cos(XTD)), its form for short distances
+ * with angles in radians of arc. When the point abeam lies before `a` or beyond `b`, that end is the nearest point.
+ */
+function pathDistanceKm(place: LatLon, a: LatLon, b: LatLon): number {
+  const toPlace = rangeAzimuth(a, place)
+  const path = rangeAzimuth(a, b)
+  const turn = rad(toPlace.azimuthDeg - path.azimuthDeg)
+  // Behind the start, or a path with no length.
+  if (Math.cos(turn) <= 0 || path.rangeKm === 0) return toPlace.rangeKm
+  const away = toPlace.rangeKm / EARTH_RADIUS_KM
+  const across = Math.asin(Math.sin(away) * Math.sin(turn))
+  const along = Math.asin(Math.min(1, Math.sqrt(Math.max(0, Math.sin(away) ** 2 - Math.sin(across) ** 2)) / Math.cos(across)))
+  return along * EARTH_RADIUS_KM > path.rangeKm ? rangeAzimuth(b, place).rangeKm : Math.abs(across) * EARTH_RADIUS_KM
+}
+
+/** Kilometers from a place to the nearest point of a warning's outline. 0 inside it, and null when it has no outline. */
+export function distanceKm(alert: Alert, place: LatLon): number | null {
+  let nearest: number | null = null
+  for (const ring of alert.rings) {
+    if (inside(ring, place.lon, place.lat)) return 0
+    for (let i = 1; i < ring.length; i++) {
+      const [[lon1, lat1], [lon2, lat2]] = [ring[i - 1]!, ring[i]!]
+      nearest = Math.min(nearest ?? Infinity, pathDistanceKm(place, { lon: lon1, lat: lat1 }, { lon: lon2, lat: lat2 }))
+    }
+  }
+  return nearest
+}
+
+/**
+ * Whether a radar at this place sees the weather that the warning is about. One without an
+ * outline cannot be placed, so it is never said to be near.
+ */
+export function isWithinReach(alert: Alert, radar: LatLon | null): boolean {
+  const km = radar && distanceKm(alert, radar)
+  return km != null && km <= REACH_KM
 }
 
 function inside(ring: Ring, lon: number, lat: number): boolean {

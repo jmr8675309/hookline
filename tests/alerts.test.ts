@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_EVENTS, ALERT_KINDS, CHECK_MS, CHECK_TIMEOUT_MS, LATE_MS, alertsAt, hasStarted, isActive, isLate, parseAlerts } from '../src/core/alerts'
+import { ALERT_EVENTS, ALERT_KINDS, CHECK_MS, CHECK_TIMEOUT_MS, LATE_MS, REACH_KM, alertsAt, distanceKm, hasStarted, isActive, isLate, isWithinReach, parseAlerts } from '../src/core/alerts'
+import { destination, rangeAzimuth } from '../src/core/geometry'
 
 const box = (x: number, y: number, s = 1) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
 let n = 0
@@ -155,5 +156,60 @@ describe('a list that may lack new warnings', () => {
 
   it('is not late because checks failed in a hurry a moment after it came', () => {
     expect(isLate(4000, 3)).toBe(false)
+  })
+})
+
+describe('how far a warning is from a radar', () => {
+  /** One degree of arc on the sphere that the distances are measured on. */
+  const DEGREE_KM = (6371 * Math.PI) / 180
+  const ring = (...points: [number, number][]) => ({ ...parse(feature('Tornado Warning'))[0]!, rings: [points] })
+  const line = (a: [number, number], b: [number, number]) => ring(a, b, a)
+
+  it('is measured to the nearest point of the outline, which need not be a corner', () => {
+    const equator = line([-1, 0], [1, 0])
+    expect(distanceKm(equator, { lon: 0, lat: 1 })).toBeCloseTo(DEGREE_KM, 6) // Abeam of the middle of an edge.
+    expect(distanceKm(equator, { lon: 3, lat: 0 })).toBeCloseTo(2 * DEGREE_KM, 6) // Past its end.
+    expect(distanceKm(equator, { lon: -3, lat: 0 })).toBeCloseTo(2 * DEGREE_KM, 6) // Before its start.
+    expect(distanceKm(equator, { lon: 1, lat: 0 })).toBeCloseTo(0, 6)
+  })
+
+  it('follows the great circle of each edge, like many small steps along it', () => {
+    const [a, b] = [{ lon: -100, lat: 40 }, { lon: -88, lat: 43 }]
+    const whole = rangeAzimuth(a, b)
+    for (const place of [{ lon: -95, lat: 45 }, { lon: -94, lat: 38 }, { lon: -105, lat: 41 }, { lon: -80, lat: 44 }, { lon: -97.3, lat: 35.3 }]) {
+      let best = Infinity
+      for (let i = 0; i <= 20_000; i++) {
+        const step = destination(a.lat, a.lon, whole.azimuthDeg, (whole.rangeKm * i) / 20_000)
+        best = Math.min(best, rangeAzimuth(step, place).rangeKm)
+      }
+      expect(distanceKm(line([a.lon, a.lat], [b.lon, b.lat]), place)).toBeCloseTo(best, 1)
+    }
+  })
+
+  it('is nothing inside the outline, and unknown without one', () => {
+    const [a] = parse(feature('Tornado Warning'))
+    expect(distanceKm(a!, { lon: -96.5, lat: 35.5 })).toBe(0)
+    expect(distanceKm({ ...a!, rings: [] }, { lon: -96.5, lat: 35.5 })).toBeNull()
+  })
+
+  it('takes the nearest of several outlines', () => {
+    const two = { ...ring([10, 0], [11, 0], [11, 1], [10, 0]), rings: [[[10, 0], [11, 0], [11, 1], [10, 0]], [[2, 0], [3, 0], [3, 1], [2, 0]]] as [number, number][][] }
+    expect(distanceKm(two, { lon: 0, lat: 0 })).toBeCloseTo(2 * DEGREE_KM, 6)
+  })
+
+  it('counts a warning as within reach up to 460 km from the radar, and never one that cannot be placed', () => {
+    const radar = { lon: -97.28, lat: 35.33 }
+    /** A small outline whose south edge is this far north of the radar. */
+    const north = (km: number) => {
+      const lat = radar.lat + km / DEGREE_KM
+      return ring([radar.lon - 0.05, lat], [radar.lon + 0.05, lat], [radar.lon + 0.05, lat + 0.3], [radar.lon - 0.05, lat + 0.3], [radar.lon - 0.05, lat])
+    }
+    expect(REACH_KM).toBe(460)
+    expect(distanceKm(north(459), radar)).toBeCloseTo(459, 1)
+    expect(isWithinReach(north(459), radar)).toBe(true)
+    expect(isWithinReach(north(461), radar)).toBe(false)
+    expect(isWithinReach(north(0), radar)).toBe(true)
+    expect(isWithinReach({ ...north(10), rings: [] }, radar)).toBe(false)
+    expect(isWithinReach(north(10), null)).toBe(false) // No radar chosen: nothing is near.
   })
 })

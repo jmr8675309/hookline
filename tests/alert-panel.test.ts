@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ALERT_KINDS, NOT_SHOWN, type Alert, type AlertKind } from '../src/core/alerts'
-import { createAlertPanel } from '../src/renderer/alert-panel'
+import { createAlertPanel, type AlertPlace } from '../src/renderer/alert-panel'
 import type { AlertStatus } from '../src/shared/api'
 
 /** As much of a page as the panel uses. Node has none. */
@@ -12,6 +12,7 @@ class El {
   dataset: Record<string, string> = {}
   attributes: Record<string, string> = {}
   hidden = false
+  title = ''
   className = ''
   type = ''
   checked = false
@@ -80,8 +81,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The panel on a page of its own, closed, as at the start. */
-function open() {
+/** The radar of most tests. The warnings that `alert` makes are some 30 km from it. */
+const KTLX: AlertPlace = { id: 'KTLX', lat: 35.33305, lon: -97.27775 }
+/** An outline in New York, far beyond the reach of that radar. */
+const FAR = { area: 'Far County, NY', rings: [box(-75, 42)] }
+
+/** The panel on a page of its own, closed, as at the start. `radar`: the one that is chosen, if any. */
+function open(radar: AlertPlace | null = KTLX) {
   const [panel, button, notice] = [new El('aside'), new El('button'), new El('p')]
   panel.hidden = true
   button.append(new El('b'))
@@ -90,6 +96,7 @@ function open() {
     panel: panel as unknown as HTMLElement, button: button as unknown as HTMLButtonElement, notice: notice as unknown as HTMLElement,
     changed: (alerts, selected) => void drawn.push({ alerts, selected }), goTo() {}, opened() {},
   })
+  made.setPlace(radar)
   const find = (testid: string) => panel.querySelector(`[data-testid="${testid}"]`)
   const get = (testid: string) => {
     const found = find(testid)
@@ -362,5 +369,117 @@ describe('outlines of now over a past scan', () => {
     t.made.setPast(true)
     expect(t.notice.textContent).toBe(`Warnings were last updated 5 min ago. Newer ones may be missing. ${NOTE}`)
     expect(t.notice.dataset['level']).toBe('alarm')
+  })
+})
+
+describe('warnings near the chosen radar and elsewhere', () => {
+  const far = (kind: AlertKind, more: Partial<Alert> = {}) => alert(kind, { id: `far-${kind}`, event: `far-${kind}`, ...FAR, ...more })
+  const texts = (els: El[]) => els.map((e) => e.textContent)
+  /** The headings of the list with their counts, and the warnings under each. */
+  const parts = (t: ReturnType<typeof open>) => {
+    const found: Record<string, string[]> = {}
+    let under = ''
+    for (const child of t.panel.children) {
+      if (child.className === 'reach') found[(under = child.textContent)] = []
+      else if (child.tagName === 'ul') found[under]!.push(...child.querySelectorAll('[data-testid="alert-item"]').map((i) => i.querySelector('span')!.textContent))
+    }
+    return found
+  }
+
+  it('counts on the bar only what is within reach of the radar', () => {
+    const t = open()
+    t.send([alert('severe'), far('severe'), far('flash')])
+    expect(t.count()).toBe('1')
+    expect(t.button.title).toBe('1 within reach of KTLX, 2 elsewhere')
+    t.send([far('severe'), far('flash')])
+    expect(t.count()).toBe('0')
+  })
+
+  it('colors the number for a tornado warning within reach, not for one several states away', () => {
+    const t = open()
+    const tint = () => t.button.style.getPropertyValue('--kind')
+    t.send([far('tornado'), alert('severe')])
+    expect(t.count()).toBe('1')
+    expect(tint()).toBe('')
+    t.send([alert('tornado'), far('tornado')])
+    expect(tint()).toBe('#ff2a1f')
+    t.toggle()
+    t.tick('kind-tornado', false)
+    expect(tint()).toBe('')
+  })
+
+  it('lists what is within reach first, then the rest under "Elsewhere", each with its own count', () => {
+    const t = open()
+    t.toggle()
+    // As the feed sorts them: most urgent first, wherever they are.
+    t.send([far('tornado'), alert('severe', { area: 'Near County, OK' }), far('flash'), alert('flash', { area: 'Other County, OK' })])
+    expect(parts(t)).toEqual({ 'Within reach of KTLX 2': ['Near County, OK', 'Other County, OK'], 'Elsewhere 2': ['Far County, NY', 'Far County, NY'] })
+    expect(t.get('alerts-near').querySelector('b')!.textContent).toBe('2')
+    expect(t.get('alerts-near-note').textContent).toBe('Up to 286 miles from the radar, which is as far as it sees rain.')
+    expect(texts(t.items())[0]).toContain('severe title')
+  })
+
+  it('says so when nothing is within reach, and still lists the rest', () => {
+    const t = open()
+    t.toggle()
+    t.tick('kind-flood', true)
+    t.send([far('severe')])
+    expect(parts(t)).toEqual({ 'Within reach of KTLX 0': [], 'Elsewhere 1': ['Far County, NY'] })
+    expect(texts(t.panel.querySelectorAll('[data-testid="alerts-none"]'))).toEqual(['None right now.'])
+    t.send([])
+    expect(texts(t.panel.querySelectorAll('[data-testid="alerts-none"]'))).toEqual(['None right now.', 'None right now.'])
+  })
+
+  it('goes by the radar that is chosen, and measures again when another one is', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe'), far('flash')])
+    expect(t.count()).toBe('1')
+    t.made.setPlace({ id: 'KENX', lat: 42.5864, lon: -74.064 }) // Albany, New York.
+    expect(t.count()).toBe('1')
+    expect(parts(t)).toEqual({ 'Within reach of KENX 1': ['Far County, NY'], 'Elsewhere 1': ['Some County, OK'] })
+  })
+
+  it('calls everything "Elsewhere" while no radar is chosen, with no number that could pass for "near"', () => {
+    const t = open(null)
+    t.toggle()
+    t.send([alert('tornado'), far('severe'), alert('flood')])
+    expect(t.button.querySelector('b')!.textContent).toBe('')
+    expect(t.count()).toBe(' 2 elsewhere +1 hidden')
+    expect(t.button.title).toBe('No radar is chosen, so no warning is counted as near')
+    expect(t.button.style.getPropertyValue('--kind')).toBe('')
+    expect(t.get('alerts-no-radar').textContent).toBe('Choose a radar to see which warnings are within its reach.')
+    expect(parts(t)).toEqual({ 'Elsewhere 2': ['Some County, OK', 'Far County, NY'] })
+    expect(t.find('alerts-near')).toBeNull()
+    t.made.setPlace(KTLX)
+    expect(t.count()).toBe('1 +1 hidden')
+  })
+
+  it('counts hidden warnings on the bar only when they are within reach, and names them under their own heading', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe'), alert('flood'), far('flood', { id: 'f1', event: 'f1' }), far('flood', { id: 'f2', event: 'f2' })])
+    expect(t.count()).toBe('1 +1 hidden')
+    expect(texts(t.panel.querySelectorAll('[data-testid="alerts-hidden"]'))).toEqual([
+      '1 more is hidden: river and area flood. Tick a kind above to show it.',
+      '2 more are hidden: river and area flood. Tick a kind above to show them.',
+    ])
+    expect(t.get('kind-flood').parentElement!.querySelector('b')!.textContent).toBe('3') // The switches are for the whole country.
+  })
+
+  it('never calls a warning near that has no outline to measure to, and says why', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('tornado', { rings: [] })])
+    expect(t.count()).toBe('0')
+    expect(parts(t)).toEqual({ 'Within reach of KTLX 0': [], 'Elsewhere 1': ['Some County, OK'] })
+    expect(t.items()[0]!.textContent).toContain('cannot be placed. It may be near.')
+  })
+
+  it('still draws every shown outline, near or far', () => {
+    const t = open()
+    t.send([alert('severe'), far('flash')])
+    expect(t.drawn.at(-1)!.alerts).toHaveLength(2)
+    expect(t.made.shown()).toHaveLength(2)
   })
 })

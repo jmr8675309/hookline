@@ -730,6 +730,7 @@ async function start(): Promise<void> {
       player.reset()
       pastMotions.clear()
       storms.clear()
+      warnings.setPlace(next)
       refresh()
       showAge()
       showReadout()

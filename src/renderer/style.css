@@ -173,7 +173,11 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .kinds b { margin-left: auto; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .kinds input { accent-color: var(--text); margin: 0; }
 .kinds small { margin-top: 8px; }
-#alerts .kinds + p { padding-top: 10px; }
+/* Near the radar, then elsewhere: each part of the list has a heading with its count. */
+#alerts .reach { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px 6px; font-size: 14px; }
+#alerts .reach b { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+#alerts ul + .reach, #alerts p + .reach { border-top: 1px solid var(--line); }
+#alerts ul:last-child li:last-child button { border-bottom: 0; }
 .panel ul button { width: 100%; display: grid; gap: 1px; border-left-color: var(--kind); border-bottom: 1px solid var(--line); }
 .panel strong { color: var(--text); font-weight: 600; }
 .panel li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

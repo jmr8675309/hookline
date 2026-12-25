@@ -88,6 +88,40 @@ test('the bar and the list say how many warnings the switches keep out, in both 
   await app.close()
 })
 
+test('the number on the bar and the top of the list are about the chosen radar, in both views', async () => {
+  const far = (kind: AlertKind) => alert(kind, { id: `far-${kind}`, event: `far-${kind}`, title: `far ${kind}`, area: 'Far County, NY', rings: [box(-75, 42, 0.5)] })
+  const { app, page } = await open([far('tornado'), alert('severe'), far('flood')])
+  const [button, count] = [page.getByTestId('alerts-open'), page.getByTestId('alerts-open').locator('b')]
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    await expect(button).toHaveText('Warnings 1') // Not 2, and the flood that is switched off is far away as well.
+    await expect(count).toHaveCSS('color', 'rgb(240, 241, 242)') // A tornado warning several states away gives no color.
+    await button.click()
+    await expect(page.getByTestId('alerts-near')).toHaveText('Within reach of KTLX 1')
+    await expect(page.getByTestId('alerts-far')).toHaveText('Elsewhere 1')
+    await expect(page.getByTestId('alert-item').locator('strong')).toHaveText(['severe title', 'far tornado'])
+    await expect(page.getByTestId('alerts-hidden')).toHaveText('1 more is hidden: river and area flood. Tick a kind above to show it.')
+    await page.keyboard.press('Escape')
+  }
+  await sendAlerts(app, [alert('tornado'), far('tornado')])
+  await expect(button).toHaveText('Warnings 1')
+  await expect(count).toHaveCSS('color', `rgb(${rgb('tornado').join(', ')})`)
+  await app.close()
+})
+
+test('with no radar chosen every warning is elsewhere, and the bar gives no number for here', async () => {
+  const { app, page } = await openFake({ sites: [KTLX, KVNX], last: null, scans: {}, alerts: [alert('tornado'), alert('flood')] })
+  const button = page.getByTestId('alerts-open')
+  await expect(button).toHaveText('Warnings 1 elsewhere +1 hidden')
+  await expect(button.locator('b')).toHaveText('')
+  await button.click()
+  await expect(page.getByTestId('alerts-no-radar')).toHaveText('Choose a radar to see which warnings are within its reach.')
+  await expect(page.getByTestId('alerts-far')).toHaveText('Elsewhere 1')
+  await expect(page.getByTestId('alerts-near')).toHaveCount(0)
+  await expect(page.getByTestId('alert-item')).toHaveCount(1)
+  await app.close()
+})
+
 test('choosing one in the list goes there', async () => {
   const { app, page } = await open([alert('tornado', { rings: [box(-90, 40, 0.4)] })])
   await expect.poll(() => countOf(app, page, rgb('tornado'))).toBe(0)
