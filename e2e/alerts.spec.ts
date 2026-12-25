@@ -174,7 +174,8 @@ test('it says so when warnings are out of date or never loaded', async () => {
 test('the panel always says when the list was last updated, in both views', async () => {
   const { app, page } = await open([alert('tornado')])
   const updated = page.getByTestId('alerts-updated')
-  const clock = (ms: number) => page.evaluate((ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), ms)
+  // With the short name of the zone, as every time on screen.
+  const clock = (ms: number) => page.evaluate((ms) => `${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value}`, ms)
   for (const simple of [false, true]) {
     await setSimple(page, simple)
     const came = Date.now() - 20 * 60_000

@@ -30,11 +30,16 @@ test('distance, bearing and scan time are right', async () => {
   const said = place(await readout(page))
   expect(Math.abs(said.miles - true_.rangeKm / 1.609344)).toBeLessThan(0.6)
   expect(Math.abs(said.deg - true_.azimuthDeg)).toBeLessThan(1.5)
-  // The clock on the bar is local time, and it is the scan's time, not the time now.
+  // The clock on the bar is local time and says which zone that is. It is the scan's time, not the time now.
   const shown = await page.getByTestId('scan-time').innerText()
+  const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 25 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
+  expect(zone).not.toBe('')
+  expect(shown.endsWith(` ${zone}`)).toBe(true)
   const expected = await page.evaluate(() => [0, 1].map((s) => new Date(Date.now() - 25 * 60_000 - s * 60_000)
     .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
-  expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.replace(/:\d\d [AP]M$/, ''))
+  expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.slice(0, -zone.length - 1).replace(/:\d\d [AP]M$/, ''))
+  // The heading of the map gives the same time, with the same zone.
+  await expect(page.getByTestId('heading-0')).toContainText(` ${zone} · `)
   await app.close()
 })
 

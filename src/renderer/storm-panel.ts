@@ -1,3 +1,4 @@
+import { clockTime } from '../core/format'
 import { SteadyTime } from '../core/steady-time'
 import { STORM_PARTS, countParts, describeGone, hasTvs, partName, stormFacts, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
@@ -118,7 +119,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     const lines: string[] = []
     if (looping) lines.push('Storms are off the map while you look at past scans.')
     if (status?.problem) lines.push(status.problem)
-    if (status?.timeMs != null) lines.push(`From the ${new Date(status.timeMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} scan of ${status.site}. Marks ahead of a storm are 15 minutes apart.`)
+    if (status?.timeMs != null) lines.push(`From the ${clockTime(status.timeMs, time?.now() ?? Date.now())} scan of ${status.site}. Marks ahead of a storm are 15 minutes apart.`)
     else if (!status) lines.push('Choose a radar to see its storms.')
     else if (status.loading) lines.push('Loading storms.')
     else if (!status.problem) lines.push('No storms are being tracked.')

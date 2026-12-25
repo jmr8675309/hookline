@@ -2,6 +2,7 @@ import { GPUInitializationError, type Map as MapView } from 'maplibre-gl'
 import { alertsAt, type Alert } from '../core/alerts'
 import { ageLevel, formatAge } from '../core/age'
 import { cleanColors, isUsual, paletteFor, paletteOf, warningColorOf } from '../core/color-settings'
+import { clockRange, clockTime } from '../core/format'
 import { rangeAzimuth } from '../core/geometry'
 import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
@@ -19,7 +20,6 @@ import { FIRST_KEPT } from '../shared/kept'
 import { drawAlerts } from './alert-layer'
 import { createAlertPanel } from './alert-panel'
 import { createCard } from './card'
-import { clockTime } from './clock-time'
 import { drawCoast } from './coast-layer'
 import { createColorStore } from './color-store'
 import { createColorsPanel } from './colors-panel'
@@ -622,8 +622,7 @@ async function start(): Promise<void> {
     products.forEach((product, i) => {
       const s = shown[i]
       const since = s && 'sweep' in s.picture ? s.picture.sweep.sinceMs : undefined
-      const [first, time] = s ? [clockTime(since ?? timeOf(s.picture), now), clockTime(timeOf(s.picture), now)] : []
-      const when = first === time ? time : `${first} to ${time}`
+      const when = s && clockRange(since ?? timeOf(s.picture), timeOf(s.picture), now)
       const old = s ? now - timeOf(s.picture) : 0
       // The strip below only speaks of the active map.
       const late = products.length > 1 && feedTime && !past && settled[i] === choiceOf(product) && ageLevel(old) === 'stale' ? `STALE: ${formatAge(old)}` : ''
@@ -732,7 +731,7 @@ async function start(): Promise<void> {
     const at = timeOf(s.picture)
     const old = feedTime.now() - at
     const past = isPast()
-    time.textContent = new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })
+    time.textContent = clockTime(at, feedTime.now(), { seconds: true, day: 'date-always' })
     age.dataset['level'] = past ? 'past' : ageLevel(old)
     age.textContent = `${past ? 'PAST: ' : ageLevel(old) === 'stale' ? 'STALE: ' : ''}${formatAge(old)}`
   }

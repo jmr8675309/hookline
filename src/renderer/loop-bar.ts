@@ -1,7 +1,6 @@
+import { clockTime } from '../core/format'
 import { LOOP_HOLDS_S, LOOP_PER_SECOND, LOOP_SPEEDS } from '../shared/kept'
 import { LENGTHS, type Player, type PlayerChoice } from './player'
-
-const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 function span(ms: number): string {
   const minutes = Math.round(ms / 60_000)
@@ -101,7 +100,7 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
     track.setAttribute('aria-valuemin', '1')
     track.setAttribute('aria-valuemax', String(Math.max(1, marks.length)))
     track.setAttribute('aria-valuenow', String(here ? p.frames.indexOf(here) + 1 : 1))
-    track.setAttribute('aria-valuetext', here ? clockTime(here.startMs) : 'Newest scan')
+    track.setAttribute('aria-valuetext', here ? clockTime(here.startMs, Date.now()) : 'Newest scan')
     play.textContent = p.playing ? 'Pause' : 'Play'
     showChoice()
     // With several maps a long loop would not fit in memory.

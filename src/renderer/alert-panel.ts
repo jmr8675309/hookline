@@ -1,4 +1,5 @@
 import { ALERT_KINDS, NOT_SHOWN, REACH_KM, colorOf, hasStarted, isActive, isLate, isWithinReach, type Alert, type AlertKind, type Outline } from '../core/alerts'
+import { clockTime } from '../core/format'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { FIRST_KEPT } from '../shared/kept'
@@ -12,19 +13,13 @@ const NOT_PLACED = 'It has no outline, so it is not on the map and cannot be pla
 const REACH = `within ${Math.round(REACH_KM / 1.609344)} miles of`
 const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
-const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-/** A time today needs no date. */
-function when(ms: number, nowMs: number): string {
-  const day = new Date(ms).toDateString() === new Date(nowMs).toDateString() ? '' : `${new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, `
-  return day + clockTime(ms)
-}
+/** A time today needs no date. Every time names its zone: the text of a warning gives the time of the warned place, which can be another. */
+const when = (ms: number, nowMs: number) => clockTime(ms, nowMs, { day: 'weekday-date' })
 const until = (ms: number | null, nowMs: number) => (ms === null ? 'Until further notice' : `Until ${when(ms, nowMs)}`)
 /** A start is days away at most, so the day of the week says which day. */
 function starts(ms: number, nowMs: number): string {
   const days = Math.abs(ms - nowMs) / 86_400_000
-  if (days >= 6) return `Starts ${when(ms, nowMs)}`
-  const day = new Date(ms).toDateString() === new Date(nowMs).toDateString() ? '' : `${new Date(ms).toLocaleDateString([], { weekday: 'short' })} `
-  return `Starts ${day}${clockTime(ms)}`
+  return `Starts ${days >= 6 ? when(ms, nowMs) : clockTime(ms, nowMs, { day: 'weekday' })}`
 }
 function left(ms: number | null, nowMs: number): string {
   if (ms === null) return ''
@@ -194,7 +189,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     const some = (picked.length > 0 ? picked.map((p) => p.alert) : visible).some(waiting)
     if (past) news.push(make('p', `These are the warnings ${some ? 'in effect now or still to start' : 'in effect now'}, not at the time of the past scan on the map.`, 'alerts-past'))
     const updated = picked.filter((p) => p.updated).map((p) => p.alert)
-    const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)))
+    const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)), nowMs())
     if (ended.length === 1) news.push(make('p', `${ended[0]} is no longer in effect.`, 'alerts-ended'))
     else if (ended.length > 1) news.push(make('p', `No longer in effect: ${ended.join(', ')}.`, 'alerts-ended'))
     if (updated.length === 1) news.push(make('p', `${nameOf(updated[0]!)} was updated at ${latest}, while you had it open.`, 'alert-updated'))
@@ -299,14 +294,15 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     ends.className = 'ends'
     const line = () => {
       // One that has not started says when it will, and then until when, not how long is left.
-      const rest = waiting(a) ? until(a.endsMs, nowMs()).toLowerCase() : maybeOver(a) ? '' : left(a.endsMs, nowMs())
+      // In the middle of the line, so with a small first letter. The day, the month and the zone keep their capitals.
+      const rest = waiting(a) ? until(a.endsMs, nowMs()).replace('Until', 'until') : maybeOver(a) ? '' : left(a.endsMs, nowMs())
       const text = [endsText(a), rest].filter(Boolean).join(', ')
       if (ends.textContent !== text) ends.textContent = text
     }
     line()
     liveLines.push(line)
     box.append(make('h3', a.title), ends)
-    if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs)}`))
+    if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs, nowMs())}`))
     box.append(make('p', a.area))
     if (a.rings.length === 0) box.append(make('p', NO_OUTLINE))
     if (a.facts.length > 0) {

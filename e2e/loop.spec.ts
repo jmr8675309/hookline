@@ -145,6 +145,9 @@ test('marks sit at their times, a click picks the nearest, and broken scans are 
   await drawn(page, 'past-21|REF|loop')
   await expect(page.getByTestId('loop-note')).toHaveText('1 h 40 min, 1 missing')
   const track = page.getByTestId('loop-track')
+  // What a screen reader says of the mark: its time, with the zone.
+  const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 21 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
+  expect((await track.getAttribute('aria-valuetext'))!.endsWith(` ${zone}`)).toBe(true)
   const lefts = await track.locator('i').evaluateAll((marks) => marks.map((m) => Math.round(parseFloat((m as HTMLElement).style.left))))
   expect(lefts).toEqual([0, 60, 80, 100])
   const box = (await track.boundingBox())!

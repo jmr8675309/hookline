@@ -175,7 +175,9 @@ describe('what the panel leaves out', () => {
   })
 })
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** The short name of this computer's zone, which every time in the panel ends with. */
+const zone = (ms: number) => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
+const clock = (ms: number) => `${new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${zone(ms)}`
 const weekday = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'short' })
 const HOUR = 60 * MIN
 
@@ -194,6 +196,9 @@ describe('a warning that has not started yet', () => {
     expect(flash).toBe(`Starts ${weekday(start)} ${clock(start)}`)
     expect(t.items().map((i) => 'waiting' in i.dataset)).toEqual([false, true]) // Its line beside it is dashed as well.
     expect(flash).toMatch(/^Starts \S+ \S+/)
+    // In the zone of this computer, and said so: the text of a warning gives the time of the warned place.
+    expect(zone(start)).not.toBe('')
+    expect(severe!.endsWith(` ${zone(NOW)}`)).toBe(true)
   })
 
   it('needs no day when it starts today, and gets its date when it is a week away', () => {
@@ -210,7 +215,9 @@ describe('a warning that has not started yet', () => {
     t.send([later()])
     t.made.pick([later()])
     const line = t.get('alert').querySelector('p')!.textContent
-    expect(line).toMatch(new RegExp(`^Starts ${weekday(start)} \\S+ \\S+, until `))
+    // The end is another day, so it has its date. Day, month and zone keep their capitals in the middle of the line.
+    const end = start + 6 * HOUR
+    expect(line).toBe(`Starts ${weekday(start)} ${clock(start)}, until ${new Date(end).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${clock(end)}`)
     expect(line).not.toContain('left')
   })
 
@@ -299,7 +306,7 @@ describe('warnings of a kind that is switched off', () => {
 })
 
 describe('how old the list is', () => {
-  const at = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const at = clock
 
   it('is always in the panel: the time the list came, in the list and in a full text', () => {
     const t = open()
