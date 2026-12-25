@@ -79,6 +79,40 @@ it('tries again a little later after trouble', async () => {
   expect(t.got).toEqual(['failed REF', 'REF'])
 })
 
+it('waits twice as long after each failure, a minute at most, and starts short again after it has worked', async () => {
+  const times: number[] = []
+  let fail = true
+  const t = setup(async () => { times.push(Date.now()); if (fail) throw new Error('offline'); return answer('x') })
+  const gaps = () => times.slice(1).map((ms, i) => ms - times[i]!)
+  t.live.want('a', 0, ['MESH'])
+  await vi.advanceTimersByTimeAsync(400_000)
+  expect(gaps().slice(0, 7)).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000])
+  expect(times.length).toBeLessThan(11) // It was 80 times in as long.
+  fail = false
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(t.live.answer('MESH')).toEqual(answer('x'))
+  fail = true
+  const before = times.length
+  await vi.advanceTimersByTimeAsync(120_000) // A minute after it came it looks for a newer one, which fails.
+  expect(gaps().slice(before - 1, before + 2)).toEqual([60_000, 5000, 10_000])
+})
+
+it('asks again at once when the connection is back, and only for what failed', async () => {
+  const down = new Set(['REF'])
+  const t = setup(async (_scan, _tilt, product) => { if (down.has(product)) throw new Error('offline'); return answer(product) })
+  t.live.want('a', 0, ['REF', 'CLEAN'])
+  await vi.advanceTimersByTimeAsync(40_000) // REF was asked for at 0, 5, 15 and 35 seconds.
+  expect(t.asked.filter((a) => a.endsWith('REF'))).toHaveLength(4)
+  down.clear()
+  t.live.online()
+  await settle()
+  expect(t.asked.filter((a) => a.endsWith('REF'))).toHaveLength(5)
+  expect(t.asked.filter((a) => a.endsWith('CLEAN'))).toHaveLength(1)
+  expect(t.live.answer('REF')).toEqual(answer('REF'))
+  await vi.advanceTimersByTimeAsync(300_000)
+  expect(t.asked).toHaveLength(6) // And not once more when the old wait is over.
+})
+
 it('says when the scan is no longer held, and asks again if it is reported again', async () => {
   let held = false
   const t = setup(async () => (held ? answer('x') : null))

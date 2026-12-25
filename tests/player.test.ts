@@ -269,6 +269,75 @@ describe('Player', () => {
     expect(t.player.frames.every((f) => f.state === 'ready')).toBe(true)
   })
 
+  describe('when loading keeps failing', () => {
+    /** One past scan, and the times at which its picture was asked for. */
+    const failing = (load: (n: number) => FrameAnswer | null) => {
+      const times: number[] = []
+      const t = setup({
+        list: async () => frames(1, 2),
+        load: async (id) => {
+          if (id !== 's1') return frameOf(id)
+          const answer = load(times.push(Date.now()))
+          if (!answer) throw new Error('offline')
+          return answer
+        },
+      })
+      t.player.newScan('s2')
+      t.player.toggle()
+      return { ...t, times, gaps: () => times.slice(1).map((ms, i) => ms - times[i]!) }
+    }
+
+    it('waits twice as long each time, a minute at most', async () => {
+      const t = failing(() => null)
+      await vi.advanceTimersByTimeAsync(400_000)
+      expect(t.gaps().slice(0, 7)).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000])
+      expect(t.times.length).toBeLessThan(11) // It was 80 times in as long.
+      expect(t.player.failed('s1', 'REF')).toBe(true)
+    })
+
+    it('starts short again after it has worked once', async () => {
+      // Not final, so it is asked for again in any case: 25 seconds after it came.
+      const t = failing((n) => (n === 1 || n === 4 ? { ...frameOf('s1'), final: false } : null))
+      await vi.advanceTimersByTimeAsync(80_000)
+      expect(t.gaps().slice(0, 5)).toEqual([25_000, 5000, 10_000, 25_000, 5000])
+    })
+
+    it('asks again at once when the connection is back, and waits short again', async () => {
+      const t = failing(() => null)
+      await vi.advanceTimersByTimeAsync(40_000) // Asked at 0, 5, 15 and 35 seconds. The next would be at 75.
+      expect(t.times).toHaveLength(4)
+      t.player.online()
+      await settle()
+      expect(t.times).toHaveLength(5)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(t.gaps().slice(3)).toEqual([5000, 5000])
+    })
+
+    it('starts short again for another tilt', async () => {
+      const t = failing(() => null)
+      await vi.advanceTimersByTimeAsync(40_000)
+      t.player.setView({ products: ['REF'], elevationDeg: 1.5, far: false })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(t.gaps().slice(3)).toEqual([5000, 5000])
+    })
+  })
+
+  it('asks for the list at once when the connection is back', async () => {
+    let fail = true
+    let asks = 0
+    const t = setup({ list: async () => { asks++; if (fail) throw new Error('offline'); return frames(1, 2) } })
+    t.player.newScan('s2')
+    t.player.toggle()
+    await settle()
+    fail = false
+    t.player.online()
+    await settle()
+    expect(t.player.frames).toHaveLength(2)
+    t.player.online() // Nothing is missing now.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(asks).toBe(2)
+  })
+
   it('asks for the list again when that failed', async () => {
     let fail = true
     const t = setup({ list: async () => { if (fail) throw new Error('offline'); return frames(1, 2) } })

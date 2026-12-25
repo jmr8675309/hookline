@@ -773,6 +773,11 @@ async function start(): Promise<void> {
     if (byMouse && held?.matches('button, input[type="checkbox"]')) held.blur()
   })
   map.on('move', showReadout)
+  // The PC has its connection back, so what could not be loaded is asked for again now.
+  addEventListener('online', () => {
+    player.online()
+    live.online()
+  })
   setInterval(() => {
     showAge()
     describe()

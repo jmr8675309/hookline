@@ -1,8 +1,10 @@
 import { infoOf } from '../core/products/catalog'
 import type { Asked } from '../core/types'
 import type { FrameAnswer, FrameInfo, Picture } from '../shared/api'
+import { retryWait } from './retry'
 
 const AT_ONCE = 6
+/** How soon the list of past scans is asked for again when that failed. */
 const RETRY_MS = 5000
 /** For pictures that a better one can still replace. The radar's own products come up to half a minute after the scan. */
 const AGAIN_MS = 25_000
@@ -67,6 +69,9 @@ export class Player {
   private readonly resting = new Map<string, ReturnType<typeof setTimeout>>()
   /** Loads that failed and have not worked since. */
   private readonly missed = new Set<string>()
+  /** How many times in a row each of them has failed, which decides how long it rests. */
+  private readonly failures = new Map<string, number>()
+  private listFailed = false
   private playTimer: ReturnType<typeof setTimeout> | undefined
   private listTimer: ReturnType<typeof setTimeout> | undefined
   /** Moves asked for before the list had arrived. */
@@ -133,6 +138,7 @@ export class Player {
     const count = this.count
     this.view = view
     this.missed.clear()
+    this.failures.clear()
     const useful = new Set(this.frames.flatMap((f) => view.products.map((p) => this.keyOf(f.id, p))))
     for (const key of this.loading) if (!useful.has(key)) this.loading.delete(key)
     // Maps whose product stays the same keep their pictures.
@@ -205,7 +211,8 @@ export class Player {
   reset(): void {
     this.era++
     for (const timer of this.resting.values()) clearTimeout(timer)
-    for (const held of [this.loading, this.resting, this.missed]) held.clear()
+    for (const held of [this.loading, this.resting, this.missed, this.failures]) held.clear()
+    this.listFailed = false
     clearTimeout(this.playTimer)
     clearTimeout(this.listTimer)
     this.listing++
@@ -214,6 +221,17 @@ export class Player {
     this.open = this.playing = false
     this.owedSteps = 0
     this.deps.changed()
+  }
+
+  /** The PC has its connection back. What failed is asked for again now, and its waits start short again. */
+  online(): void {
+    this.failures.clear()
+    for (const key of this.missed) {
+      clearTimeout(this.resting.get(key))
+      this.resting.delete(key)
+    }
+    if (this.listFailed) void this.refresh()
+    this.fill()
   }
 
   private pause(): void {
@@ -238,10 +256,13 @@ export class Player {
       list = await this.deps.list(this.count)
     } catch (error) {
       console.warn('Loop:', error)
-      if (mine === this.listing) this.listTimer = setTimeout(() => void this.refresh(), RETRY_MS)
+      if (mine !== this.listing) return
+      this.listFailed = true
+      this.listTimer = setTimeout(() => void this.refresh(), RETRY_MS)
       return
     }
     if (mine !== this.listing) return
+    this.listFailed = false
     const known = new Map(this.frames.map((f) => [f.id, f]))
     this.frames = list.map((f) => known.get(f.id) ?? { ...f, state: 'waiting', pictures: new Map(), whys: new Map(), early: new Set() })
     this.placeLive()
@@ -315,6 +336,7 @@ export class Player {
           if (none === undefined) f.whys.delete(product)
           else f.whys.set(product, none)
           this.missed.delete(key)
+          this.failures.delete(key)
           if (final) f.early.delete(product)
           else {
             f.early.add(product)
@@ -325,7 +347,9 @@ export class Player {
           if (!counts()) return
           console.warn('Loop:', error)
           this.missed.add(key)
-          this.rest(key, RETRY_MS)
+          const failures = (this.failures.get(key) ?? 0) + 1
+          this.failures.set(key, failures)
+          this.rest(key, retryWait(failures))
         }
       ).finally(() => {
         if (!counts()) return

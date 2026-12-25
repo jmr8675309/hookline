@@ -1,8 +1,8 @@
 import { infoOf } from '../core/products/catalog'
 import type { Asked } from '../core/types'
 import type { Answer } from '../shared/api'
+import { retryWait } from './retry'
 
-const RETRY_MS = 5000
 /** Official products and grids can become newer without a new scan. */
 const LOOK_AGAIN_MS = 60_000
 
@@ -21,6 +21,8 @@ interface Entry {
   scanId: string
   tilt: number
   asking: number | null
+  /** How many times in a row asking has failed, which decides how soon it is tried again. */
+  failures: number
   answer: { key: string; value: Answer } | null
   timer?: ReturnType<typeof setTimeout>
 }
@@ -41,7 +43,7 @@ export class LivePictures {
     }
     for (const product of new Set(products)) {
       const key = infoOf(product).per === 'tilt' ? `${scanId}|${tilt}` : scanId
-      const entry = this.entries.get(product) ?? { key: '', scanId, tilt, asking: null, answer: null }
+      const entry = this.entries.get(product) ?? { key: '', scanId, tilt, asking: null, failures: 0, answer: null }
       this.entries.set(product, entry)
       Object.assign(entry, { scanId, tilt })
       if (entry.key === key) continue
@@ -54,6 +56,15 @@ export class LivePictures {
   answer(product: Asked): Answer | null {
     const entry = this.entries.get(product)
     return entry?.answer?.key === entry?.key ? (entry?.answer?.value ?? null) : null
+  }
+
+  /** The PC has its connection back. What failed is asked for again now, and its waits start short again. */
+  online(): void {
+    for (const [product, entry] of this.entries) {
+      if (entry.failures === 0) continue
+      entry.failures = 0
+      if (entry.asking === null) this.ask(product, entry)
+    }
   }
 
   private ask(product: Asked, entry: Entry): void {
@@ -70,6 +81,7 @@ export class LivePictures {
         this.deps.gone(scanId)
         return
       }
+      entry.failures = 0
       entry.answer = { key, value }
       if (['radar', 'mrms'].includes(infoOf(product).by)) again(LOOK_AGAIN_MS)
       this.deps.got(product)
@@ -77,7 +89,7 @@ export class LivePictures {
       if (isLate()) return
       console.warn('Picture:', error)
       entry.asking = null
-      again(RETRY_MS)
+      again(retryWait(++entry.failures))
       this.deps.failed(product)
     })
   }
