@@ -95,8 +95,10 @@ describe('writing and reading again', () => {
     expect(rgbaAt(back, 50)).toEqual([255, 0, 200, 255])
     const bands = withBand(withBand(withBand(heavy, 20, 35, '#102030'), 35, 45, '#405060'), 65, 500, '#ffffff')
     expect(roundTrip(bands, 'reflectivity')).toEqual(bands)
-    // The wind steps are not round numbers in metres per second.
-    const wind = withBand(first('velocity'), -60 / 2.2369362920544, -30 / 2.2369362920544, '#123456')
+    // The wind steps are not round numbers in metres per second. Miles per hour in one metre per second,
+    // exact by definition: 3600 / 1609.344 (NIST Special Publication 811 (2008), appendix B.8: 1 mile = 1609.344 m).
+    const MPH = 3600 / 1609.344
+    const wind = withBand(first('velocity'), -60 / MPH, -30 / MPH, '#123456')
     roundTrip(wind, 'velocity')
   })
 
