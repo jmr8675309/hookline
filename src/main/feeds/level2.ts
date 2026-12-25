@@ -11,7 +11,12 @@ const SCAN_KEY = /^(\d{4})\/(\d{2})\/(\d{2})\/([A-Z]{4})\/(\4\1\2\3_\d{6}_V\d{2}
 
 const DAY_MS = 86_400_000
 const SCAN_TIMEOUT_MS = 60_000
-/** Room for the scans of a long loop of a few radars: one scan takes 3 to 10 MB. */
+/**
+ * Room for a loop of 20 scans in the heaviest rain. A scan takes about 2 MB in clear air and 10 to
+ * 22 MB in widespread rain: in the bucket's listing for 24 December 2026, the scans of KTLX had a
+ * mean of 1.9 MB, and those of KMHX a mean of 16.3 MB and a largest of 21.5 MB. A loop that needs
+ * more room than this keeps its newest scans.
+ */
 export const MAX_CACHE_BYTES = 500_000_000
 /** A saved scan is only of use while a loop can still reach it, which is a few hours. Two days leaves room for a radar that was down. */
 export const MAX_CACHE_AGE_MS = 2 * DAY_MS
@@ -36,10 +41,11 @@ export interface LatestKeyOptions extends ListOptions {
 export interface FetchScanOptions extends FeedOptions {
   /** Where to keep downloaded scans. Nothing is cached when this is left out. */
   cacheDir?: string
+  /** How much the folder may hold. For a newer scan, the scans that the radar made longest ago give way. */
   maxCacheBytes?: number
   /** Scans saved longer ago than this are removed when another one is saved. Two days when left out. */
   maxCacheAgeMs?: number
-  /** Stamps cached scans, which decides the order they are removed in. */
+  /** Stamps cached scans, which decides when they are too old to keep. */
   clock?: () => number
   /** Called when the cache fails. The scan itself is still returned. */
   onCacheProblem?: (message: string) => void
@@ -205,6 +211,8 @@ const ABANDONED_MS = 3_600_000
 interface OwnedFile {
   path: string
   savedMs: number
+  /** When the radar began the scan. */
+  scanMs: number
   bytes: number
   partial: boolean
 }
@@ -266,9 +274,10 @@ async function saveNow(
   dir: string,
   key: string,
   scan: Uint8Array,
-  { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES, maxCacheAgeMs = MAX_CACHE_AGE_MS }: FetchScanOptions,
+  options: FetchScanOptions,
   report: (message: string) => void
 ): Promise<void> {
+  const { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES } = options
   const savedMs = Math.round(clock())
   const marker = Buffer.from(`${MARKER} 1 ${savedMs} ${scan.length} ${sha256(scan)} ${key}\n`, 'latin1')
   const bytes = marker.length + scan.length
@@ -283,23 +292,7 @@ async function saveNow(
   }
 
   // Make room first, so the folder is never over the limit.
-  const abandoned = (file: OwnedFile) => file.partial && savedMs - file.savedMs > ABANDONED_MS
-  const tooOld = (file: OwnedFile) => !file.partial && savedMs - file.savedMs > maxCacheAgeMs
-  let total = owned.reduce((sum, file) => sum + file.bytes, 0)
-  for (const file of owned.sort((a, b) => a.savedMs - b.savedMs)) {
-    const evict = total + bytes > maxCacheBytes && !file.partial
-    if (!evict && !abandoned(file) && !tooOld(file) && file.path !== path) continue
-    try {
-      await unlink(file.path)
-      total -= file.bytes
-    } catch (error) {
-      report(`Could not remove a cached scan: ${String(error)}`)
-    }
-  }
-  if (total + bytes > maxCacheBytes) {
-    report(`Not caching ${cacheName(key)}: could not free enough space`)
-    return
-  }
+  if (!(await tidy(owned, savedMs, options, report, { path, bytes, scanMs: scanTimeMs(key) }))) return
 
   // Write aside and rename, so a crash never leaves a half scan under a real name.
   const temporary = `${path}.${randomUUID()}.tmp`
@@ -310,6 +303,49 @@ async function saveNow(
     await unlink(temporary).catch(() => {}) // The first error is the one to report.
     throw error
   }
+}
+
+/**
+ * Removes what a cache folder should no longer hold: scans saved too long ago, part-written files
+ * left by a crash, and whatever is over the limit. With `incoming`, room is made for that scan
+ * as well. False means that it does not fit.
+ *
+ * Room is made by removing the scans that the radar made longest ago, and only ones older than
+ * the incoming scan. A loop always ends at the newest scan and is read newest first, so the newest
+ * scans are the ones asked for again. Removing what was saved longest ago instead made a loop
+ * larger than the limit push out, on every pass, the scans it was about to read.
+ */
+async function tidy(
+  owned: OwnedFile[],
+  nowMs: number,
+  { maxCacheBytes = MAX_CACHE_BYTES, maxCacheAgeMs = MAX_CACHE_AGE_MS }: FetchScanOptions,
+  report: (message: string) => void,
+  incoming?: { path: string; bytes: number; scanMs: number }
+): Promise<boolean> {
+  let total = owned.reduce((sum, file) => sum + file.bytes, 0)
+  const over = () => total + (incoming?.bytes ?? 0) - maxCacheBytes
+  const remove = async (file: OwnedFile) => {
+    try {
+      await unlink(file.path)
+      total -= file.bytes
+    } catch (error) {
+      report(`Could not remove a cached scan: ${String(error)}`)
+    }
+  }
+  // A part-written file this old was left by a crash. The incoming scan replaces its own earlier copy.
+  const stale = (file: OwnedFile) => nowMs - file.savedMs > (file.partial ? ABANDONED_MS : maxCacheAgeMs) || file.path === incoming?.path
+  for (const file of owned.filter(stale)) await remove(file)
+
+  const older = owned
+    .filter((file) => !stale(file) && !file.partial && (!incoming || file.scanMs < incoming.scanMs))
+    .sort((a, b) => a.scanMs - b.scanMs || a.savedMs - b.savedMs)
+  // Nothing is removed for a scan that would still not fit.
+  if (incoming && older.reduce((sum, file) => sum + file.bytes, 0) < over()) return false
+  for (const file of older) {
+    if (over() <= 0) break
+    await remove(file)
+  }
+  return over() <= 0
 }
 
 /** How much a cache holds. */
@@ -381,7 +417,7 @@ async function listOwned(dir: string): Promise<OwnedFile[]> {
       const marker = parseMarker(buffer.subarray(0, bytesRead))
       if (!marker || cacheName(marker.key) !== name[1]) continue
       const { size } = await handle.stat()
-      owned.push({ path, savedMs: marker.savedMs, bytes: size, partial: name[2] !== undefined })
+      owned.push({ path, savedMs: marker.savedMs, scanMs: scanTimeMs(marker.key), bytes: size, partial: name[2] !== undefined })
     } finally {
       await handle.close()
     }

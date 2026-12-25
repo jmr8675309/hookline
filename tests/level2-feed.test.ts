@@ -474,17 +474,59 @@ describe('fetchScan', () => {
     })
   })
 
-  it('stays within the limit, removing the scans saved longest ago first', async () => {
+  /** The times of the scans in the folder, as their names give them. */
+  const kept = async () => (await readdir(cacheDir)).map((name) => name.slice(13, 19)).sort()
+
+  it('stays within the limit, removing the scans that the radar made longest ago first', async () => {
     const { fetch } = server()
-    // Saved out of time order, so "oldest" is shown to mean oldest in the cache.
+    // Saved out of time order, so "oldest" is shown to mean oldest by the radar's clock.
     const keys = ['115000', '110000', '113000', '112000', '114000'].map(keyAt)
     for (const key of keys) {
       await fetchScan(key, options(fetch, 3500))
       expect(await cacheBytes()).toBeLessThanOrEqual(3500)
     }
-    expect((await readdir(cacheDir)).sort()).toEqual(
-      ['112000', '113000', '114000'].map((t) => `KTLX20261224_${t}_V06.scan`)
-    )
+    expect(await kept()).toEqual(['113000', '114000', '115000'])
+    expect(problems).toEqual([])
+  })
+
+  it('keeps the newest scans of a loop that is larger than the limit, and reads them from disk every time after', async () => {
+    const { fetch, urls } = server()
+    const loop = ['115000', '114000', '113000', '112000', '111000', '110000'].map(keyAt) // Newest first, as a loop asks.
+    const downloads: number[] = []
+    const written: number[][] = []
+    for (let pass = 0; pass < 3; pass++) {
+      const before = urls.length
+      for (const key of loop) expect(await fetchScan(key, options(fetch, 3500))).toEqual(scanFor(key))
+      downloads.push(urls.length - before)
+      expect(await kept()).toEqual(['113000', '114000', '115000'])
+      written.push(await Promise.all(loop.slice(0, 3).map(async (key) => (await stat(fileFor(key))).mtimeMs)))
+    }
+    // Removing what was saved longest ago gave 6 every time: each pass pushed out the scans it was about to read.
+    expect(downloads).toEqual([6, 3, 3])
+    expect(written[2]).toEqual(written[0]) // Nothing was written again either.
+    expect(problems).toEqual([])
+  })
+
+  it('keeps the newest scans of two radars alike', async () => {
+    const { fetch } = server()
+    const other = (hhmmss: string) => `2026/12/24/KVNX/KVNX20261224_${hhmmss}_V06`
+    for (const t of ['115000', '114000', '113000', '112000']) await fetchScan(keyAt(t), options(fetch, 4600))
+    for (const t of ['115100', '114100', '113100', '112100']) await fetchScan(other(t), options(fetch, 4600))
+    const names = ['KTLX20261224_114000', 'KTLX20261224_115000', 'KVNX20261224_114100', 'KVNX20261224_115100']
+    expect((await readdir(cacheDir)).sort()).toEqual(names.map((name) => `${name}_V06.scan`))
+    expect(problems).toEqual([])
+  })
+
+  it('makes room for a newer scan with as many older ones as it takes, and removes none when that is not enough', async () => {
+    const { fetch } = server()
+    for (const t of ['110000', '111000', '114000']) await fetchScan(keyAt(t), options(fetch, 3500))
+    // Twice the size: the two oldest go.
+    await fetchScan(keyAt('113000'), options(server(2000).fetch, 3500))
+    expect(await kept()).toEqual(['113000', '114000'])
+    // Only one scan is older than this one, and removing it would not be enough. It stays.
+    await fetchScan(keyAt('113500'), options(server(2400).fetch, 3500))
+    expect(await kept()).toEqual(['113000', '114000'])
+    expect(problems).toEqual([])
   })
 
   it('stays within the limit when scans arrive at the same time', async () => {
@@ -492,7 +534,7 @@ describe('fetchScan', () => {
     const keys = ['110000', '111000', '112000', '113000', '114000', '115000'].map(keyAt)
     const scans = await Promise.all(keys.map((key) => fetchScan(key, options(fetch, 3500))))
     expect(scans).toEqual(keys.map((key) => scanFor(key)))
-    expect(await readdir(cacheDir)).toHaveLength(3)
+    expect(await kept()).toEqual(['113000', '114000', '115000'])
     expect(await cacheBytes()).toBeLessThanOrEqual(3500)
     expect(problems).toEqual([])
   })
