@@ -9,3 +9,6 @@ playwright-report/
 *.pem
 *.key
 .DS_Store
+
+# Pictures of the app taken for a review. The chosen ones are in docs/review.
+review-shots/
