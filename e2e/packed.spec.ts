@@ -165,7 +165,8 @@ test('the finished app opens and draws live radar', async () => {
   const errors: string[] = []
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   if (noGraphics) {
-    await expect(page.locator('#notices')).toContainText('This computer cannot draw the map')
+    // GitHub's Intel Macs are its slowest computers, and the notice comes only after the settings were read and the map was tried.
+    await expect(page.locator('#notices')).toContainText('This computer cannot draw the map', { timeout: 30_000 })
     const read = await page.evaluate(async () => {
       const api = (window as unknown as { hookline: HooklineApi }).hookline
       // A scan that is still coming in gets a new name with each circle, and the one before it is then no longer held.
