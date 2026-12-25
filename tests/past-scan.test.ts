@@ -15,6 +15,8 @@ interface Turn {
   off: number
   /** What it measures, and how many gates of each. */
   gates: Record<string, number>
+  /** The length of a gate, where it is not the 250 m of most radars. */
+  gateM?: number
 }
 
 /**
@@ -29,6 +31,17 @@ const TURNS: Turn[] = [
   { planned: 0.5, off: -0.01, gates: { REF: 6, ZDR: 6, RHO: 6 } },
   { planned: 0.5, off: 0.03, gates: { REF: 4, VEL: 4, SW: 4 } },
   { planned: 2.7, off: 0, gates: { REF: 5, VEL: 5, SW: 5 } },
+]
+/**
+ * A scan as an airport radar makes it: at the lowest angle one turn that reaches far, with coarse
+ * gates and echo alone, and then one with fine gates, as higher up. A tilt that holds gates finer
+ * and coarser than FINE_GATE_KM in `src/core/tilts.ts` is split into a near one and a far one.
+ */
+const AIRPORT: Turn[] = [
+  { planned: 0.5, off: 0, gateM: 300, gates: { REF: 6 } },
+  { planned: 0.5, off: 0.01, gateM: 150, gates: { REF: 8, VEL: 8, SW: 8 } },
+  { planned: 1.0, off: 0.01, gateM: 150, gates: { REF: 8, VEL: 8, SW: 8 } },
+  { planned: 2.5, off: 0.01, gateM: 150, gates: { REF: 8, VEL: 8, SW: 8 } },
 ]
 const BEAMS = 360
 
@@ -53,7 +66,8 @@ function scanFile(perRecord = 120, turns = TURNS, finished = true): Uint8Array {
   const beams: Uint8Array[] = []
   turns.forEach((turn, t) => {
     for (let beam = 0; beam < BEAMS; beam++) {
-      const blocks = Object.entries(turn.gates).map(([name, count]): Block => ({ name, gates: Array.from({ length: count }, (_, g) => 2 + ((beam * 7 + t * 31 + g * 13 + name.length) % 250)) }))
+      const size = turn.gateM === undefined ? {} : { gateM: turn.gateM }
+      const blocks = Object.entries(turn.gates).map(([name, count]): Block => ({ name, ...size, gates: Array.from({ length: count }, (_, g) => 2 + ((beam * 7 + t * 31 + g * 13 + name.length) % 250)) }))
       const last = finished && t === turns.length - 1 && beam === BEAMS - 1
       beams.push(radial({ azimuth: beam, elevation: turn.planned + turn.off, elevationNumber: t + 1, spacing: 2, ms: 71_422_375 + beams.length * 40, status: last ? 4 : 1, blocks }))
     }
@@ -127,10 +141,22 @@ describe('readPast', () => {
   })
 
   it('gives the same pictures for the airport radar\'s far sweep too', () => {
-    const index = indexOf(file)
+    const airport = scanFile(120, AIRPORT)
+    const index = indexOf(airport)
+    const { icao, startMs, records } = splitRecords(airport)
+    // The lowest angle is two tilts.
+    expect(buildTilts(decodeInflated(icao, startMs, records)).map((t) => [t.elevationDeg.toFixed(1), t.far ?? false])).toEqual([['0.5', false], ['0.5', true], ['1.0', false], ['2.5', false]])
     for (const far of [false, true]) {
-      expect(readPast(file, { ...ask(MOMENTS, 0.5, index), far }, (r) => r).sweeps).toEqual(before(file, MOMENTS, 0.5, far))
+      const { asked, inflate } = unpacker(airport)
+      const got = readPast(airport, { ...ask(MOMENTS, 0.5, index), far }, inflate)
+      expect(asked, `far ${far}`).toEqual(range(1, 6)) // The two turns at that angle, for either of them.
+      expect(got.index, `far ${far}`).toBeUndefined() // So it was not read whole after all.
+      expect(got.sweeps, `far ${far}`).toEqual(before(airport, MOMENTS, 0.5, far))
+      expect(got.sweeps.REF).toMatchObject({ gateCount: far ? 6 : 8, gateKm: expect.closeTo(far ? 0.3 : 0.15, 5) })
+      expect(got.sweeps.VEL === null, `far ${far}`).toBe(far) // The far sweep measures echo alone.
     }
+    // A scan without such a sweep has no far picture at all.
+    expect(readPast(file, { ...ask(MOMENTS, 0.5, indexOf(file)), far: true }, (r) => r).sweeps).toEqual(Object.fromEntries(MOMENTS.map((m) => [m, null])))
   })
 
   it('takes every velocity sweep of the scan for unfolded wind, and leaves out the rest', () => {
