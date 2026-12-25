@@ -487,7 +487,6 @@ const openAbout = () => {
 }
 void app.whenReady().then(async () => {
   if (!isOnlyCopy) return
-  // The page is dark whatever the system is set to. This makes what the system draws dark too: the title bar, the file dialogs and the menus.
   nativeTheme.themeSource = 'dark'
   const menu = menuTemplate(process.platform, app.isPackaged, openAbout)
   if (menu) Menu.setApplicationMenu(Menu.buildFromTemplate(menu))
@@ -512,5 +511,6 @@ app.on('window-all-closed', () => {
   app.quit()
 })
 // What was changed a moment before quitting, such as a color or the place of the window, is still on its way
-// to the disk. This comes on every way of quitting. Cmd+Q on a Mac can skip 'window-all-closed'.
+// to the disk. This comes on every way of quitting the app itself, and Cmd+Q on a Mac can skip
+// 'window-all-closed'. It does not come when Windows shuts down, restarts or logs the user out.
 app.on('will-quit', quitAfterWrites(settled, () => app.quit(), QUIT_WAIT_MS))

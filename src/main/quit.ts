@@ -1,8 +1,11 @@
 /**
- * A listener for the app's `will-quit`, which comes on every way of quitting. It holds the quit
- * back until the writes that are under way are finished, then calls `quit` to go on with it.
- * After `limitMs` it goes on without them: a write that hangs, as on a network folder that is
- * gone, must never keep the app from quitting.
+ * A listener for the app's `will-quit`, which comes on every way of quitting the app itself. It
+ * holds the quit back until the writes that are under way are finished, then calls `quit` to go
+ * on with it. After `limitMs` it goes on without them: a write that hangs, as on a network folder
+ * that is gone, must never keep the app from quitting.
+ *
+ * `will-quit` does not come when Windows shuts down, restarts or logs the user out (Electron's
+ * documentation of the event, docs/api/app.md). A write that is under way then can still be cut off.
  *
  * `quit` brings `will-quit` once more. That one, and any after it, is let through.
  *
