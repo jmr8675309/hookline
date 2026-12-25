@@ -29,6 +29,7 @@ const api: HooklineApi = {
   onAlerts: listen<AlertStatus>('alerts:status'),
   onStorms: listen<StormStatus>('storms:status'),
   onStatus: listen<RadarStatus>('radar:status'),
+  connectionBack: () => ipcRenderer.invoke('net:online'),
   onClosing: listen<void>('page:closing'),
   savedForClosing: () => ipcRenderer.invoke('page:saved'),
 }

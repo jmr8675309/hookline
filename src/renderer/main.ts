@@ -775,6 +775,7 @@ async function start(): Promise<void> {
   map.on('move', showReadout)
   // The PC has its connection back, so what could not be loaded is asked for again now.
   addEventListener('online', () => {
+    window.hookline.connectionBack().catch((error) => console.warn(error))
     player.online()
     live.online()
   })

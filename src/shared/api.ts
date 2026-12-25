@@ -150,6 +150,8 @@ export interface HooklineApi {
   onAlerts(listener: (status: AlertStatus) => void): () => void
   onStorms(listener: (status: StormStatus) => void): () => void
   onStatus(listener: (status: RadarStatus) => void): () => void
+  /** The PC has its connection back. The feeds are looked at now and not when their waits are over. */
+  connectionBack(): Promise<void>
   /** The window is about to close. The page saves what it has not saved yet and then calls `savedForClosing`. */
   onClosing(listener: () => void): () => void
   savedForClosing(): Promise<void>

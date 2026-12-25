@@ -313,6 +313,12 @@ handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown)
   const at = scan?.id === scanId ? scan.tilts[tilt as number] : undefined
   return scan && at ? products.get(scan, at, product) : null
 })
+/** After the PC slept or was offline, the feeds have waited long enough. */
+const lookNow = () => {
+  for (const service of [radar, live, alerts, storms]) service.refresh()
+}
+// Only the page hears that the connection is back.
+handle('net:online', async () => lookNow())
 /** Set while a window waits for its page to finish saving. */
 let closeNow: (() => void) | null = null
 handle('page:saved', async () => closeNow?.())
@@ -408,7 +414,7 @@ void app.whenReady().then(() => {
   powerMonitor.on('suspend', () => awake.suspend())
   powerMonitor.on('resume', () => {
     awake.resume() // First, so that the warnings are told the right time.
-    for (const service of [radar, live, alerts, storms]) service.refresh()
+    lookNow()
   })
   openWindow()
 })

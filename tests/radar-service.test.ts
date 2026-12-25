@@ -144,15 +144,55 @@ describe('a scan that is still being made', () => {
     expect(t.last().problem).toMatch(/damaged.*earlier/)
   })
 
-  it('keeps saying that the files cannot be reached', async () => {
+  it('no longer says that the feed cannot be reached once pieces of a new scan come', async () => {
     let down = false
     const t = follow({ latestKey: async () => { if (down) throw new Error('offline'); return key(0) } })
     t.service.select('KTLX')
     await settle()
     down = true
     await t.check()
+    expect(t.last().problem).toMatch(/could not reach/i)
     t.service.receive('KTLX', live(6, [tilt(0.5, at(6))]))
-    expect(t.last()).toMatchObject({ problem: expect.stringMatching(/could not reach/i), scan: { live: true } })
+    expect(t.last()).toMatchObject({ problem: null, scan: { live: true } })
+  })
+
+  it('says nothing about scan files that fail while pieces keep coming, and says it again when they stop', async () => {
+    let down = false
+    const t = follow({ latestKey: async () => { if (down) throw new Error('offline'); return key(0) } })
+    t.service.select('KTLX')
+    await settle()
+    down = true
+    t.service.receive('KTLX', live(6, [tilt(0.5, at(6))]))
+    await t.check()
+    expect(t.last()).toMatchObject({ problem: null, scan: { live: true } })
+    t.now.ms += 4 * MIN // Nothing has come for longer than the slowest turn of the dish.
+    await t.check()
+    expect(t.last().problem).toMatch(/could not reach/i)
+    expect(t.last().scan).not.toHaveProperty('live')
+  })
+
+  it('looks for the scan files at once when pieces come after a long outage', async () => {
+    let down = true
+    let lists = 0
+    const t = follow({ latestKey: async () => { lists++; if (down) throw new Error('offline'); return key(0) } })
+    t.service.select('KTLX')
+    await settle()
+    await t.check()
+    await t.check()
+    expect(t.waits.at(-1)!.ms).toBe(120_000) // It has failed three times.
+    down = false
+    t.service.receive('KTLX', live(6, [tilt(0.5, at(6))]))
+    await settle()
+    expect(lists).toBe(4)
+    expect(t.service.newestKey()).toBe(key(0))
+    expect(t.waits.at(-1)!.ms).toBe(30_000)
+    expect(t.waits.at(-2)).toMatchObject({ ms: 120_000, cancelled: true }) // So only one check runs on.
+    // One failure is the usual pace already, so nothing is hurried then.
+    down = true
+    await t.check()
+    t.service.receive('KTLX', live(6, [tilt(0.5, at(6)), tilt(0.9, at(7))]))
+    await settle()
+    expect(lists).toBe(5)
   })
 
   it('of another site is ignored', async () => {

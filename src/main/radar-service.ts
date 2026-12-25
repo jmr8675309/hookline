@@ -128,7 +128,15 @@ export class RadarService {
     const before = s.live?.scan.startMs === scan.startMs ? s.live.before : s.screen
     s.live = { scan, before, heardMs: this.deps.nowMs() }
     this.showLive(s)
-    this.tell(s, s.failures === 0 ? { problem: null } : {})
+    // What is on screen is new, so nothing is said about trouble with the scan files.
+    this.tell(s, { problem: null })
+    // The connection works again. The files are not left waiting for as long as it was down.
+    if (s.failures > 1) this.refresh()
+  }
+
+  /** Pieces of a scan have come a moment ago, so what is on screen is new whatever the scan files do. */
+  private hears(s: Session): boolean {
+    return s.live !== null && this.deps.nowMs() - s.live.heardMs < QUIET_MS
   }
 
   private showLive(s: Session): void {
@@ -188,7 +196,7 @@ export class RadarService {
       console.warn(`Checking ${s.site} failed:`, error)
       s.failures++
       const what = error instanceof DecoderStoppedError ? 'Could not read the newest scan.' : 'Could not reach the radar feed.'
-      update(`${what} Trying again shortly.`)
+      update(this.hears(s) ? null : `${what} Trying again shortly.`)
     }
     s.checking = false
     const wait = s.hurry ? HURRY_MS : Math.min(CHECK_MS * 2 ** Math.max(0, s.failures - 1), MAX_WAIT_MS)
