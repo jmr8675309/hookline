@@ -8,7 +8,7 @@ const NO_OUTLINE = 'It has no outline, so it is not on the map.'
 /** In the list, where it also explains why such a warning is never counted as near. */
 const NOT_PLACED = 'It has no outline, so it is not on the map and cannot be placed. It may be near.'
 /** 1.609344 km to the mile, by definition (international yard and pound agreement, 1959). */
-const REACH_MILES = Math.round(REACH_KM / 1.609344)
+const REACH = `within ${Math.round(REACH_KM / 1.609344)} miles of`
 const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -80,7 +80,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let near = new Set<string>()
   const findNear = () => { near = new Set(all.filter((a) => isWithinReach(a, place)).map((a) => a.id)) }
   const isNear = (a: Alert) => near.has(a.id)
-  // Beside the number, small and gray: how many more there are that the switches keep off the map and out of the list.
+  // Beside the number, small and gray: how many more there are that the switches keep off the map and out of the list, or that are elsewhere while no radar is chosen.
   const more = make('small', '', 'alerts-hidden-count')
   more.hidden = true
   button.append(' ', more)
@@ -154,7 +154,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     if (more.textContent !== hints) more.textContent = hints
     more.hidden = hints === ''
     // For whoever wonders what the number counts.
-    const meaning = !loaded ? '' : place ? `${here.length} within reach of ${place.id}, ${anywhere.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
+    const meaning = !loaded ? '' : place ? `${here.length} ${REACH} ${place.id}, ${anywhere.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
     if (button.title !== meaning) button.title = meaning
     // The bar stays black and white. Only a tornado warning within reach gives the number a color.
     if (here.some((a) => a.kind === 'tornado')) button.style.setProperty('--kind', color('tornado'))
@@ -239,21 +239,20 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     return box
   }
 
-  /** First what is within reach of the chosen radar, then the rest of the country, each with its own count. */
+  /** First what is near the chosen radar, then the rest of the country, each with its own count. */
   function sections(known: Alert[], visible: Alert[]): HTMLElement[] {
     if (agoMs === null) return [make('p', 'Warnings have not loaded yet.', 'alerts-none')]
-    const part = (name: string, testid: string, isIn: (a: Alert) => boolean, note = '') => {
+    const part = (name: string, testid: string, isIn: (a: Alert) => boolean) => {
       const [inKnown, inVisible] = [known.filter(isIn), visible.filter(isIn)]
       const title = make('h3', name, testid)
       title.className = 'reach'
       title.append(' ', make('b', String(counted(inVisible).length)))
-      return [title, ...(note ? [make('p', note, `${testid}-note`)] : []), ...hiddenNote(inKnown), list(inVisible)]
+      return [title, ...hiddenNote(inKnown), list(inVisible)]
     }
-    if (!place) return [make('p', 'Choose a radar to see which warnings are within its reach.', 'alerts-no-radar'), ...part('Elsewhere', 'alerts-far', () => true)]
-    return [
-      ...part(`Within reach of ${place.id}`, 'alerts-near', isNear, `Up to ${REACH_MILES} miles from the radar, which is as far as it sees rain.`),
-      ...part('Elsewhere', 'alerts-far', (a) => !isNear(a)),
-    ]
+    if (!place) return [make('p', 'Choose a radar to see which warnings are near it.', 'alerts-no-radar'), ...part('Elsewhere', 'alerts-far', () => true)]
+    // The distance itself, which is as far as a radar's picture of rain reaches. "Within reach" would need explaining.
+    const here = REACH[0]!.toUpperCase() + REACH.slice(1)
+    return [...part(`${here} ${place.id}`, 'alerts-near', isNear), ...part('Elsewhere', 'alerts-far', (a) => !isNear(a))]
   }
 
   /** At the top of a list, for whoever looks there for a warning that a switch keeps out. */

@@ -97,7 +97,7 @@ test('the number on the bar and the top of the list are about the chosen radar, 
     await expect(button).toHaveText('Warnings 1') // Not 2, and the flood that is switched off is far away as well.
     await expect(count).toHaveCSS('color', 'rgb(240, 241, 242)') // A tornado warning several states away gives no color.
     await button.click()
-    await expect(page.getByTestId('alerts-near')).toHaveText('Within reach of KTLX 1')
+    await expect(page.getByTestId('alerts-near')).toHaveText('Within 286 miles of KTLX 1')
     await expect(page.getByTestId('alerts-far')).toHaveText('Elsewhere 1')
     await expect(page.getByTestId('alert-item').locator('strong')).toHaveText(['severe title', 'far tornado'])
     await expect(page.getByTestId('alerts-hidden')).toHaveText('1 more is hidden: river and area flood. Tick a kind above to show it.')
@@ -115,7 +115,7 @@ test('with no radar chosen every warning is elsewhere, and the bar gives no numb
   await expect(button).toHaveText('Warnings 1 elsewhere +1 hidden')
   await expect(button.locator('b')).toHaveText('')
   await button.click()
-  await expect(page.getByTestId('alerts-no-radar')).toHaveText('Choose a radar to see which warnings are within its reach.')
+  await expect(page.getByTestId('alerts-no-radar')).toHaveText('Choose a radar to see which warnings are near it.')
   await expect(page.getByTestId('alerts-far')).toHaveText('Elsewhere 1')
   await expect(page.getByTestId('alerts-near')).toHaveCount(0)
   await expect(page.getByTestId('alert-item')).toHaveCount(1)

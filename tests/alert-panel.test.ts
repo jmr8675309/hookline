@@ -390,7 +390,7 @@ describe('warnings near the chosen radar and elsewhere', () => {
     const t = open()
     t.send([alert('severe'), far('severe'), far('flash')])
     expect(t.count()).toBe('1')
-    expect(t.button.title).toBe('1 within reach of KTLX, 2 elsewhere')
+    expect(t.button.title).toBe('1 within 286 miles of KTLX, 2 elsewhere')
     t.send([far('severe'), far('flash')])
     expect(t.count()).toBe('0')
   })
@@ -413,9 +413,8 @@ describe('warnings near the chosen radar and elsewhere', () => {
     t.toggle()
     // As the feed sorts them: most urgent first, wherever they are.
     t.send([far('tornado'), alert('severe', { area: 'Near County, OK' }), far('flash'), alert('flash', { area: 'Other County, OK' })])
-    expect(parts(t)).toEqual({ 'Within reach of KTLX 2': ['Near County, OK', 'Other County, OK'], 'Elsewhere 2': ['Far County, NY', 'Far County, NY'] })
+    expect(parts(t)).toEqual({ 'Within 286 miles of KTLX 2': ['Near County, OK', 'Other County, OK'], 'Elsewhere 2': ['Far County, NY', 'Far County, NY'] })
     expect(t.get('alerts-near').querySelector('b')!.textContent).toBe('2')
-    expect(t.get('alerts-near-note').textContent).toBe('Up to 286 miles from the radar, which is as far as it sees rain.')
     expect(texts(t.items())[0]).toContain('severe title')
   })
 
@@ -424,7 +423,7 @@ describe('warnings near the chosen radar and elsewhere', () => {
     t.toggle()
     t.tick('kind-flood', true)
     t.send([far('severe')])
-    expect(parts(t)).toEqual({ 'Within reach of KTLX 0': [], 'Elsewhere 1': ['Far County, NY'] })
+    expect(parts(t)).toEqual({ 'Within 286 miles of KTLX 0': [], 'Elsewhere 1': ['Far County, NY'] })
     expect(texts(t.panel.querySelectorAll('[data-testid="alerts-none"]'))).toEqual(['None right now.'])
     t.send([])
     expect(texts(t.panel.querySelectorAll('[data-testid="alerts-none"]'))).toEqual(['None right now.', 'None right now.'])
@@ -437,7 +436,7 @@ describe('warnings near the chosen radar and elsewhere', () => {
     expect(t.count()).toBe('1')
     t.made.setPlace({ id: 'KENX', lat: 42.5864, lon: -74.064 }) // Albany, New York.
     expect(t.count()).toBe('1')
-    expect(parts(t)).toEqual({ 'Within reach of KENX 1': ['Far County, NY'], 'Elsewhere 1': ['Some County, OK'] })
+    expect(parts(t)).toEqual({ 'Within 286 miles of KENX 1': ['Far County, NY'], 'Elsewhere 1': ['Some County, OK'] })
   })
 
   it('calls everything "Elsewhere" while no radar is chosen, with no number that could pass for "near"', () => {
@@ -448,7 +447,7 @@ describe('warnings near the chosen radar and elsewhere', () => {
     expect(t.count()).toBe(' 2 elsewhere +1 hidden')
     expect(t.button.title).toBe('No radar is chosen, so no warning is counted as near')
     expect(t.button.style.getPropertyValue('--kind')).toBe('')
-    expect(t.get('alerts-no-radar').textContent).toBe('Choose a radar to see which warnings are within its reach.')
+    expect(t.get('alerts-no-radar').textContent).toBe('Choose a radar to see which warnings are near it.')
     expect(parts(t)).toEqual({ 'Elsewhere 2': ['Some County, OK', 'Far County, NY'] })
     expect(t.find('alerts-near')).toBeNull()
     t.made.setPlace(KTLX)
@@ -472,7 +471,7 @@ describe('warnings near the chosen radar and elsewhere', () => {
     t.toggle()
     t.send([alert('tornado', { rings: [] })])
     expect(t.count()).toBe('0')
-    expect(parts(t)).toEqual({ 'Within reach of KTLX 0': [], 'Elsewhere 1': ['Some County, OK'] })
+    expect(parts(t)).toEqual({ 'Within 286 miles of KTLX 0': [], 'Elsewhere 1': ['Some County, OK'] })
     expect(t.items()[0]!.textContent).toContain('cannot be placed. It may be near.')
   })
 
@@ -510,7 +509,7 @@ describe('a warning that may have ended', () => {
     doubt(t)
     expect(t.count()).toBe('1')
     expect(t.button.style.getPropertyValue('--kind')).toBe('')
-    expect(t.button.title).toBe('1 within reach of KTLX, 0 elsewhere')
+    expect(t.button.title).toBe('1 within 286 miles of KTLX, 0 elsewhere')
   })
 
   it('is still in the list, said to be in doubt, and in none of the counts', () => {
