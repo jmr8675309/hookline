@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { isOnScreen, keptSettings, parseKept, placeKeeper, windowPlace, type Area, type WindowPlace } from '../src/main/kept-settings'
+import { firstWindowPlace, isOnScreen, keptSettings, parseKept, placeKeeper, SMALLEST_WINDOW, USUAL_WINDOW, windowPlace, type Area, type WindowPlace } from '../src/main/kept-settings'
 import { readJsonSurely, updateJson } from '../src/main/store'
 import { FIRST_KEPT, type KeptSettings } from '../src/shared/kept'
 
@@ -130,6 +130,46 @@ describe('keptSettings', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ lastSite: 'KTLX', colors: { opacity: 0.5 }, kept: { ...FIRST_KEPT, loopScans: 80 } })
     // As after a restart.
     expect(await open().load()).toEqual({ ...FIRST_KEPT, loopScans: 80 })
+  })
+})
+
+describe('firstWindowPlace', () => {
+  // The free part of the main screen: what the menu bar, the Dock or the taskbar leave. The Mac sizes are the usual
+  // "looks like" sizes of each MacBook, less a menu bar of 38 (25 without a notch) and a Dock of about 70 units.
+  const PC: Area = { x: 0, y: 0, width: 1920, height: 1040 }
+  const MACBOOK_PRO_14: Area = { x: 0, y: 38, width: 1512, height: 874 }
+  const MACBOOK_AIR_13: Area = { x: 0, y: 38, width: 1470, height: 848 }
+  const OLDER_13: Area = { x: 0, y: 25, width: 1440, height: 805 }
+  const inside = (window: Area, free: Area) => window.x >= free.x && window.y >= free.y && window.x + window.width <= free.x + free.width && window.y + window.height <= free.y + free.height
+
+  it('is the usual size in the middle of a screen that has room for it', () => {
+    expect(firstWindowPlace(PC)).toEqual({ x: 240, y: 70, ...USUAL_WINDOW })
+    // A second screen as the main one, placed to the left and higher up.
+    expect(firstWindowPlace({ x: -2560, y: -300, width: 2560, height: 1400 })).toEqual({ x: -2000, y: -50, ...USUAL_WINDOW })
+  })
+
+  it('is no taller or wider than the free part of a MacBook screen, so that the bar is not behind the Dock', () => {
+    for (const free of [MACBOOK_PRO_14, MACBOOK_AIR_13, OLDER_13]) {
+      const window = firstWindowPlace(free)
+      expect(inside(window, free)).toBe(true)
+      expect(window.height).toBe(free.height)
+      expect(window.width).toBe(USUAL_WINDOW.width)
+    }
+    expect(firstWindowPlace(MACBOOK_PRO_14)).toEqual({ x: 36, y: 38, width: 1440, height: 874 })
+  })
+
+  it('gives a place that is kept for the next start, which the usual size on a MacBook was not', () => {
+    for (const free of [PC, MACBOOK_PRO_14, MACBOOK_AIR_13, OLDER_13]) {
+      const window = { ...firstWindowPlace(free), maximized: false }
+      expect(windowPlace(window, [free])).toEqual(window)
+    }
+    // What happened before: the usual size, put in the middle of the whole screen, was refused at the next start.
+    expect(windowPlace({ x: 36, y: 41, ...USUAL_WINDOW, maximized: false }, [MACBOOK_PRO_14])).toBeNull()
+  })
+
+  it('never goes under the smallest window, and keeps its title bar in reach on a screen smaller than that', () => {
+    const tiny: Area = { x: 0, y: 25, width: 800, height: 500 }
+    expect(firstWindowPlace(tiny)).toEqual({ x: 0, y: 25, ...SMALLEST_WINDOW })
   })
 })
 

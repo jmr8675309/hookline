@@ -103,6 +103,22 @@ export function placeKeeper(first: WindowPlace | null, write: (place: WindowPlac
 
 /** The smallest window that every control fits in. */
 export const SMALLEST_WINDOW = { width: 900, height: 600 }
+/** The size the window opens with when no place is kept from the last time. */
+export const USUAL_WINDOW = { width: 1440, height: 900 }
+
+/**
+ * Where the window opens when no place is kept: the usual size, or as much of it as fits, in the middle of `free`,
+ * the part of the main screen that its menu bar, Dock or taskbar leave. Between the menu bar and the Dock a 13- or
+ * 14-inch MacBook is less than 900 units high. The usual size there would put the bar behind the Dock, and a
+ * window that large is not kept for the next start either (isOnScreen below), so it would open like that every time.
+ */
+export function firstWindowPlace(free: Area): Area {
+  const width = Math.max(SMALLEST_WINDOW.width, Math.min(USUAL_WINDOW.width, free.width))
+  const height = Math.max(SMALLEST_WINDOW.height, Math.min(USUAL_WINDOW.height, free.height))
+  // Never left of or above the free part: the title bar has to stay in reach on a screen smaller than the smallest window.
+  return { x: free.x + Math.max(0, Math.round((free.width - width) / 2)), y: free.y + Math.max(0, Math.round((free.height - height) / 2)), width, height }
+}
+
 /** How much of the window's top edge has to be on a screen: enough to see it and to take hold of its title bar. */
 const [SEEN_ACROSS, SEEN_DOWN] = [120, 40]
 /** A window that fills a screen or lies against its edge reaches a few units past it on Windows, where its borders cannot be seen. */

@@ -14,7 +14,7 @@ import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
-import { keptSettings, placeKeeper, SMALLEST_WINDOW, windowPlace, type WindowPlace } from './kept-settings'
+import { firstWindowPlace, keptSettings, placeKeeper, SMALLEST_WINDOW, USUAL_WINDOW, windowPlace, type WindowPlace } from './kept-settings'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
 import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type LatestKeyOptions } from './feeds/level2'
@@ -397,11 +397,12 @@ handle('loop:motion', async (id: unknown) => {
   return motions.at(loop.scan(id))
 })
 
-/** `place`: where the window was the last time. Null for the usual size, in the middle of the main screen. */
+/** `place`: where the window was the last time. Null for the usual size, or as much of it as fits, in the middle of the free part of the main screen. */
 function openWindow(place: WindowPlace | null): void {
   // Tests run without a window on screen. Offscreen keeps the page drawing at full speed.
   const isHidden = process.env['HOOKLINE_HIDDEN'] === '1'
-  const { maximized = false, ...bounds } = place ?? { width: 1440, height: 900 }
+  // A hidden window is on no screen, and the tests count on its size.
+  const { maximized = false, ...bounds }: Partial<WindowPlace> = place ?? (isHidden ? USUAL_WINDOW : firstWindowPlace(screen.getPrimaryDisplay().workArea))
   const win = new BrowserWindow({
     ...bounds, minWidth: SMALLEST_WINDOW.width, minHeight: SMALLEST_WINDOW.height,
     backgroundColor: '#0d1114', title: 'Hookline', icon, autoHideMenuBar: true, show: false,
