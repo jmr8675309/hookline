@@ -234,6 +234,38 @@ test('the full view has speeds and distances in the units that were chosen, the 
   await app.close()
 })
 
+test('a change of view rewrites the reading under a pointer that rests on the map', async () => {
+  // 20 m/s away from the radar, everywhere: 45 mph, 39 knots.
+  const view = { products: ['CLEAN' as const], units: { speed: 'kt' as const, distance: 'km' as const } }
+  const { app, page, errors } = await openFake({ ...at(KTLX, hot), answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } }, view }, { waitFor: 'made-KTLX|CLEAN|0' })
+  const box = (await page.locator('#map').boundingBox())!
+  const [readout, reading] = [page.getByTestId('readout'), page.getByTestId('reading-0')]
+  const [x, y] = [box.x + box.width / 2 + 150, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  const full = /^39 kt away \(20\.0 m\/s\) {4}[\d.]+ km at 90° {4}beam [\d,]+ ft MSL$/
+  await expect(readout).toHaveText(full)
+  /** With the keyboard only, so that the pointer stays where it is. The menu must not open under it either. */
+  const press = async (button: string) => {
+    await page.getByTestId('product-open').focus()
+    await page.keyboard.press('Enter')
+    const menu = (await page.getByTestId('product-pop').boundingBox())!
+    expect(x > menu.x + menu.width || y < menu.y).toBe(true)
+    await page.getByTestId(button).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId(button)).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+  }
+  // The simple view never has the units of the full view, and the full view never keeps the simple view's sentence.
+  await press('mode-simple')
+  await expect(readout).toHaveText(/^Moving away from the radar at 45 mph {4}\d+ mi from the radar$/)
+  await expect(reading).toHaveText('Moving away from the radar at 45 mph')
+  await press('mode-full')
+  await expect(readout).toHaveText(full)
+  await expect(reading).toHaveText('39 kt away (20.0 m/s)')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the distance is the one over the ground, at a steep angle too', async () => {
   const { app, page } = await openFake(at(KTLX, { ...hot, elevationDeg: 19.5 }), ready)
   const box = (await page.locator('#map').boundingBox())!

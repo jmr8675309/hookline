@@ -295,6 +295,7 @@ async function start(): Promise<void> {
       products = shownProducts(view)
       changeView()
       showTimes()
+      showReadout() // A picture that stays is not put on its map again, and each view words its reading in its own units.
     },
     utc: (utc) => {
       view = { ...view, utc }
