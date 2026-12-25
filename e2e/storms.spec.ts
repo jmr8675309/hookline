@@ -168,6 +168,44 @@ test('weak storms and weak rotation wait to be asked for', async () => {
   await app.close()
 })
 
+test('the list speaks of rotation only while the map shows it, in both views', async () => {
+  const { app, page, errors } = await open()
+  const items = page.getByTestId('storm-item')
+  const said = (i: number) => items.nth(i).locator('small')
+  /** The colored edge of a row: red for a tornado signature. */
+  const edge = (i: number) => items.nth(i).evaluate((item) => (item as HTMLElement).style.getPropertyValue('--kind'))
+  const storms = [storm('A1', -98.2, 34.6, 52), storm('B2', -97, 34.5, 50)]
+  // A1 turns weakly, and "Weaker rotation" starts off: nothing marks it on the map.
+  await sendStorms(app, { site: 'KTLX', storms, rotations: [spin('A1', -98.2, 34.6, 2), spin('B2', -97, 34.5, 9)] })
+  await page.getByTestId('storms-open').click()
+  await expect(items.locator('strong')).toHaveText(['B2, 50 dBZ', 'A1, 52 dBZ'])
+  await expect(said(0)).toHaveText('Rotation strength 9')
+  await expect(said(1)).toHaveCount(0)
+  await setSimple(page, true)
+  await expect(said(0)).toHaveText('Rotation seen by the radar')
+  await expect(said(1)).toHaveCount(0)
+  await page.getByTestId('part-weakRotation').check()
+  await expect(said(1)).toHaveText('Rotation seen by the radar')
+  await setSimple(page, false)
+  await expect(said(1)).toHaveText('Rotation strength 2')
+
+  // With "Rotation" off a tornado signature leaves the map, and the row loses its words and its red edge together.
+  await sendStorms(app, { site: 'KTLX', storms, rotations: [spin('A1', -98.2, 34.6, 12, true)] })
+  await expect(items.locator('strong')).toHaveText(['A1, 52 dBZ', 'B2, 50 dBZ'])
+  await expect(said(0)).toHaveText('Tornado signature, Rotation strength 12')
+  expect(await edge(0)).toBe('var(--alarm)')
+  await expect.poll(() => countOf(app, page, TVS)).toBeGreaterThan(100)
+  await page.getByTestId('part-rotation').uncheck()
+  await expect(said(0)).toHaveCount(0)
+  expect(await edge(0)).toBe('transparent')
+  await expect.poll(() => countOf(app, page, TVS)).toBeLessThan(20)
+  await setSimple(page, true)
+  await expect(items.locator('strong')).toHaveText(['Strong storm', 'Strong storm'])
+  await expect(said(0)).toHaveCount(0)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('a tornado signature is red, comes first and carries a caution', async () => {
   const { app, page } = await open()
   await sendStorms(app, { site: 'KTLX', storms: [storm('A1', -97, 34.5, 60), storm('B2', -98.2, 34.6, 42)], rotations: [spin('B2', -98.2, 34.6, 12, true)] })

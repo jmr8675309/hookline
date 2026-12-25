@@ -111,10 +111,14 @@ export function describeGone(id: string, simple: boolean): string {
   return `That ${isCode(id) ? 'storm' : 'rotation'} is not in the newest scan.`
 }
 
-/** One line of the list: what it is, where it is going, and what stands out about it. */
-export function stormRow(s: Storm, status: StormStatus, simple: boolean): { title: string; movement: string; extra: string[] } {
-  const tvs = hasTvs(s, status.rotations)
-  const strongest = Math.max(0, ...status.rotations.filter((r) => r.storm === s.id).map((r) => r.rank))
+/**
+ * One line of the list: what it is, where it is going, and what stands out about it.
+ * `shown` are the rotations that the switches leave on the map. The line speaks only of those, or
+ * it would name a rotation that the user has switched off and that nothing on the map marks.
+ */
+export function stormRow(s: Storm, status: StormStatus, shown: Rotation[], simple: boolean): { title: string; movement: string; extra: string[] } {
+  const tvs = hasTvs(s, shown)
+  const strongest = Math.max(0, ...shown.filter((r) => r.storm === s.id).map((r) => r.rank))
   const chance = s.details?.hail?.chance ?? 0
   const movement = s.alone ? 'Not part of a tracked storm' : describeMovement(s)
   if (simple) {

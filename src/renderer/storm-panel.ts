@@ -123,7 +123,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
       const tvs = hasTvs(s, rotations)
       const item = make('button', '', 'storm-item')
       item.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
-      const { title, movement, extra } = stormRow(s, status!, simple)
+      const { title, movement, extra } = stormRow(s, status!, rotations, simple)
       item.dataset['key'] = s.id
       item.append(make('strong', title), make('span', movement))
       if (extra.length > 0) item.append(make('small', extra.join(', ')))
