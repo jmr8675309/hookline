@@ -164,6 +164,7 @@ describe('a warning that has not started yet', () => {
     const [severe, flash] = t.items().map((i) => i.querySelector('small')!.textContent)
     expect(severe).toBe(`Until ${clock(NOW + 25 * MIN)}`)
     expect(flash).toBe(`Starts ${weekday(start)} ${clock(start)}`)
+    expect(t.items().map((i) => 'waiting' in i.dataset)).toEqual([false, true]) // Its line beside it is dashed as well.
     expect(flash).toMatch(/^Starts \S+ \S+/)
   })
 

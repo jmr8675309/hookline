@@ -272,6 +272,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       item.style.setProperty('--kind', color(a.kind))
       item.dataset['key'] = a.event
       if (maybeOver(a)) item.dataset['over'] = 'maybe'
+      else if (waiting(a)) item.dataset['waiting'] = ''
       item.append(make('strong', a.title), make('span', a.area), make('small', endsText(a)))
       if (a.rings.length === 0) item.append(make('small', place ? NOT_PLACED : NO_OUTLINE))
       item.addEventListener('click', () => { pick([a]); goTo(a) })

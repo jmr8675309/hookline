@@ -50,6 +50,12 @@ test('overlapping warnings all open, most urgent first', async () => {
   await expect(page.getByTestId('alert').locator('h3')).toHaveText(['tornado title', 'severe title'])
   await page.getByTestId('alerts-back').click()
   await expect(page.getByTestId('alert-item')).toHaveCount(2)
+  // Each has a line in the color of its kind beside it, as its outline has on the map.
+  for (const [i, kind] of (['tornado', 'severe'] as const).entries()) {
+    const item = page.getByTestId('alert-item').nth(i)
+    await expect(item).toHaveCSS('border-left-width', '3px')
+    await expect(item).toHaveCSS('border-left-color', `rgb(${rgb(kind).join(', ')})`)
+  }
   await app.close()
 })
 
@@ -413,8 +419,10 @@ test('a warning that has not started says when it starts, and its outline is das
   await expect.poll(() => countOf(app, page, rgb('flash'))).toBeGreaterThan(dashed * 1.4)
   await page.getByTestId('alerts-open').click()
   await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Until /)
+  await expect(page.getByTestId('alert-item')).toHaveCSS('border-left-style', 'solid')
   await sendAlerts(app, [later])
   await expect(page.getByTestId('alert-item').locator('small')).toHaveText(/^Starts \w{3} \d/)
+  await expect(page.getByTestId('alert-item')).toHaveCSS('border-left-style', 'dashed')
   await page.getByTestId('alert-item').click()
   await expect(page.getByTestId('alert').locator('.ends')).toHaveText(/^Starts \w{3} \d.*, until \w{3}, \w{3} \d+, /)
   await app.close()
