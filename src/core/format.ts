@@ -64,15 +64,18 @@ const two = (n: number) => String(n).padStart(2, '0')
 /** 24 hours and two digits each, whatever this computer's own way of writing a time is. */
 const utcTime = (then: Date, seconds: boolean) => `${two(then.getUTCHours())}:${two(then.getUTCMinutes())}${seconds ? `:${two(then.getUTCSeconds())}` : ''}`
 
-/** The parts of a time as it is written: its day if it needs one, the time of day, and the short name of its zone. */
-function written(ms: number, nowMs: number, { seconds = false, day = 'date', utc = false, zone: own }: TimeStyle): { day: string; time: string; zone: string } {
+/**
+ * The parts of a time as it is written: its day if it needs one, the time of day, and the short
+ * name of its zone. With `dated`, a time of today has its day as well.
+ */
+function written(ms: number, nowMs: number, { seconds = false, day = 'date', utc = false, zone: own }: TimeStyle, dated = false): { day: string; time: string; zone: string } {
   const [then, now] = [new Date(ms), new Date(nowMs)]
   const zone = utc ? 'UTC' : own
   const of = (shape: keyof typeof SHAPES) => formatter(shape, now, zone)
   // Someone reading a time without a date takes it for today, by the calendar on their wall.
   const today = of('key').format(then) === of('key').format(now) && (!utc || of('key').format(now) === formatter('key', now, own).format(now))
   return {
-    day: today && day !== 'date-always' ? '' : `${of(day === 'date-always' ? 'date' : day).format(then)}${day === 'weekday' ? ' ' : ', '}`,
+    day: today && day !== 'date-always' && !dated ? '' : `${of(day === 'date-always' ? 'date' : day).format(then)}${day === 'weekday' ? ' ' : ', '}`,
     time: utc ? utcTime(then, seconds) : of(seconds ? 'seconds' : 'time').format(then),
     zone: utc ? 'UTC' : (of('zone').formatToParts(then).find((part) => part.type === 'timeZoneName')?.value ?? ''),
   }
@@ -91,13 +94,16 @@ export function clockTime(ms: number, nowMs: number, style: TimeStyle = {}): str
 
 /**
  * From one time to another: "8:26 PM to 8:30 PM EST". The zone is said once where both have the
- * same one, and so is the day: "Dec 24, 8:26 PM to 8:30 PM EST". Two times that are written the
- * same, or a start that is not known, give the one time.
+ * same one, and so is the day: "Dec 24, 8:26 PM to 8:30 PM EST". Across midnight each has its
+ * day, also the one that is today: "Dec 24, 11:58 PM to Dec 25, 12:02 AM EST". Two times that are
+ * written the same, or a start that is not known, give the one time.
  */
 export function clockRange(fromMs: number, toMs: number, nowMs: number, style: TimeStyle = {}): string {
   const whole = clockTime(toMs, nowMs, style)
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || clockTime(fromMs, nowMs, style) === whole) return whole
-  const [from, to] = [written(fromMs, nowMs, style), written(toMs, nowMs, style)]
+  let [from, to] = [written(fromMs, nowMs, style), written(toMs, nowMs, style)]
+  // A time of today has no day. Beside a time of another day it would be read as that day's.
+  if (from.day !== to.day) [from, to] = [written(fromMs, nowMs, style, true), written(toMs, nowMs, style, true)]
   return `${from.day}${from.time}${from.zone === to.zone ? '' : ` ${from.zone}`} to ${from.day === to.day ? '' : to.day}${to.time} ${to.zone}`.trim()
 }
 

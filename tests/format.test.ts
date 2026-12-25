@@ -149,6 +149,21 @@ describe('from one time to another', () => {
     expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, later, NEW_YORK)).toMatch(/^\D*24\D*, (11:58\sPM|23:58) to \D*25\D*, (12:02\sAM|0?0:02) EST$/)
   })
 
+  it('says both days across midnight when one of them is today', () => {
+    // Midnight in New York is 05:00 UTC. Read just after it, the end is today and the start was yesterday.
+    const midnight = Date.UTC(2026, 11, 25, 5)
+    const both = /^\D*24\D*, (11:58\sPM|23:58) to \D*25\D*, (12:02\sAM|0?0:02) EST$/
+    expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight + 3 * MIN, NEW_YORK)).toMatch(both)
+    // Read just before it, the start is today and the end is tomorrow.
+    expect(clockRange(midnight - 2 * MIN, midnight + 2 * MIN, midnight - MIN, NEW_YORK)).toMatch(both)
+    // In UTC on a computer east of it, where both calendars say the 25th a few minutes after 00:00 UTC.
+    const [from, to] = [Date.UTC(2026, 11, 24, 23, 58), Date.UTC(2026, 11, 25, 0, 2)]
+    expect(clockRange(from, to, to + MIN, { utc: true, zone: 'Pacific/Guam' })).toMatch(/^\D*24\D*, 23:58 to \D*25\D*, 00:02 UTC$/)
+    // Each end still has the day in the way that was asked for.
+    const weekdays = [from, to].map((ms) => new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'UTC' }).format(ms))
+    expect(clockRange(from, to, to + MIN, { utc: true, zone: 'Pacific/Guam', day: 'weekday' })).toBe(`${weekdays[0]} 23:58 to ${weekdays[1]} 00:02 UTC`)
+  })
+
   it('says both zones when the clocks were changed in between', () => {
     // New York went from summer time to winter time at 06:00 UTC on 1 November 2026.
     const change = Date.UTC(2026, 10, 1, 6)
