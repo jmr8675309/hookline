@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { KTLX, openFake, tiltTo, type FakeFeed } from './fake'
+import { KTLX, openFake, setSimple, tiltTo, type FakeFeed } from './fake'
 import { freshProfile } from './launch'
 
 /** 50 dBZ everywhere, at two tilts: 0.5 and 1.5 degrees. */
@@ -29,15 +29,17 @@ test('what was set is there again after the app was closed at once and opened ag
   // As on a first start.
   await expect(page.getByTestId('loop-length')).toHaveValue('10')
   await expect(page.getByTestId('loop-speed')).toHaveValue('6')
+  await expect(page.getByTestId('loop-hold')).toHaveValue('0.5')
+  await expect(page.getByTestId('loop-pace')).toBeHidden()
   expect(await windowOf(app)).toMatchObject({ width: 1440, height: 900, seen: false })
 
-  // The window, smaller and near a corner of the main screen.
+  // The window, smaller and near a corner of the main screen. Still wide enough for all three menus of the loop.
   await app.evaluate(({ BrowserWindow, screen }) => {
     const { x, y } = screen.getPrimaryDisplay().workArea
-    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1000, height: 640 })
+    BrowserWindow.getAllWindows()[0]!.setBounds({ x: x + 40, y: y + 32, width: 1040, height: 640 })
   })
   const placed = await windowOf(app)
-  expect(placed).toMatchObject({ width: 1000, height: 640, seen: false })
+  expect(placed).toMatchObject({ width: 1040, height: 640, seen: false })
   await page.waitForTimeout(300)
 
   // The map, nearer and to one side of the radar.
@@ -56,7 +58,11 @@ test('what was set is there again after the app was closed at once and opened ag
   expect(moved[0]!.miles).toBeGreaterThan(15)
 
   await page.getByTestId('loop-length').selectOption('40')
-  await page.getByTestId('loop-speed').selectOption('12')
+  // The full view: a speed in frames per second with its number on screen, and a hold of its own in seconds.
+  await page.getByTestId('loop-speed').selectOption('17')
+  await expect(page.getByTestId('loop-speed').locator('option:checked')).toHaveText('17 fps')
+  await page.getByTestId('loop-hold').selectOption('2.5')
+  await expect(page.getByTestId('loop-hold').locator('option:checked')).toHaveText('hold 2.5 s')
   await page.getByTestId('alerts-open').click()
   await page.getByTestId('kind-flood').check()
   await page.getByTestId('kind-severe').uncheck()
@@ -69,7 +75,7 @@ test('what was set is there again after the app was closed at once and opened ag
 
   const settings = JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { kept: { map: { zoom: number } }; window: object }
   expect(settings.kept).toMatchObject({
-    loopScans: 40, loopPerSecond: 12, hiddenKinds: ['severe'], stormParts: ['tracks', 'weak', 'rotation'], tilt: { elevationDeg: 1.5, far: false }, map: { site: 'KTLX' },
+    loopScans: 40, loopPerSecond: 17, loopHoldS: 2.5, hiddenKinds: ['severe'], stormParts: ['tracks', 'weak', 'rotation'], tilt: { elevationDeg: 1.5, far: false }, map: { site: 'KTLX' },
   })
   expect(settings.kept.map.zoom).toBeGreaterThan(7.2) // It starts at 7.
   const { seen: _hidden, ...bounds } = placed
@@ -86,7 +92,8 @@ test('what was set is there again after the app was closed at once and opened ag
   }
   await expect(again.getByTestId('tilt-open')).toHaveText('Tilt 1.5°')
   await expect(again.getByTestId('loop-length')).toHaveValue('40')
-  await expect(again.getByTestId('loop-speed')).toHaveValue('12')
+  await expect(again.getByTestId('loop-speed')).toHaveValue('17')
+  await expect(again.getByTestId('loop-hold')).toHaveValue('2.5')
   await again.getByTestId('alerts-open').click()
   await expect(again.getByTestId('kind-flood')).toBeChecked()
   await expect(again.getByTestId('kind-severe')).not.toBeChecked()
@@ -95,8 +102,19 @@ test('what was set is there again after the app was closed at once and opened ag
   await expect(again.getByTestId('part-weak')).toBeChecked()
   await expect(again.getByTestId('part-hail')).not.toBeChecked()
   await expect(again.getByTestId('part-tracks')).toBeChecked()
+  // The simple view keeps three speeds by name. It shows the nearest one, and choosing one sets the number.
+  await again.keyboard.press('Escape')
+  await setSimple(again, true)
+  for (const full of ['loop-length', 'loop-speed', 'loop-hold']) await expect(again.getByTestId(full)).toBeHidden()
+  await expect(again.getByTestId('loop-pace').locator('option')).toHaveText(['Slow', 'Normal', 'Fast'])
+  await expect(again.getByTestId('loop-pace').locator('option:checked')).toHaveText('Fast')
+  await again.getByTestId('loop-pace').selectOption({ label: 'Slow' })
+  await setSimple(again, false)
+  await expect(again.getByTestId('loop-speed').locator('option:checked')).toHaveText('3 fps')
+  await expect(again.getByTestId('loop-hold')).toHaveValue('2.5')
   expect(second.errors).toEqual([])
   await second.app.close()
+  expect((JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { kept: object }).kept).toMatchObject({ loopPerSecond: 3, loopHoldS: 2.5 })
 
   // A window that would open off every screen, as after a monitor was taken away, opens at the usual place.
   const path = join(profile, 'settings.json')

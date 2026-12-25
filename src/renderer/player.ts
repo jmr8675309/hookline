@@ -9,8 +9,6 @@ const AT_ONCE = 6
 const RETRY_MS = 5000
 /** For pictures that a better one can still replace. The radar's own products come up to half a minute after the scan. */
 const AGAIN_MS = 25_000
-/** How much longer the newest scan stays on screen before the loop starts over. */
-const REST = 4
 /** The largest sweep: 720 beams of 1832 gates, two bytes each. National grids are cut to about the same. */
 const PICTURE_BYTES = 720 * 1832 * 2
 const MOST_BYTES = 440_000_000
@@ -33,7 +31,7 @@ export interface PlayerFrame extends FrameInfo {
 }
 export interface PlayerView { products: readonly Asked[]; elevationDeg: number; far: boolean }
 /** What the user chooses about a loop, under the names it is kept by. */
-export type PlayerChoice = Pick<KeptSettings, 'loopScans' | 'loopPerSecond'>
+export type PlayerChoice = Pick<KeptSettings, 'loopScans' | 'loopPerSecond' | 'loopHoldS'>
 
 export interface PlayerDeps {
   list(count: number): Promise<FrameInfo[]>
@@ -56,7 +54,10 @@ export class Player {
   /** The scan on screen. */
   at: string | null = null
   playing = false
+  /** How many scans a loop shows in a second. */
   perSecond: number
+  /** How much longer than the others the newest scan stays on screen before the loop starts over, in seconds. */
+  holdS: number
   /** As chosen. See `count`. */
   private chosenCount: number
   private newest: string | null = null
@@ -80,10 +81,11 @@ export class Player {
   /** Moves asked for before the list had arrived. */
   private owedSteps = 0
 
-  /** `first`: the length and the speed that were chosen before, as they were kept. */
+  /** `first`: the length, the speed and the hold that were chosen before, as they were kept. */
   constructor(private readonly deps: PlayerDeps, first: PlayerChoice = FIRST_KEPT) {
     this.chosenCount = first.loopScans
     this.perSecond = first.loopPerSecond
+    this.holdS = first.loopHoldS
   }
 
   /** How many scans the loop holds: as chosen, unless that many would not fit in memory. */
@@ -383,7 +385,7 @@ export class Player {
       this.at = f.id
       this.present(f)
       this.deps.changed()
-      if (f === ready.at(-1)) wait *= REST
+      if (f === ready.at(-1)) wait += this.holdS * 1000
     }
     this.playTimer = setTimeout(() => this.next(), wait)
   }

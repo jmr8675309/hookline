@@ -7,14 +7,15 @@ import { readJsonSurely, updateJson } from '../src/main/store'
 import { FIRST_KEPT, type KeptSettings } from '../src/shared/kept'
 
 const good: KeptSettings = {
-  loopScans: 40, loopPerSecond: 12, hiddenKinds: ['severe', 'statement'], stormParts: ['tracks', 'weak'], tilt: { elevationDeg: 1.5, far: true },
+  loopScans: 40, loopPerSecond: 17, loopHoldS: 2.5, hiddenKinds: ['severe', 'statement'], stormParts: ['tracks', 'weak'], tilt: { elevationDeg: 1.5, far: true },
   map: { site: 'KTLX', lon: -97.5, lat: 35.25, zoom: 8.5 },
 }
 const place = good.map!
 /** Every value on its own, with things that are not as they should be. */
 const BAD: { [K in keyof KeptSettings]: unknown[] } = {
   loopScans: [0, 15, -10, 81, '40', null, 10.5, [40], NaN, Infinity],
-  loopPerSecond: [0, 5, -6, '12', null, {}, NaN, Infinity],
+  loopPerSecond: [0, 31, -6, 6.5, '12', null, {}, NaN, Infinity],
+  loopHoldS: [-0.5, 0.3, 3.5, '1', null, [1], NaN, Infinity],
   hiddenKinds: ['flood', null, 7, {}, ['hurricane'], ['flood', 'flood'], [null], [['flood']], ['constructor'], Array(10).fill('flood'), { 0: 'flood', length: 1 }],
   stormParts: ['tracks', null, {}, ['tornado'], ['weak', 'weak'], [undefined], ['toString'], Array(6).fill('weak')],
   tilt: [null, 0.5, '0.5', [], {}, { elevationDeg: 0.5 }, { far: false }, { elevationDeg: '0.5', far: false }, { elevationDeg: 0.5, far: 0 }, { elevationDeg: 91, far: false }, { elevationDeg: -91, far: false }, { elevationDeg: NaN, far: false }, { elevationDeg: Infinity, far: true }],
@@ -27,7 +28,7 @@ const BAD: { [K in keyof KeptSettings]: unknown[] } = {
 describe('parseKept', () => {
   it('gives the values of a first start when nothing was saved', () => {
     for (const nothing of [undefined, null, 7, 'kept', [], [good], {}]) expect(parseKept(nothing), JSON.stringify(nothing)).toEqual(FIRST_KEPT)
-    expect(FIRST_KEPT).toMatchObject({ loopScans: 10, loopPerSecond: 6, hiddenKinds: ['flood'], stormParts: ['tracks', 'hail', 'rotation'], tilt: { elevationDeg: 0.5, far: false }, map: null })
+    expect(FIRST_KEPT).toMatchObject({ loopScans: 10, loopPerSecond: 6, loopHoldS: 0.5, hiddenKinds: ['flood'], stormParts: ['tracks', 'hail', 'rotation'], tilt: { elevationDeg: 0.5, far: false }, map: null })
   })
 
   it('accepts what the page saves, and drops anything besides', () => {
@@ -36,6 +37,9 @@ describe('parseKept', () => {
     expect(parseKept({ ...good, hiddenKinds: [], stormParts: [] })).toEqual({ ...good, hiddenKinds: [], stormParts: [] })
     expect(parseKept({ ...good, tilt: { elevationDeg: -0.2, far: false, extra: 1 } }).tilt).toEqual({ elevationDeg: -0.2, far: false })
     expect(parseKept({ ...good, map: { ...place, extra: 1 } }).map).toEqual(place)
+    // Every whole speed from 1 to 30 a second, and a hold from none to 3 seconds in halves.
+    for (let n = 1; n <= 30; n++) expect(parseKept({ loopPerSecond: n }).loopPerSecond).toBe(n)
+    for (const s of [0, 0.5, 1, 1.5, 2, 2.5, 3]) expect(parseKept({ loopHoldS: s }).loopHoldS).toBe(s)
     // No radar was chosen yet.
     expect(parseKept({ ...good, map: null })).toEqual({ ...good, map: null })
     expect(parseKept({ map: null }, good).map).toBeNull()

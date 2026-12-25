@@ -1,7 +1,7 @@
 import { ALERT_KINDS } from '../core/alerts'
 import { isSiteId } from '../core/sites'
 import { STORM_PARTS } from '../core/storm-view'
-import { FIRST_KEPT, LOOP_LENGTHS, LOOP_SPEEDS, type KeptSettings } from '../shared/kept'
+import { FIRST_KEPT, LOOP_HOLDS_S, LOOP_LENGTHS, LOOP_PER_SECOND, type KeptSettings } from '../shared/kept'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -17,7 +17,8 @@ function listOf<T extends string>(saved: unknown, all: readonly T[]): T[] | unde
 /** One reader for each value. Undefined when the value is not as it should be. */
 const READERS: { [K in keyof KeptSettings]: (saved: unknown) => KeptSettings[K] | undefined } = {
   loopScans: (saved) => (LOOP_LENGTHS.includes(saved as number) ? (saved as number) : undefined),
-  loopPerSecond: (saved) => (LOOP_SPEEDS.some(([, perSecond]) => perSecond === saved) ? (saved as number) : undefined),
+  loopPerSecond: (saved) => (Number.isInteger(saved) && (saved as number) >= LOOP_PER_SECOND.least && (saved as number) <= LOOP_PER_SECOND.most ? (saved as number) : undefined),
+  loopHoldS: (saved) => (LOOP_HOLDS_S.includes(saved as number) ? (saved as number) : undefined),
   hiddenKinds: (saved) => listOf(saved, ALERT_KINDS.map((k) => k.kind)),
   stormParts: (saved) => listOf(saved, STORM_PARTS.map((p) => p.part)),
   tilt: (saved) => {

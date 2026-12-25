@@ -1,4 +1,4 @@
-import { LOOP_SPEEDS } from '../shared/kept'
+import { LOOP_HOLDS_S, LOOP_PER_SECOND, LOOP_SPEEDS } from '../shared/kept'
 import { LENGTHS, type Player, type PlayerChoice } from './player'
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -8,15 +8,31 @@ function span(ms: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
+/** The named speed that is nearest to a speed, for the simple view. Nearest by ratio: twice as fast is as far off as half as fast. */
+export function nearestSpeed(perSecond: number): number {
+  const off = (named: number) => Math.abs(Math.log(named / perSecond))
+  return LOOP_SPEEDS.map(([, named]) => named).reduce((best, named) => (off(named) < off(best) ? named : best))
+}
+
 /** Play controls and a time line. Each mark is one scan, placed by its time, so gaps in the data show. `chose` hears what the user picks, so that it can be kept. */
 export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (choice: Partial<PlayerChoice>) => void = () => {}): () => void {
   const part = <T extends HTMLElement>(name: string) => bar.querySelector<T>(`[data-testid="loop-${name}"]`)!
   const [play, track, note, live] = [part<HTMLButtonElement>('play'), part('track'), part('note'), part<HTMLButtonElement>('live')]
-  const [length, speed] = [part<HTMLSelectElement>('length'), part<HTMLSelectElement>('speed')]
+  const [length, speed, hold, pace] = [part<HTMLSelectElement>('length'), part<HTMLSelectElement>('speed'), part<HTMLSelectElement>('hold'), part<HTMLSelectElement>('pace')]
   length.append(...LENGTHS.map((n) => new Option(`${n} scans`, String(n))))
-  speed.append(...LOOP_SPEEDS.map(([name, n]) => new Option(name, String(n))))
+  // The full view sets the speed as a number, and how long the newest scan stays. The simple view has three speeds by name. Only one of the two speed menus is in sight.
+  for (let n = LOOP_PER_SECOND.least; n <= LOOP_PER_SECOND.most; n++) speed.append(new Option(`${n} fps`, String(n)))
+  hold.append(...LOOP_HOLDS_S.map((seconds) => new Option(`hold ${seconds} s`, String(seconds))))
+  pace.append(...LOOP_SPEEDS.map(([name, n]) => new Option(name, String(n))))
+  /** A speed between two names shows as the nearer name. */
+  const showChoice = () => {
+    const p = player()
+    speed.value = String(p.perSecond)
+    hold.value = String(p.holdS)
+    pace.value = String(nearestSpeed(p.perSecond))
+  }
+  showChoice()
   length.value = String(player().count)
-  speed.value = String(player().perSecond)
 
   play.addEventListener('click', () => player().toggle())
   live.addEventListener('click', () => player().goLive())
@@ -24,9 +40,16 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
     player().setCount(Number(length.value))
     chose({ loopScans: Number(length.value) })
   })
-  speed.addEventListener('change', () => {
-    player().perSecond = Number(speed.value)
-    chose({ loopPerSecond: player().perSecond })
+  const setSpeed = (perSecond: number) => {
+    player().perSecond = perSecond
+    chose({ loopPerSecond: perSecond })
+    showChoice()
+  }
+  speed.addEventListener('change', () => setSpeed(Number(speed.value)))
+  pace.addEventListener('change', () => setSpeed(Number(pace.value)))
+  hold.addEventListener('change', () => {
+    player().holdS = Number(hold.value)
+    chose({ loopHoldS: player().holdS })
   })
 
   /** Where each scan sits on the line, from 0 to 1. */
@@ -80,6 +103,7 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
     track.setAttribute('aria-valuenow', String(here ? p.frames.indexOf(here) + 1 : 1))
     track.setAttribute('aria-valuetext', here ? clockTime(here.startMs) : 'Newest scan')
     play.textContent = p.playing ? 'Pause' : 'Play'
+    showChoice()
     // With several maps a long loop would not fit in memory.
     for (const option of length.options) option.disabled = Number(option.value) > p.most
     length.value = String(p.count)

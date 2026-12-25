@@ -227,8 +227,8 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 #about form, #disclaimer form { text-align: right; margin-top: 14px; }
 #about form button, #disclaimer form button { border: 1px solid var(--line); padding: 7px 18px; color: var(--text); }
 
-/* The simple view leaves out what only matters to someone who knows radar well. */
-[data-simple='true'] #loop select { display: none; }
+/* The simple view leaves out what only matters to someone who knows radar well. Of the loop it keeps three speeds by name, and the full view has the numbers. */
+[data-simple='true'] #loop select:not([data-testid='loop-pace']), [data-simple='false'] #loop [data-testid='loop-pace'] { display: none; }
 
 /* Always two rows, so that the map does not jump when the pointer moves onto it. */
 @media (max-width: 1500px) {
@@ -238,6 +238,10 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
   #status > output { margin-left: 0; min-height: 1.4em; }
   #status > .maplibregl-ctrl-attrib { margin-left: auto; }
   #status > .site { margin-left: auto; }
+}
+@media (max-width: 1240px) {
+  /* The full view has three menus in the loop. The note goes first: the marks on the time line say much the same. */
+  [data-simple='false'] [data-testid='loop-note'] { display: none; }
 }
 @media (max-width: 1180px) {
   /* Room for every button of the bar, down to the narrowest window. */
@@ -249,6 +253,10 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 }
 @media (max-width: 1100px) {
   .site [data-testid='site-name'] { display: none; }
+}
+@media (max-width: 1000px) {
+  /* So narrow a window has no room for a third menu in the loop. The hold that was set still counts. */
+  [data-testid='loop-hold'] { display: none; }
 }
 @media (max-width: 960px) {
   /* The last few pixels, for the longest product name with eight maps. */

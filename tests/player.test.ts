@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asked, MomentSweep } from '../src/core/types'
-import { mostScans, Player, type PlayerDeps } from '../src/renderer/player'
+import { mostScans, Player, type PlayerChoice, type PlayerDeps } from '../src/renderer/player'
 import type { FrameAnswer, FrameInfo, Picture } from '../src/shared/api'
 
 beforeEach(() => void vi.useFakeTimers())
@@ -521,7 +521,7 @@ describe('Player', () => {
   })
 
   describe('with the length and the speed that were kept', () => {
-    const make = (first?: { loopScans: number; loopPerSecond: number }) => {
+    const make = (first?: PlayerChoice) => {
       const asked: number[] = []
       const shown: string[] = []
       const player = new Player({
@@ -537,12 +537,12 @@ describe('Player', () => {
 
     it('starts as on a first start when nothing was kept', async () => {
       const t = make()
-      expect([t.player.count, t.player.perSecond]).toEqual([10, 6])
+      expect([t.player.count, t.player.perSecond, t.player.holdS]).toEqual([10, 6, 0.5])
     })
 
     it('asks for a loop of the kept length and plays it at the kept speed', async () => {
-      const t = make({ loopScans: 40, loopPerSecond: 12 })
-      expect([t.player.count, t.player.perSecond]).toEqual([40, 12])
+      const t = make({ loopScans: 40, loopPerSecond: 12, loopHoldS: 2 })
+      expect([t.player.count, t.player.perSecond, t.player.holdS]).toEqual([40, 12, 2])
       t.player.newScan('s80')
       t.player.toggle()
       await settle()
@@ -555,11 +555,56 @@ describe('Player', () => {
     })
 
     it('holds fewer scans than were kept when that many do not fit with several maps', async () => {
-      const t = make({ loopScans: 80, loopPerSecond: 6 })
+      const t = make({ loopScans: 80, loopPerSecond: 6, loopHoldS: 0.5 })
       t.player.setView(tilt('REF', 'VEL', 'ZDR', 'RHO'))
       expect(t.player.count).toBe(40)
       t.player.setView(tilt('REF'))
       expect(t.player.count).toBe(80)
+    })
+  })
+
+  describe('the hold on the newest scan', () => {
+    /** Plays four scans, and gives how long an older one and the newest one stayed on screen, in milliseconds. */
+    async function stays(perSecond: number, holdS: number, change?: (player: Player) => void) {
+      const times: [id: string, ms: number][] = []
+      const player = new Player({
+        list: async () => frames(1, 2, 3, 4),
+        load: async (id, moment) => frameOf(id, moment),
+        show: (frame) => void times.push([frame.id, Date.now()]),
+        live() {},
+        changed() {},
+      }, { loopScans: 10, loopPerSecond: perSecond, loopHoldS: holdS })
+      player.setView(tilt('REF'))
+      player.newScan('s4')
+      player.toggle()
+      await settle()
+      change?.(player)
+      await vi.advanceTimersByTimeAsync(20_000)
+      // The last full round, so that a change has taken effect.
+      const newest = times.findLastIndex(([id], i) => id === 's4' && i < times.length - 1)
+      expect(times.slice(newest - 1, newest + 2).map(([id]) => id)).toEqual(['s3', 's4', 's1'])
+      return { older: times[newest]![1] - times[newest - 1]![1], newest: times[newest + 1]![1] - times[newest]![1] }
+    }
+    const near = (ms: number, want: number) => expect(Math.abs(ms - want), `${ms} ms, wanted ${want}`).toBeLessThanOrEqual(1)
+
+    it.each([[1, 0], [1, 3], [3, 0.5], [6, 0.5], [6, 0], [12, 0.5], [12, 2.5], [30, 0], [30, 3]])('at %d a second with a hold of %d s is that many seconds longer than the time of every other scan', async (perSecond, holdS) => {
+      const t = await stays(perSecond, holdS)
+      near(t.older, 1000 / perSecond)
+      near(t.newest, 1000 / perSecond + holdS * 1000)
+    })
+
+    it('is as long as it was at the usual speed, and no longer shrinks to a third of a second when the loop is fast', async () => {
+      near((await stays(6, 0.5)).newest, 667)
+      near((await stays(12, 0.5)).newest, 583)
+    })
+
+    it('follows a speed and a hold that are changed while the loop plays', async () => {
+      const t = await stays(6, 0.5, (player) => {
+        player.perSecond = 20
+        player.holdS = 1.5
+      })
+      near(t.older, 50)
+      near(t.newest, 1550)
     })
   })
 
