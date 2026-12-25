@@ -133,7 +133,8 @@ describe('a chosen storm in older scans', () => {
     expect(followedBack('toString', back.slice(0, 1))).toBe(false)
   })
 
-  it('does not follow a storm through a scan in which the radar gave no movement at all', () => {
+  it('does not follow a storm through a scan that has no movement at all', () => {
+    // Null is what a scan has when the radar gave no movement, and also when its file of storm tracks is missing.
     expect(followedBack('A1', [having('A1'), null, having('A1')])).toBe(false)
     // A feed that names no storms cannot say whose code it was.
     expect(followedBack('A1', [having('A1'), { fromDeg: 270, ms: 10 } as unknown as typeof scan])).toBe(false)
@@ -145,9 +146,13 @@ describe('a chosen storm in older scans', () => {
     expect(followedBack('A1', [having('B2'), undefined, having('A1')])).toBe(false)
   })
 
-  it('says on the map that the storm was not tracked that far back, and where to go back to the average', () => {
-    expect(describeLost(storm('R9'), false)).toBe('The radar did not track storm R9 all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
-    expect(describeLost(storm('R9'), true)).toBe('The radar did not track the storm you chose all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+  it('says on the map that the storm cannot be followed that far back, and where to go back to the average', () => {
+    expect(describeLost(storm('R9'), false)).toBe('Storm R9 cannot be followed back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+    expect(describeLost(storm('R9'), true)).toBe('The storm you chose cannot be followed back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+  })
+
+  it('does not say that the radar lost the storm, which a missing file of storm tracks would make untrue', () => {
+    for (const simple of [false, true]) expect(describeLost(storm('R9'), simple), String(simple)).not.toMatch(/radar|track/i)
   })
 })
 

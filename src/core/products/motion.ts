@@ -114,11 +114,13 @@ export function describeNone(choice: MotionChoice, simple: boolean, newest: bool
 
 /**
  * Said on a map in place of the picture, when the chosen storm cannot be followed back to its scan.
- * The code may have a movement there, but nothing says that it was this storm's.
+ * The code may have a movement there, but nothing says that it was this storm's. It does not say
+ * why: a scan in between has no movement for the code either when the radar gave it none or when
+ * that scan's file of storm tracks is missing, and Hookline cannot tell the two apart.
  */
 export function describeLost(choice: MotionChoice, simple: boolean): string {
   const storm = choice.by === 'storm' ? stormWords(choice.id, simple) : 'the storms'
-  return `The radar did not track ${storm} all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.`
+  return `${storm[0]!.toUpperCase()}${storm.slice(1)} cannot be followed back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.`
 }
 
 /**

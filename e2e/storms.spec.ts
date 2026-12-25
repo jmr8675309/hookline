@@ -451,7 +451,7 @@ test('a chosen storm is followed back only as far as the radar tracked it, since
   await sendStorms(app, { site: 'KTLX', storms: [storm('A1', -98.2, 34.6, 52, { movement: { fromDeg: 180, knots: 40 } }), storm('B2', -97, 34.5, 50, { movement: { fromDeg: 270, knots: 20 } })] })
   const [heading, message] = [page.getByTestId('heading-0'), page.getByTestId('message-0')]
   const useOf = (id: string) => page.locator(`[data-testid="storm-use"][data-key="${id}"]`)
-  const lost = 'The radar did not track storm A1 all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.'
+  const lost = 'Storm A1 cannot be followed back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.'
   await pick(page, 'SRV')
   await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
   await page.getByTestId('storms-open').click()
