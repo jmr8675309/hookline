@@ -13,8 +13,8 @@ export function nearestSpeed(perSecond: number): number {
   return LOOP_SPEEDS.map(([, named]) => named).reduce((best, named) => (off(named) < off(best) ? named : best))
 }
 
-/** Play controls and a time line. Each mark is one scan, placed by its time, so gaps in the data show. `chose` hears what the user picks, so that it can be kept. */
-export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (choice: Partial<PlayerChoice>) => void = () => {}): () => void {
+/** Play controls and a time line. Each mark is one scan, placed by its time, so gaps in the data show. `chose` hears what the user picks, so that it can be kept. `utc`: whether times are written in UTC now. */
+export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (choice: Partial<PlayerChoice>) => void = () => {}, utc: () => boolean = () => false): () => void {
   const part = <T extends HTMLElement>(name: string) => bar.querySelector<T>(`[data-testid="loop-${name}"]`)!
   const [play, track, note, live] = [part<HTMLButtonElement>('play'), part('track'), part('note'), part<HTMLButtonElement>('live')]
   const [length, speed, hold, pace] = [part<HTMLSelectElement>('length'), part<HTMLSelectElement>('speed'), part<HTMLSelectElement>('hold'), part<HTMLSelectElement>('pace')]
@@ -100,7 +100,7 @@ export function createLoopBar(bar: HTMLElement, player: () => Player, chose: (ch
     track.setAttribute('aria-valuemin', '1')
     track.setAttribute('aria-valuemax', String(Math.max(1, marks.length)))
     track.setAttribute('aria-valuenow', String(here ? p.frames.indexOf(here) + 1 : 1))
-    track.setAttribute('aria-valuetext', here ? clockTime(here.startMs, Date.now()) : 'Newest scan')
+    track.setAttribute('aria-valuetext', here ? clockTime(here.startMs, Date.now(), { utc: utc() }) : 'Newest scan')
     play.textContent = p.playing ? 'Pause' : 'Play'
     showChoice()
     // With several maps a long loop would not fit in memory.

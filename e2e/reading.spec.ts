@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { colorAt, PALETTES } from '../src/core/colors'
 import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
-import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, scanInfo, sendStatus, setSimple, type FakeScan, tiltTo } from './fake'
+import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -40,6 +40,65 @@ test('distance, bearing and scan time are right', async () => {
   expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.slice(0, -zone.length - 1).replace(/:\d\d [AP]M$/, ''))
   // The heading of the map gives the same time, with the same zone.
   await expect(page.getByTestId('heading-0')).toContainText(` ${zone} · `)
+  await app.close()
+})
+
+test('the UTC switch writes every time in UTC, in the full view only, and is kept', async () => {
+  const past = [{ minutesOld: 45, code: 120 }, { minutesOld: 25, code: 210 }]
+  const { app, page } = await openFake({ ...at(KTLX, { ...hot, minutesOld: 25 }), past, view: { utc: true } }, ready)
+  const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 25 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
+  const [time, heading, track, utc] = [page.getByTestId('scan-time'), page.getByTestId('heading-0'), page.getByTestId('loop-track'), page.getByTestId('mode-utc')]
+  /** The scan's hour and minute in UTC. It was made a few seconds before or after the minute changed. */
+  const expected = () => [25, 26].map((old) => new Date(Date.now() - old * 60_000).toISOString().slice(11, 16))
+  const inUtc = async () => {
+    // The saved choice is used from the start. The strip always has the date, and seconds.
+    await expect(time).toHaveText(/^\S+ \d+, \d\d:\d\d:\d\d UTC$/)
+    expect(expected()).toContain(/(\d\d:\d\d):\d\d UTC$/.exec(await time.innerText())![1])
+    await expect(heading).toContainText(/\d\d:\d\d UTC · /)
+    await expect(heading).not.toContainText(zone === 'UTC' ? 'no other zone' : ` ${zone}`)
+  }
+  await inUtc()
+  await sendStorms(app, { site: 'KTLX', storms: [] })
+  await page.getByTestId('storms-open').click()
+  await expect(page.getByTestId('storm-note').first()).toHaveText(/^From the (\S+ \d+, )?\d\d:\d\d UTC scan of KTLX\./)
+  await page.keyboard.press(',')
+  await expect(page.getByTestId('scan-age')).toContainText('PAST')
+  await expect(track).toHaveAttribute('aria-valuetext', /^(\S+ \d+, )?\d\d:\d\d UTC$/)
+  await page.getByTestId('loop-live').click()
+
+  // Switched off, every one of them is in the zone of this computer again, and says so.
+  await page.getByTestId('product-open').click()
+  await expect(utc).toHaveAttribute('aria-pressed', 'true')
+  await utc.click()
+  await expect(utc).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Escape')
+  expect((await saved(app)).at(-1)).toMatchObject({ utc: false })
+  if (zone !== 'UTC') {
+    await expect(time).not.toContainText('UTC')
+    await expect(page.getByTestId('storm-note').first()).not.toContainText('UTC')
+  }
+  expect((await time.innerText()).endsWith(` ${zone}`)).toBe(true)
+  await expect(heading).toContainText(` ${zone} · `)
+  await expect(page.getByTestId('storm-note').first()).toContainText(` ${zone} scan of KTLX.`)
+
+  // Switched on again and saved. The simple view keeps the time of this computer, and does not offer the switch.
+  await page.getByTestId('product-open').click()
+  await utc.click()
+  await page.keyboard.press('Escape')
+  expect((await saved(app)).at(-1)).toMatchObject({ utc: true, simple: false })
+  await inUtc()
+  await setSimple(page, true)
+  expect((await time.innerText()).endsWith(` ${zone}`)).toBe(true)
+  await expect(heading).toContainText(` ${zone} · `)
+  await expect(page.getByTestId('storm-note').first()).toContainText(` ${zone} scan of KTLX.`)
+  await page.getByTestId('product-open').click()
+  await expect(page.getByTestId('mode-simple')).toBeVisible()
+  await expect(utc).toBeHidden()
+  await page.keyboard.press('Escape')
+  // The choice is kept for the full view.
+  expect((await saved(app)).at(-1)).toMatchObject({ utc: true, simple: true })
+  await setSimple(page, false)
+  await inUtc()
   await app.close()
 })
 

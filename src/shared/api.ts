@@ -64,6 +64,8 @@ export interface ViewSettings {
   /** Drawn beneath the radar on every map. */
   satellite: SatelliteBand | null
   lightning: boolean
+  /** Times in UTC. Only the full view follows it: the simple view always has the time of this computer. */
+  utc: boolean
 }
 /** A picture of a past scan. Null when that scan has none, with the reason in `none` where it is known. When not `final`, a better one can still come, so it has to be asked for again. */
 export interface FrameAnswer { picture: Picture | null; final: boolean; none?: string }

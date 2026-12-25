@@ -281,6 +281,12 @@ async function start(): Promise<void> {
       view = { ...view, simple }
       products = shownProducts(view)
       changeView()
+      showTimes()
+    },
+    utc: (utc) => {
+      view = { ...view, utc }
+      changeView()
+      showTimes()
     },
     panes: setPanes,
   })
@@ -346,7 +352,7 @@ async function start(): Promise<void> {
       showLoop()
     },
   }, kept.get())
-  const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player, (choice) => kept.set(choice))
+  const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player, (choice) => kept.set(choice), inUtc)
   const colorsPanel = createColorsPanel({
     panel: el('colors'), button: el('colors-open'), store: colors,
     look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite, others: products.filter((_, i) => i !== active) }),
@@ -429,6 +435,15 @@ async function start(): Promise<void> {
   function nameOf(product: Product): string {
     return infoOf(product)[view.simple ? 'plain' : 'name']
   }
+  /** Whether times are written in UTC. The simple view always has the time of this computer. */
+  function inUtc(): boolean {
+    return view.utc && !view.simple
+  }
+  /** The times that `refresh` does not write again: the one in the strip and the one of the loop mark. */
+  function showTimes(): void {
+    showAge()
+    showLoop()
+  }
 
   function changeView(): void {
     window.hookline.saveView(view).catch((error) => console.warn('The view could not be saved:', error))
@@ -461,6 +476,8 @@ async function start(): Promise<void> {
     showControls({ view, products, active, scan, tilt })
     showLayers(view)
     storms.setSimple(view.simple)
+    storms.setUtc(inUtc())
+    warnings.setUtc(inUtc())
     colorsPanel.refresh()
     if (scan && tilt >= 0) {
       const { site: id, tilts } = scan
@@ -617,12 +634,13 @@ async function start(): Promise<void> {
     if (drawingAll) return // See drawAll.
     const under = overhead.image
     const now = skyNow()
-    const over = under && `over ${BANDS[under.band].name.toLowerCase()} ${clockTime(under.startMs, now)}`
+    const utc = inUtc()
+    const over = under && `over ${BANDS[under.band].name.toLowerCase()} ${clockTime(under.startMs, now, { utc })}`
     const past = isPast()
     products.forEach((product, i) => {
       const s = shown[i]
       const since = s && 'sweep' in s.picture ? s.picture.sweep.sinceMs : undefined
-      const when = s && clockRange(since ?? timeOf(s.picture), timeOf(s.picture), now)
+      const when = s && clockRange(since ?? timeOf(s.picture), timeOf(s.picture), now, { utc })
       const old = s ? now - timeOf(s.picture) : 0
       // The strip below only speaks of the active map.
       const late = products.length > 1 && feedTime && !past && settled[i] === choiceOf(product) && ageLevel(old) === 'stale' ? `STALE: ${formatAge(old)}` : ''
@@ -731,7 +749,7 @@ async function start(): Promise<void> {
     const at = timeOf(s.picture)
     const old = feedTime.now() - at
     const past = isPast()
-    time.textContent = clockTime(at, feedTime.now(), { seconds: true, day: 'date-always' })
+    time.textContent = clockTime(at, feedTime.now(), { seconds: true, day: 'date-always', utc: inUtc() })
     age.dataset['level'] = past ? 'past' : ageLevel(old)
     age.textContent = `${past ? 'PAST: ' : ageLevel(old) === 'stale' ? 'STALE: ' : ''}${formatAge(old)}`
   }

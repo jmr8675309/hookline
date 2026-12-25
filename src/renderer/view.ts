@@ -11,7 +11,7 @@ const FRESH: readonly Product[] = ['REF', 'CLEAN', 'RHO', 'ZDR', 'SRV', 'ROTATIO
 /** The simple view offers six products, two too few for eight maps. */
 const FRESH_SIMPLE: readonly Product[] = [...SIMPLE, 'TOPS', 'CREF']
 
-export const FIRST_VIEW: ViewSettings = { simple: true, panes: 1, products: [...FRESH], satellite: null, lightning: false }
+export const FIRST_VIEW: ViewSettings = { simple: true, panes: 1, products: [...FRESH], satellite: null, lightning: false, utc: false }
 
 const unused = (from: readonly Product[], taken: readonly Product[]): Product => from.find((p) => !taken.includes(p)) ?? from[0]!
 
@@ -21,7 +21,7 @@ export function readView(saved: ViewSettings | null): ViewSettings {
   const listed = Array.isArray(saved.products) ? saved.products.slice(0, MOST) : []
   const products = listed.filter((p) => PRODUCTS.includes(p))
   while (products.length < MOST) products.push(unused(FRESH, products))
-  return { simple: saved.simple !== false, panes: PANE_COUNTS.includes(saved.panes) ? saved.panes : 1, products, satellite: saved.satellite ?? null, lightning: saved.lightning === true }
+  return { simple: saved.simple !== false, panes: PANE_COUNTS.includes(saved.panes) ? saved.panes : 1, products, satellite: saved.satellite ?? null, lightning: saved.lightning === true, utc: saved.utc === true }
 }
 
 /** The product of each map on screen. The simple view fills in for products it does not offer, and leaves the full view's choice alone. */

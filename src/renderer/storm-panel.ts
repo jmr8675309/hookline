@@ -35,6 +35,8 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   let looping = false
   /** The simple view: plain words, and none of the radar's codes and numbers. */
   let simple = false
+  /** Times in UTC. */
+  let utc = false
   let troubleSince: number | null = null
   let drawn = ''
   let built = ''
@@ -59,7 +61,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
-    const content = JSON.stringify([key, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status)])
+    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status)])
     if (!panel.hidden && content !== built) {
       built = content
       build(now)
@@ -119,7 +121,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     const lines: string[] = []
     if (looping) lines.push('Storms are off the map while you look at past scans.')
     if (status?.problem) lines.push(status.problem)
-    if (status?.timeMs != null) lines.push(`From the ${clockTime(status.timeMs, time?.now() ?? Date.now())} scan of ${status.site}. Marks ahead of a storm are 15 minutes apart.`)
+    if (status?.timeMs != null) lines.push(`From the ${clockTime(status.timeMs, time?.now() ?? Date.now(), { utc })} scan of ${status.site}. Marks ahead of a storm are 15 minutes apart.`)
     else if (!status) lines.push('Choose a radar to see its storms.')
     else if (status.loading) lines.push('Loading storms.')
     else if (!status.problem) lines.push('No storms are being tracked.')
@@ -200,6 +202,12 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     setSimple(on: boolean): void {
       if (on === simple) return
       simple = on
+      update()
+    },
+    /** The time of the scan in UTC, or in the zone of this computer. */
+    setUtc(on: boolean): void {
+      if (on === utc) return
+      utc = on
       update()
     },
   }

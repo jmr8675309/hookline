@@ -13,14 +13,6 @@ const NOT_PLACED = 'It has no outline, so it is not on the map and cannot be pla
 const REACH = `within ${Math.round(REACH_KM / 1.609344)} miles of`
 const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
-/** A time today needs no date. Every time names its zone: the text of a warning gives the time of the warned place, which can be another. */
-const when = (ms: number, nowMs: number) => clockTime(ms, nowMs, { day: 'weekday-date' })
-const until = (ms: number | null, nowMs: number) => (ms === null ? 'Until further notice' : `Until ${when(ms, nowMs)}`)
-/** A start is days away at most, so the day of the week says which day. */
-function starts(ms: number, nowMs: number): string {
-  const days = Math.abs(ms - nowMs) / 86_400_000
-  return `Starts ${days >= 6 ? when(ms, nowMs) : clockTime(ms, nowMs, { day: 'weekday' })}`
-}
 function left(ms: number | null, nowMs: number): string {
   if (ms === null) return ''
   const minutes = Math.ceil((ms - nowMs) / 60_000)
@@ -75,6 +67,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let drawn = ''
   let built = ''
   let past = false
+  /** Times in UTC. */
+  let utc = false
   let place: AlertPlace | null = null
   /** The ids of the warnings within reach of the radar. Worked out once per list and per radar. */
   let near = new Set<string>()
@@ -86,6 +80,11 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   button.append(' ', more)
 
   const nowMs = () => time?.now() ?? Date.now()
+  /** A time today needs no date. Every time names its zone: the text of a warning gives the time of the warned place, which can be another. */
+  const when = (ms: number, now: number) => clockTime(ms, now, { day: 'weekday-date', utc })
+  const until = (ms: number | null, now: number) => (ms === null ? 'Until further notice' : `Until ${when(ms, now)}`)
+  /** A start is days away at most, so the day of the week says which day. */
+  const starts = (ms: number, now: number) => `Starts ${Math.abs(ms - now) / 86_400_000 >= 6 ? when(ms, now) : clockTime(ms, now, { day: 'weekday', utc })}`
   /**
    * The clocks disagree, for example after the PC's clock was changed or after it slept. New
    * data settles it. Until then such a warning stays, said to be in doubt: it is not counted,
@@ -189,7 +188,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     const some = (picked.length > 0 ? picked.map((p) => p.alert) : visible).some(waiting)
     if (past) news.push(make('p', `These are the warnings ${some ? 'in effect now or still to start' : 'in effect now'}, not at the time of the past scan on the map.`, 'alerts-past'))
     const updated = picked.filter((p) => p.updated).map((p) => p.alert)
-    const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)), nowMs())
+    const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)), nowMs(), { utc })
     if (ended.length === 1) news.push(make('p', `${ended[0]} is no longer in effect.`, 'alerts-ended'))
     else if (ended.length > 1) news.push(make('p', `No longer in effect: ${ended.join(', ')}.`, 'alerts-ended'))
     if (updated.length === 1) news.push(make('p', `${nameOf(updated[0]!)} was updated at ${latest}, while you had it open.`, 'alert-updated'))
@@ -302,7 +301,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     line()
     liveLines.push(line)
     box.append(make('h3', a.title), ends)
-    if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs, nowMs())}`))
+    if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs, nowMs(), { utc })}`))
     box.append(make('p', a.area))
     if (a.rings.length === 0) box.append(make('p', NO_OUTLINE))
     if (a.facts.length > 0) {
@@ -355,6 +354,13 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       update()
     },
     close: () => { if (!panel.hidden) show(false) },
+    /** Every time in UTC, or in the zone of this computer. */
+    setUtc(on: boolean): void {
+      if (on === utc) return
+      utc = on
+      built = ''
+      update()
+    },
     /** The colors of the kinds have changed. */
     recolor(): void {
       built = ''

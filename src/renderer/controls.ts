@@ -17,6 +17,7 @@ export interface ControlDeps {
   product(product: Product): void
   tilt(index: number): void
   simple(on: boolean): void
+  utc(on: boolean): void
   panes(count: PaneCount): void
 }
 export interface ControlState {
@@ -65,6 +66,9 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
   const [simple, full] = [part('mode-simple'), part('mode-full')]
   simple.addEventListener('click', () => deps.simple(true))
   full.addEventListener('click', () => deps.simple(false))
+  // Times in UTC, for the full view only.
+  const utc = part('mode-utc')
+  utc.addEventListener('click', () => deps.utc(!state?.view.utc))
 
   const counts = PANE_COUNTS.map((count) => {
     const button = make('button', mapCount(count), `panes-${count}`)
@@ -143,6 +147,8 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     state = next
     simple.setAttribute('aria-pressed', String(view.simple))
     full.setAttribute('aria-pressed', String(!view.simple))
+    utc.hidden = view.simple
+    utc.setAttribute('aria-pressed', String(view.utc))
     for (const { count, button } of counts) button.setAttribute('aria-pressed', String(count === view.panes))
     for (const { id, button } of buttons) {
       const reason = reasonFor(id)

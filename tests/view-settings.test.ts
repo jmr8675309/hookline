@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { readJson, updateJson } from '../src/main/store'
 import { parseView } from '../src/main/view-settings'
 
-const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true }
+const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true, utc: true }
 
 describe('parseView', () => {
   it('accepts what the page saves, and drops anything besides', () => {
@@ -21,12 +21,18 @@ describe('parseView', () => {
     expect(parseView(old)).toEqual({ ...old, satellite: null, lightning: false })
   })
 
+  it('accepts a view that was saved before there was a UTC switch, with times as they were', () => {
+    const { utc, ...old } = good
+    expect(parseView(old)).toEqual({ ...old, utc: false })
+    expect(parseView({ ...good, utc: false })).toMatchObject({ utc: false })
+  })
+
   it('gives null for anything else', () => {
     const gap = ['REF', 'VEL']
     delete gap[0]
     const bad: unknown[] = [
       null, undefined, 7, 'view', [], {}, { ...good, simple: 1 }, { ...good, simple: undefined }, { ...good, panes: 3 }, { ...good, panes: '4' }, { ...good, panes: 0 },
-      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, products: { 0: 'REF' } }, { ...good, products: ['NOPE'] }, { ...good, products: ['ref'] }, { ...good, products: [null] },
+      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, utc: 'yes' }, { ...good, utc: 1 }, { ...good, utc: null }, { ...good, products: { 0: 'REF' } }, { ...good, products: ['NOPE'] }, { ...good, products: ['ref'] }, { ...good, products: [null] },
       { ...good, products: Array(9).fill('REF') }, { ...good, products: gap }, { ...good, products: ['constructor'] },
     ]
     for (const view of bad) expect(parseView(view), JSON.stringify(view)).toBeNull()

@@ -305,6 +305,41 @@ describe('warnings of a kind that is switched off', () => {
   })
 })
 
+describe('times in UTC', () => {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const utc = (ms: number) => `${two(new Date(ms).getUTCHours())}:${two(new Date(ms).getUTCMinutes())} UTC`
+  /** The date before a UTC time, wherever that is not today's date both in UTC and here. */
+  const day = (ms: number, options: Intl.DateTimeFormatOptions) => {
+    const [then, now] = [new Date(ms), new Date(NOW)]
+    const same = then.toISOString().slice(0, 10) === now.toISOString().slice(0, 10) && now.getUTCDate() === now.getDate()
+    return same ? '' : `${then.toLocaleDateString([], { ...options, timeZone: 'UTC' })}${options.month ? ', ' : ' '}`
+  }
+  const DATE = { weekday: 'short', month: 'short', day: 'numeric' } as const
+
+  it('are what every line of the panel says once it is asked for, and no longer after', () => {
+    const t = open()
+    const start = NOW + 2 * HOUR
+    t.send([alert('severe', { sentMs: NOW - 7 * MIN }), alert('flash', { startsMs: start, endsMs: start + HOUR })], { agoMs: 7 * MIN })
+    t.toggle()
+    const lines = () => [t.get('alerts-updated').textContent, ...t.items().map((i) => i.querySelector('small')!.textContent)]
+    const local = lines()
+    expect(local).toEqual([`Updated ${clock(NOW - 7 * MIN)}`, `Until ${clock(NOW + 25 * MIN)}`, `Starts ${clock(start)}`])
+    t.made.setUtc(true)
+    expect(lines()).toEqual([
+      `Updated ${day(NOW - 7 * MIN, DATE)}${utc(NOW - 7 * MIN)}`, `Until ${day(NOW + 25 * MIN, DATE)}${utc(NOW + 25 * MIN)}`, `Starts ${day(start, { weekday: 'short' })}${utc(start)}`,
+    ])
+    for (const line of lines()) expect(line).toMatch(/\d\d:\d\d UTC$/)
+    t.made.pick([alert('severe', { sentMs: NOW - 7 * MIN })])
+    expect(t.get('alert').querySelector('small')!.textContent).toBe(`NWS Norman OK, sent ${day(NOW - 7 * MIN, DATE)}${utc(NOW - 7 * MIN)}`)
+    t.made.setUtc(false)
+    expect(t.get('alert').querySelector('small')!.textContent).toBe(`NWS Norman OK, sent ${clock(NOW - 7 * MIN)}`)
+    t.made.pick([])
+    t.toggle()
+    t.toggle()
+    expect(lines()).toEqual(local)
+  })
+})
+
 describe('how old the list is', () => {
   const at = clock
 

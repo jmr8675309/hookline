@@ -17,6 +17,14 @@ describe('the saved view', () => {
     expect(v.products).not.toContain('NOPE')
     expect(readView({ simple: false, panes: 3, products: null } as unknown as ViewSettings)).toEqual({ ...FIRST_VIEW, simple: false })
   })
+  it('keeps times in UTC when that was chosen, and starts with the time of this computer', () => {
+    expect(readView(null).utc).toBe(false)
+    expect(readView(view({ utc: true })).utc).toBe(true)
+    // A view from before there was such a switch, or a damaged one.
+    const { utc, ...old } = view({ simple: false })
+    expect(readView(old as ViewSettings).utc).toBe(false)
+    expect(readView({ ...old, utc: 'yes' } as unknown as ViewSettings).utc).toBe(false)
+  })
 })
 
 describe('products of the maps', () => {

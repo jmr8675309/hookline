@@ -42,7 +42,10 @@
     <div id="product-pop" data-testid="product-pop" class="pop" popover aria-label="Products">
       <div id="product-list"></div>
       <section id="card" aria-label="About this picture"><p id="card-help" data-testid="card-help"></p><p data-testid="card-maker"></p></section>
-      <div id="mode" role="group" aria-label="View"><button id="mode-simple" data-testid="mode-simple">Simple</button><button id="mode-full" data-testid="mode-full">Full</button></div>
+      <div id="mode">
+        <div role="group" aria-label="View"><button id="mode-simple" data-testid="mode-simple">Simple</button><button id="mode-full" data-testid="mode-full">Full</button></div>
+        <button id="mode-utc" data-testid="mode-utc" title="Write every time in UTC, not in the time zone of this computer">UTC</button>
+      </div>
     </div>
     <div id="tilts" class="pop" popover role="group" aria-label="Beam tilt" aria-describedby="tilt-help">
       <p id="tilt-help" data-testid="tilt-help">The radar scans in circles at several angles. A higher angle looks higher into the storm.</p>

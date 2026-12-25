@@ -7,14 +7,19 @@
  * - `weekday`: "Thu " before a time that is not today, for times a few days away at most.
  * - `weekday-date`: "Thu, Dec 24, " before a time that is not today.
  * - `date-always`: "Dec 24, " before every time.
- * - `none`: never a day.
  */
-export type DayStyle = 'date' | 'weekday' | 'weekday-date' | 'date-always' | 'none'
+export type DayStyle = 'date' | 'weekday' | 'weekday-date' | 'date-always'
 
 export interface TimeStyle {
   /** With seconds, for the time of a scan. */
   seconds?: boolean
   day?: DayStyle
+  /**
+   * In UTC, as radar work is logged, and always written the same way: "02:30 UTC". Such a time
+   * has its date wherever that is not today's date both in UTC and on this computer, since in the
+   * evening in America it is already tomorrow in UTC.
+   */
+  utc?: boolean
   /**
    * The zone to write the time in, by its IANA name. Left out: the zone of this computer.
    * Tests name one, so that they read the same on every computer.
@@ -53,22 +58,28 @@ function formatter(shape: keyof typeof SHAPES, now: Date, zone?: string): Intl.D
   return made
 }
 
+const two = (n: number) => String(n).padStart(2, '0')
+/** 24 hours and two digits each, whatever this computer's own way of writing a time is. */
+const utcTime = (then: Date, seconds: boolean) => `${two(then.getUTCHours())}:${two(then.getUTCMinutes())}${seconds ? `:${two(then.getUTCSeconds())}` : ''}`
+
 /** The parts of a time as it is written: its day if it needs one, the time of day, and the short name of its zone. */
-function written(ms: number, nowMs: number, { seconds = false, day = 'date', zone }: TimeStyle): { day: string; time: string; zone: string } {
+function written(ms: number, nowMs: number, { seconds = false, day = 'date', utc = false, zone: own }: TimeStyle): { day: string; time: string; zone: string } {
   const [then, now] = [new Date(ms), new Date(nowMs)]
+  const zone = utc ? 'UTC' : own
   const of = (shape: keyof typeof SHAPES) => formatter(shape, now, zone)
-  const today = of('key').format(then) === of('key').format(now)
-  const shape = day === 'date-always' ? 'date' : day
+  // Someone reading a time without a date takes it for today, by the calendar on their wall.
+  const today = of('key').format(then) === of('key').format(now) && (!utc || of('key').format(now) === formatter('key', now, own).format(now))
   return {
-    day: shape === 'none' || (today && day !== 'date-always') ? '' : `${of(shape).format(then)}${shape === 'weekday' ? ' ' : ', '}`,
-    time: of(seconds ? 'seconds' : 'time').format(then),
-    zone: of('zone').formatToParts(then).find((part) => part.type === 'timeZoneName')?.value ?? '',
+    day: today && day !== 'date-always' ? '' : `${of(day === 'date-always' ? 'date' : day).format(then)}${day === 'weekday' ? ' ' : ', '}`,
+    time: utc ? utcTime(then, seconds) : of(seconds ? 'seconds' : 'time').format(then),
+    zone: utc ? 'UTC' : (of('zone').formatToParts(then).find((part) => part.type === 'timeZoneName')?.value ?? ''),
   }
 }
 
 /**
- * A time of day with the short name of its zone, as this computer writes them: "8:30 PM EST".
- * With its date when that is not today, or as `day` says. Nothing for a time that is not known.
+ * A time of day with the short name of its zone, as this computer writes them: "8:30 PM EST",
+ * or in UTC: "01:30 UTC". With its date when that is not today, or as `day` says. Nothing for a
+ * time that is not known.
  */
 export function clockTime(ms: number, nowMs: number, style: TimeStyle = {}): string {
   if (!Number.isFinite(ms)) return ''
@@ -78,12 +89,12 @@ export function clockTime(ms: number, nowMs: number, style: TimeStyle = {}): str
 
 /**
  * From one time to another: "8:26 PM to 8:30 PM EST". The zone is said once where both have the
- * same one. Two times that are written the same, or a start that is not known, give the one time.
+ * same one, and so is the day: "Dec 24, 8:26 PM to 8:30 PM EST". Two times that are written the
+ * same, or a start that is not known, give the one time.
  */
 export function clockRange(fromMs: number, toMs: number, nowMs: number, style: TimeStyle = {}): string {
-  const to = clockTime(toMs, nowMs, style)
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || clockTime(fromMs, nowMs, style) === to) return to
-  const from = written(fromMs, nowMs, style)
-  const sameZone = from.zone === written(toMs, nowMs, style).zone
-  return `${from.day}${from.time}${sameZone ? '' : ` ${from.zone}`} to ${to}`
+  const whole = clockTime(toMs, nowMs, style)
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || clockTime(fromMs, nowMs, style) === whole) return whole
+  const [from, to] = [written(fromMs, nowMs, style), written(toMs, nowMs, style)]
+  return `${from.day}${from.time}${from.zone === to.zone ? '' : ` ${from.zone}`} to ${from.day === to.day ? '' : to.day}${to.time} ${to.zone}`.trim()
 }
