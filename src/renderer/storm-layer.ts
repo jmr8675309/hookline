@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapView } from 'maplibre-gl'
 import type { StormPart, StormView } from '../core/storm-view'
-import { hasHail, hasTvs } from '../core/storm-view'
+import { hailSize, hasHail, hasTvs } from '../core/storm-view'
 import { underNames } from './alert-layer'
 
 // The name starts with "radar", which marks our own layers. See `map.ts`.
@@ -26,7 +26,7 @@ export function drawStorms(map: MapView, { storms, rotations }: StormView, shown
       features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [s, ...s.forecast].map((p) => [p.lon, p.lat]) }, properties: { kind: 'track' } })
     }
     features.push(...s.forecast.map((f) => point(f, { kind: 'mark' })))
-    const label = [s.id, tvs ? 'TVS' : '', hail ? `Hail ${s.details!.hail!.maxInches.toFixed(2)} in` : ''].filter(Boolean).join('\n')
+    const label = [s.id, tvs ? 'TVS' : '', hail ? `Hail ${hailSize(s.details!.hail!)}` : ''].filter(Boolean).join('\n')
     features.push(point(s, { kind: 'storm', label, notable: tvs || hail, tvs, selected: s.id === selected }))
   }
   const data = (some: Feature[]) => ({ type: 'FeatureCollection', features: some }) as Parameters<GeoJSONSource['setData']>[0]

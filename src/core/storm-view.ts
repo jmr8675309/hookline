@@ -54,12 +54,15 @@ export function describeMovement(s: Storm): string {
   return `Moving ${POINTS[Math.round(((fromDeg + 180) % 360) / 45) % 8]} at ${Math.round(knots * MPH_PER_KNOT)} mph`
 }
 
+/** The largest hail of a storm, as the radar gave it. Often it says no more than "under half an inch", and that must not turn into a size. */
+export const hailSize = (hail: { maxInches: number; under: boolean }): string => `${hail.under ? 'under ' : ''}${hail.maxInches.toFixed(2)} in`
+
 export function describeHail(s: Storm, detailed: boolean): string {
   const hail = s.details?.hail
   if (s.details === null) return detailed ? 'No more details, because it is one of the weakest storms here' : 'Hail: no data for this scan'
   if (!hail) return 'Hail: storm is too far away to tell'
   if (hail.chance === 0) return 'Hail: not expected'
-  return `Hail: ${hail.chance}% chance, up to ${hail.under ? 'under ' : ''}${hail.maxInches.toFixed(2)} in. Severe hail: ${hail.severeChance}%`
+  return `Hail: ${hail.chance}% chance, ${hail.under ? '' : 'up to '}${hailSize(hail)}. Severe hail: ${hail.severeChance}%`
 }
 
 export function describeRotation(r: Rotation): string {
