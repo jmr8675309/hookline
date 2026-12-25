@@ -338,6 +338,31 @@ describe('times in UTC', () => {
     t.toggle()
     expect(lines()).toEqual(local)
   })
+
+  it('are what the lines about an update say as well', () => {
+    const t = open()
+    const sent = NOW - 3 * MIN
+    const first = [alert('severe', { sentMs: NOW - 9 * MIN }), alert('flash', { sentMs: NOW - 9 * MIN })]
+    /** The line in the header, and the line of each warning that was updated. */
+    const said = () => [t.get('alert-updated').textContent, ...t.panel.querySelectorAll('[data-testid="alert"]').flatMap((box) => box.querySelectorAll('p').map((p) => p.textContent).filter((text) => text.startsWith('Updated at ')))]
+    const date = { month: 'short', day: 'numeric' } as const
+    t.send(first)
+    t.made.pick(first)
+    expect(t.find('alert-updated')).toBeNull()
+    // A newer message takes the place of the first one, while both are open.
+    t.send([alert('severe', { id: 'severe-2', replaces: ['id-severe'], sentMs: sent }), first[1]!])
+    expect(said()).toEqual([`severe title (Some County, OK) was updated at ${clock(sent)}, while you had it open.`, `Updated at ${clock(sent)}`])
+    t.made.setUtc(true)
+    expect(said()).toEqual([`severe title (Some County, OK) was updated at ${day(sent, date)}${utc(sent)}, while you had it open.`, `Updated at ${day(sent, date)}${utc(sent)}`])
+    // Then of the other one too, a minute later. The header gives the later of the two times.
+    t.send([alert('severe', { id: 'severe-2', replaces: ['id-severe'], sentMs: sent }), alert('flash', { id: 'flash-2', replaces: ['id-flash'], sentMs: sent + MIN })])
+    expect(said()).toEqual([
+      `2 of these were updated while you had them open, the latest at ${day(sent + MIN, date)}${utc(sent + MIN)}.`, `Updated at ${day(sent, date)}${utc(sent)}`, `Updated at ${day(sent + MIN, date)}${utc(sent + MIN)}`,
+    ])
+    for (const line of said()) expect(line).toMatch(/\d\d:\d\d UTC\b/)
+    t.made.setUtc(false)
+    expect(said()).toEqual([`2 of these were updated while you had them open, the latest at ${clock(sent + MIN)}.`, `Updated at ${clock(sent)}`, `Updated at ${clock(sent + MIN)}`])
+  })
 })
 
 describe('how old the list is', () => {

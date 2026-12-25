@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
+import { scanAngles } from '../src/core/fixed-grid'
 import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
 import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, setUnit, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
@@ -45,19 +47,43 @@ test('distance, bearing and scan time are right', async () => {
 
 test('the UTC switch writes every time in UTC, in the full view only, and is kept', async () => {
   const past = [{ minutesOld: 45, code: 120 }, { minutesOld: 25, code: 210 }]
-  const { app, page } = await openFake({ ...at(KTLX, { ...hot, minutesOld: 25 }), past, view: { utc: true } }, ready)
+  // A satellite picture under the radar and one warning near it, so that their times are on screen too.
+  const sight = { lonDeg: -75, heightM: 35786023, equatorM: 6378137, poleM: 6356752.31414, sweep: 'x' as const }
+  const [middle, step] = [scanAngles(sight, KTLX)!, 0.000056]
+  const image = { band: 'IR' as const, satellite: 'GOES-19', view: sight, dx: step, dy: -step, cols: 1000, rows: 1000, x0: middle.x - 500 * step, y0: middle.y + 500 * step, scale: 10, offset: 1000, code: 500 }
+  const endsMs = Date.now() + 50 * 60_000
+  const warning: Alert = {
+    id: 'made-1', event: 'made', replaces: [], kind: 'severe', title: 'Severe Thunderstorm Warning', area: 'Some County, OK', facts: [], text: 'Text.', instruction: '',
+    sender: 'NWS Norman OK', sentMs: Date.now() - 60_000, endsMs, rings: [[[-97, 35.5], [-96.4, 35.5], [-96.4, 36.1], [-97, 36.1], [-97, 35.5]]],
+  }
+  const { app, page } = await openFake({ ...at(KTLX, { ...hot, minutesOld: 25 }), past, sky: { image, flashes: [] }, alerts: [warning], view: { utc: true, satellite: 'IR' } }, ready)
   const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 25 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
+  /** A time that ends with the name of this computer's zone, which can be "GMT+5:30". */
+  const inZone = new RegExp(` ${zone.replace(/[^\w ]/g, '\\$&')}$`)
   const [time, heading, track, utc] = [page.getByTestId('scan-time'), page.getByTestId('heading-0'), page.getByTestId('loop-track'), page.getByTestId('mode-utc')]
   /** The scan's hour and minute in UTC. It was made a few seconds before or after the minute changed. */
   const expected = () => [25, 26].map((old) => new Date(Date.now() - old * 60_000).toISOString().slice(11, 16))
+  /** What the heading says of the satellite picture: the time it was taken. */
+  const over = async () => (await heading.innerText()).split(' · ').find((part) => part.startsWith('over infrared ')) ?? ''
+  /** The line of the warning in the list of warnings, which says until when it lasts. Opens the list and closes it again. */
+  const until = async () => {
+    await page.getByTestId('alerts-open').click()
+    const line = await page.getByTestId('alert-item').locator('small').innerText()
+    await page.getByTestId('alerts-close').click()
+    return line
+  }
   const inUtc = async () => {
     // The saved choice is used from the start. The strip always has the date, and seconds.
     await expect(time).toHaveText(/^\S+ \d+, \d\d:\d\d:\d\d UTC$/)
     expect(expected()).toContain(/(\d\d:\d\d):\d\d UTC$/.exec(await time.innerText())![1])
     await expect(heading).toContainText(/\d\d:\d\d UTC · /)
+    await expect.poll(over).toMatch(/^over infrared (\S+ \d+, )?\d\d:\d\d UTC$/)
     await expect(heading).not.toContainText(zone === 'UTC' ? 'no other zone' : ` ${zone}`)
   }
   await inUtc()
+  // The warning ends at a time that is known here to the minute.
+  const endsUtc = new RegExp(`^Until (\\S+, \\S+ \\d+, )?${new Date(endsMs).toISOString().slice(11, 16)} UTC$`)
+  expect(await until()).toMatch(endsUtc)
   await sendStorms(app, { site: 'KTLX', storms: [] })
   await page.getByTestId('storms-open').click()
   await expect(page.getByTestId('storm-note').first()).toHaveText(/^From the (\S+ \d+, )?\d\d:\d\d UTC scan of KTLX\./)
@@ -79,6 +105,7 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   }
   expect((await time.innerText()).endsWith(` ${zone}`)).toBe(true)
   await expect(heading).toContainText(` ${zone} · `)
+  await expect.poll(over).toMatch(inZone)
   await expect(page.getByTestId('storm-note').first()).toContainText(` ${zone} scan of KTLX.`)
 
   // Switched on again and saved. The simple view keeps the time of this computer, and does not offer the switch.
@@ -90,7 +117,16 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   await setSimple(page, true)
   expect((await time.innerText()).endsWith(` ${zone}`)).toBe(true)
   await expect(heading).toContainText(` ${zone} · `)
+  await expect.poll(over).toMatch(inZone)
   await expect(page.getByTestId('storm-note').first()).toContainText(` ${zone} scan of KTLX.`)
+  // So do the mark of a past scan in the loop, and the warnings.
+  await page.keyboard.press(',')
+  await expect(page.getByTestId('scan-age')).toContainText('PAST')
+  await expect(track).toHaveAttribute('aria-valuetext', inZone)
+  await page.getByTestId('loop-live').click()
+  const local = await until()
+  expect(local).toMatch(/^Until /)
+  expect(local).toMatch(inZone)
   await page.getByTestId('product-open').click()
   await expect(page.getByTestId('mode-simple')).toBeVisible()
   await expect(utc).toBeHidden()
@@ -99,6 +135,7 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   expect((await saved(app)).at(-1)).toMatchObject({ utc: true, simple: true })
   await setSimple(page, false)
   await inUtc()
+  expect(await until()).toMatch(endsUtc)
   await app.close()
 })
 
