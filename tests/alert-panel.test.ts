@@ -323,3 +323,44 @@ describe('how old the list is', () => {
     expect(t.notice.textContent).toBe('Warnings were last updated 1 min ago. Newer ones may be missing.')
   })
 })
+
+describe('outlines of now over a past scan', () => {
+  const NOTE = 'Warning outlines are those of now, not of the past scan on the map.'
+
+  it('are called that on the map, with the panel closed, for as long as the past is shown', () => {
+    const t = open()
+    t.send([alert('severe')])
+    expect(t.notice.hidden).toBe(true)
+    t.made.setPast(true)
+    expect(t.panel.hidden).toBe(true)
+    expect(t.notice.hidden).toBe(false)
+    expect(t.notice.textContent).toBe(NOTE)
+    expect(t.notice.dataset['level']).toBe('note') // A fact, not trouble.
+    t.made.setPast(false)
+    expect(t.notice.hidden).toBe(true)
+  })
+
+  it('are not spoken of when none is drawn', () => {
+    const t = open()
+    t.made.setPast(true)
+    t.send([])
+    expect(t.notice.hidden).toBe(true)
+    t.send([alert('flood')]) // Switched off.
+    expect(t.notice.hidden).toBe(true)
+    t.send([alert('tornado', { rings: [] })]) // In the list, but with nothing on the map.
+    expect(t.notice.hidden).toBe(true)
+    t.send([alert('tornado')])
+    expect(t.notice.textContent).toBe(NOTE)
+    vi.advanceTimersByTime(26 * MIN) // Its time is up. By now the list is late, and only that is said.
+    expect(t.notice.textContent).toBe('Warnings were last updated 26 min ago. Newer ones may be missing.')
+  })
+
+  it('follow the news that the list is late, which keeps its color', () => {
+    const t = open()
+    t.send([alert('severe', { endsMs: null })], { agoMs: 5 * MIN })
+    expect(t.notice.dataset['level']).toBe('alarm')
+    t.made.setPast(true)
+    expect(t.notice.textContent).toBe(`Warnings were last updated 5 min ago. Newer ones may be missing. ${NOTE}`)
+    expect(t.notice.dataset['level']).toBe('alarm')
+  })
+})

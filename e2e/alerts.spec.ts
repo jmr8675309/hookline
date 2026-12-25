@@ -297,6 +297,30 @@ test('over a past scan the panel says that the warnings are those of now, and cl
   await app.close()
 })
 
+test('over a past scan the map itself says that the outlines are those of now, in both views', async () => {
+  const past = [{ minutesOld: 40, code: 90 }, { minutesOld: 20, code: 100 }, { minutesOld: 1, code: 130 }]
+  const { app, page } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 130 } }, past, alerts: [alert('tornado'), alert('flood')] }, { waitFor: 'made-KTLX|REF|0' })
+  const notice = page.getByTestId('alert-notice')
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    await expect(notice).toBeHidden()
+    await page.keyboard.press(',')
+    await page.locator('body[data-drawn="past-20|REF|loop"]').waitFor()
+    await expect(page.getByTestId('alerts')).toBeHidden()
+    await expect(notice).toHaveText('Warning outlines are those of now, not of the past scan on the map.')
+    await expect(notice).toHaveCSS('color', 'rgb(152, 156, 160)') // Gray: a fact, not trouble.
+    await sendAlerts(app, [alert('flood')]) // Switched off, so no outline is left.
+    await expect(notice).toBeHidden()
+    await sendAlerts(app, [alert('tornado'), alert('flood')])
+    await expect(notice).toBeVisible()
+    await page.getByTestId('loop-play').click() // A loop is the past as well.
+    await expect(notice).toBeVisible()
+    await page.getByTestId('loop-live').click()
+    await expect(notice).toBeHidden()
+  }
+  await app.close()
+})
+
 test('the panel and the About text say which kinds are left out, in both views', async () => {
   const { app, page } = await open([alert('tornado')])
   for (const simple of [false, true]) {

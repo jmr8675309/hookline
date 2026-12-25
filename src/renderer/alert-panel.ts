@@ -5,6 +5,7 @@ import { make, refill } from './dom'
 
 const FIRST_LOAD_MS = 30_000
 const NO_OUTLINE = 'It has no outline, so it is not on the map.'
+const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 /** A time today needs no date. */
@@ -110,7 +111,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     // The bar stays black and white. Only a tornado warning gives the number a color.
     if (worst?.kind === 'tornado') button.style.setProperty('--kind', color('tornado'))
     else button.style.removeProperty('--kind')
-    showNotice()
+    showNotice(visible.some((a) => a.rings.length > 0))
     // Only what is on show. Most changes are about warnings elsewhere.
     const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => a.kind), [...hidden]]
     const soon = (picked.length > 0 ? picked.map((p) => p.alert) : visible).map(waiting)
@@ -121,13 +122,21 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     } else for (const refresh of liveLines) refresh() // Rebuilding would undo a text selection.
   }
 
-  /** Old warnings must never pass for current ones. */
-  function showNotice(): void {
-    let text = ''
+  /**
+   * Old warnings must never pass for current ones, and neither must the outlines of now for
+   * those of a past scan. On the map, because the panel is usually closed.
+   */
+  function showNotice(outlined: boolean): void {
+    const lines: string[] = []
     const old = age()
-    if (old !== null && late()) text = `Warnings were last updated ${Math.floor(old / 60_000)} min ago. Newer ones may be missing.`
-    else if (old === null && performance.now() - openedMs > FIRST_LOAD_MS) text = 'Warnings could not be loaded. Trying again.'
+    if (old !== null && late()) lines.push(`Warnings were last updated ${Math.floor(old / 60_000)} min ago. Newer ones may be missing.`)
+    else if (old === null && performance.now() - openedMs > FIRST_LOAD_MS) lines.push('Warnings could not be loaded. Trying again.')
+    // Trouble is in the color of a caution. A plain fact about what is on the map is not.
+    const level = lines.length > 0 ? 'alarm' : 'note'
+    if (past && outlined) lines.push(OUTLINES_OF_NOW)
+    const text = lines.join(' ')
     if (notice.textContent !== text) notice.textContent = text
+    if (notice.dataset['level'] !== level) notice.dataset['level'] = level
     notice.hidden = text === ''
   }
 
