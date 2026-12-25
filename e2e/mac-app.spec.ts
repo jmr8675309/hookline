@@ -9,7 +9,7 @@ import { freshProfile, launch } from './launch'
 
 const onMac = process.platform === 'darwin'
 
-test('tells the system that it is a dark app, so that the title bar and the file dialogs are dark too', async () => {
+test('tells the system that it is a dark app, so that what is drawn around the page can be dark too', async () => {
   const { app, errors } = await launch(await freshProfile())
   expect(await app.evaluate(({ nativeTheme }) => [nativeTheme.themeSource, nativeTheme.shouldUseDarkColors])).toEqual(['dark', true])
   expect(errors).toEqual([])

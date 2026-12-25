@@ -487,6 +487,10 @@ const openAbout = () => {
 }
 void app.whenReady().then(async () => {
   if (!isOnlyCopy) return
+  // The page is dark whatever the system is set to. This makes what is around it dark too: on a Mac what the
+  // system draws, such as the menus and the frame of the window, and on Windows and Linux what Electron draws,
+  // such as its menus (Electron's documentation of nativeTheme.themeSource). File dialogs are not named there
+  // and were not looked at. On Windows and Linux the system draws them, so they may stay as the system is set.
   nativeTheme.themeSource = 'dark'
   const menu = menuTemplate(process.platform, app.isPackaged, openAbout)
   if (menu) Menu.setApplicationMenu(Menu.buildFromTemplate(menu))
