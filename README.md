@@ -1,0 +1,142 @@
+> [!CAUTION]
+> **EXPERIMENTAL. NOT FOR SAFETY DECISIONS. FOLLOW OFFICIAL NWS WARNINGS.**
+>
+> **This software is experimental and is provided for educational and informational purposes only. It is not an official source of weather information and is not affiliated with or endorsed by NOAA or the National Weather Service. Radar data and calculated products may be wrong, delayed, incomplete or unavailable. Do not rely on this software to protect life or property, or to make storm chasing, travel or shelter decisions. Always follow official National Weather Service warnings and local emergency officials. You use this software at your own risk. To the fullest extent allowed by law, the authors and all contributors are not liable for any injury, death, damage or loss resulting from its use, or from any decision based on it.**
+
+![Hookline: live weather radar for your desktop](docs/images/banner.png)
+
+<p align="center">
+  <a href="https://github.com/jmr8675309/hookline/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#what-it-shows">What it shows</a> &nbsp;·&nbsp;
+  <a href="#open-it-the-first-time">Open it the first time</a> &nbsp;·&nbsp;
+  <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp;
+  <a href="#about">About</a>
+</p>
+
+<p align="center">Version 0.1.0 &nbsp;·&nbsp; Windows and Mac &nbsp;·&nbsp; Free, MIT license &nbsp;·&nbsp; No account, no ads</p>
+
+![A loop of live radar over South Florida, with satellite, lightning and warnings](docs/images/loop.gif)
+
+<p align="center"><i>Every picture on this page shows real data from the night of December 24, 2026.</i></p>
+
+## What it shows
+
+| | |
+|---|---|
+| **Live radar** | NEXRAD and airport radars, every tilt. New sweeps appear while the radar is still scanning. |
+| **21 products** | From plain reflectivity to storm-relative velocity, precipitation type, hail size and rotation tracks. |
+| **1, 2, 4 or 8 maps** | Side by side, each with its own product. |
+| **Satellite** | GOES infrared, water vapor and visible, under any radar product. |
+| **Lightning** | Flashes seen by the GOES satellites in the last 15 minutes. |
+| **Warnings** | National Weather Service warnings on the map, with their full text. |
+| **Storms** | Tracks, hail and rotation, as found by the radar's own software. |
+| **Loops** | 10 to 80 scans. Shorter with several maps. |
+| **Two views** | *Simple*, in plain words, for people new to radar. *Full*, with everything. |
+
+### Eight maps at once
+
+![Eight maps over eastern North Carolina, over infrared satellite](docs/images/eight.png)
+
+### Four products of one storm system
+
+![Four maps near Boston: reflectivity, storm-relative velocity, precipitation type and echo tops](docs/images/four.png)
+
+### Warnings with their full text, and a clear sign when you look at the past
+
+![Storm-relative velocity on a past scan near Miami, with the list of warnings](docs/images/past.png)
+
+<details>
+<summary><b>All 21 products, and who makes them</b></summary>
+
+| Made by | Products |
+|---|---|
+| **Measured** by the radar | Reflectivity, raw velocity, correlation (CC), differential reflectivity (ZDR), differential phase, spectrum width |
+| **The radar's own software** | Echo tops, VIL, precipitation type, rain rate, rain in the last hour, storm total rain, specific phase (KDP) |
+| **NOAA MRMS** | Hail size now (MESH), hail swath of the last hour, rotation tracks of the last hour |
+| **Hookline's own estimates** | Velocity (unfolded), storm-relative velocity, composite reflectivity, azimuthal shear, possible debris |
+
+The app names the maker and the time above every map. Hookline's estimates are not official products.
+
+</details>
+
+## Download
+
+Open **[Releases](https://github.com/jmr8675309/hookline/releases/latest)** and choose the file for your computer.
+
+| Computer | File |
+|---|---|
+| **Windows** 10 or 11 | `Hookline-0.1.0-Windows-Setup.exe` |
+| **Mac with an Apple chip** (M1 or newer) | `Hookline-0.1.0-Mac-arm64.dmg` |
+| **Mac with an Intel chip** | `Hookline-0.1.0-Mac-x64.dmg` |
+
+Not sure which Mac you have? Open the Apple menu and choose **About This Mac**.
+
+This page is private. Whoever wants to download needs a free GitHub account and an invitation.
+
+### Open it the first time
+
+Hookline is not signed with a paid Microsoft or Apple certificate, so your computer warns you once.
+
+- **Windows:** open the file. If a blue window says that Windows protected your PC, choose **More info**, then **Run anyway**.
+- **Mac:** open the file and drag Hookline to Applications. Open it once. When macOS blocks it, go to **System Settings**,
+  **Privacy & Security**, scroll down and choose **Open Anyway**.
+
+Then click a radar on the map. That is all.
+
+## Shortcuts
+
+| Key | What it does |
+|---|---|
+| `Space` | Plays or stops the loop |
+| `,` and `.` | One scan back or forward |
+| `[` and `]` | Lower or higher tilt |
+| `1` to `6` | The first products of the list |
+| `Esc` | Closes a panel |
+
+## About
+
+Hookline is made by two people who like looking at storms.
+
+It is an original app with its own name, look and code. It is not affiliated with or endorsed by NOAA, the National
+Weather Service or any other radar app.
+
+### Where the data comes from
+
+- **Radar:** NOAA National Weather Service, through Unidata's public feed.
+- **Hail and rotation maps:** NOAA/NSSL MRMS.
+- **Satellite pictures and lightning:** NOAA GOES-19 and GOES-18, through the NOAA Open Data Dissemination program.
+- **Warnings:** NOAA National Weather Service.
+- **Map:** OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.
+
+### Good to know
+
+- This is the first version. If something looks wrong, tell us, best with a picture and the time.
+- The Mac app is new. It drew live radar on a test Mac with an Apple chip. On an Intel Mac it opened and loaded live
+  radar, but that test Mac had no graphics card, so the map itself has not been seen there yet.
+- There is no Linux download. The code is meant to run there but has not been tried.
+
+## For people who want to change it
+
+You need [Node.js](https://nodejs.org) 24 or newer.
+
+```sh
+npm install
+npm run build
+npx electron .
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app and reloads it as you change the code |
+| `npm test` | Runs the unit tests |
+| `npm run e2e` | Runs the window tests. Build first |
+| `npm run package` | Makes an app you can open with a double click, in `dist/`. A Mac app can only be made on a Mac |
+| `npm run installer` | Makes the file to download, in `dist/downloads/`. Package first |
+| `npm run typecheck` | Checks the types |
+| `npm run licenses` | Updates `THIRD_PARTY_LICENSES.md` |
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 The Hookline authors.
+Libraries and map data keep their own licenses, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The full [disclaimer](DISCLAIMER.md) applies.

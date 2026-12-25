@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hookline</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main id="map" aria-label="Radar map"><div id="view"></div></main>
+    <div id="notices">
+      <p role="status" data-testid="notice" hidden></p>
+      <p role="status" data-testid="alert-notice" data-level="alarm" hidden></p>
+      <p role="status" data-testid="storm-notice" data-level="alarm" hidden></p>
+      <p role="status" data-testid="sky-notice" hidden></p>
+      <p role="status" data-testid="map-notice" hidden></p>
+    </div>
+    <aside id="storms" class="panel" aria-label="Storms" data-testid="storms" hidden></aside>
+    <aside id="alerts" class="panel" aria-label="Warnings" data-testid="alerts" hidden></aside>
+    <nav id="bar" aria-label="Controls">
+      <button id="product-open" data-testid="product-open" popovertarget="product-pop"><span></span></button>
+      <button id="tilt-open" data-testid="tilt-open" popovertarget="tilts"><span></span></button>
+      <section id="loop" aria-label="Loop">
+        <button data-testid="loop-play" disabled>Play</button>
+        <div data-testid="loop-track" role="slider" tabindex="0" aria-label="Time"></div>
+        <span data-testid="loop-note"></span>
+        <button data-testid="loop-live" disabled>Newest</button>
+        <select data-testid="loop-length" aria-label="Loop length"></select>
+        <select data-testid="loop-speed" aria-label="Loop speed"></select>
+      </section>
+      <button id="storms-open" data-testid="storms-open" aria-expanded="false" aria-controls="storms">Storms <b></b></button>
+      <button id="alerts-open" data-testid="alerts-open" aria-expanded="false" aria-controls="alerts">Warnings <b></b></button>
+      <button id="layers-open" data-testid="layers-open" popovertarget="layers"><span>Layers</span></button>
+      <button id="panes-open" data-testid="panes-open" popovertarget="panes" aria-label="Number of maps"><span></span></button>
+      <button id="about-open" data-testid="about-open">About</button>
+    </nav>
+    <div id="product-pop" data-testid="product-pop" class="pop" popover aria-label="Products">
+      <div id="product-list"></div>
+      <section id="card" aria-label="About this picture"><p id="card-help" data-testid="card-help"></p><p data-testid="card-maker"></p></section>
+      <div id="mode" role="group" aria-label="View"><button id="mode-simple" data-testid="mode-simple">Simple</button><button id="mode-full" data-testid="mode-full">Full</button></div>
+    </div>
+    <div id="tilts" class="pop" popover role="group" aria-label="Beam tilt"></div>
+    <div id="layers" class="pop" popover aria-label="Layers"></div>
+    <div id="panes" class="pop" popover role="group" aria-label="Number of maps"></div>
+    <footer id="status">
+      <span id="experimental" data-testid="experimental">Experimental. Not for safety decisions. Follow official NWS warnings.</span>
+      <output data-testid="readout"></output>
+      <span class="site"><b data-testid="site-id">No site</b> <span data-testid="site-name">Click a radar on the map</span></span>
+      <span class="scan"><time data-testid="scan-time"></time> <strong data-testid="scan-age"></strong> <span data-testid="scan-live" title="The radar is still making this scan. What it has not reached yet is from the scan before." hidden><i></i>Scanning</span></span>
+    </footer>
+    <template id="legend">
+      <div class="legend" hidden>
+        <span data-testid="legend-low"></span><canvas data-testid="legend-bar" width="200" height="6"></canvas><span data-testid="legend-high"></span>
+        <ul data-testid="legend-kinds" hidden></ul>
+        <span data-testid="legend-folded" hidden><i></i>Range folded</span>
+      </div>
+    </template>
+    <dialog id="disclaimer" aria-labelledby="disclaimer-title" closedby="none">
+      <h1 id="disclaimer-title">Before you start</h1>
+      <p data-disclaimer></p>
+      <form><button type="button" data-testid="disclaimer-accept" autofocus>I understand</button></form>
+    </dialog>
+    <dialog id="about" aria-labelledby="about-title">
+      <h1 id="about-title">Hookline</h1>
+      <p class="caution">Do not rely on Hookline alone for warnings. Data can be late, wrong or missing. Keep a second way to get them, such as phone alerts or a weather radio, and follow what officials tell you.</p>
+      <h2>Disclaimer</h2>
+      <p data-disclaimer></p>
+      <h2>Keys</h2>
+      <dl>
+        <dt>1 to 6</dt><dd>Choose one of the first six products</dd>
+        <dt>[ and ]</dt><dd>Look lower or higher</dd>
+        <dt>Space</dt><dd>Play or pause the loop</dd>
+        <dt>, and .</dt><dd>One scan back or forward</dd>
+        <dt>Escape</dt><dd>Close a menu or a list</dd>
+      </dl>
+      <p>With several maps, click one first. The product buttons then change that map. All maps move together.</p>
+      <p>Airport radars have small marks that show up when you zoom in. They see fine detail close by.</p>
+      <h2>Where the data comes from</h2>
+      <p>Radar: NOAA National Weather Service, through Unidata's public feed. Each circle of the radar appears soon after it is made. Storm tracks, storm height, rain amounts and what is falling come from the radar's own software.</p>
+      <p>Hail and rotation maps: NOAA/NSSL MRMS. They are estimates from many radars, and a few minutes old.</p>
+      <p>Satellite pictures and lightning: NOAA GOES-19 and GOES-18, through the NOAA Open Data Dissemination program. The colors are Hookline's own. High clouds appear shifted to the side, so they do not line up exactly with the radar.</p>
+      <p>Velocity without wrapped values, wind inside storms, azimuthal shear, composite reflectivity and possible debris are Hookline's own estimates. They are not official, and they can be wrong.</p>
+      <p>Warnings: NOAA National Weather Service. New ones can take several minutes to appear.</p>
+      <p>Map: OpenFreeMap, OpenMapTiles and OpenStreetMap contributors. The design is Dark Matter by CARTO, Stamen and OpenMapTiles (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>), with some colors changed. Drawn with MapLibre.</p>
+      <h2>Who made it</h2>
+      <p>Made by the Hookline authors. Free to use under the MIT License. The parts by other people are listed in THIRD_PARTY_LICENSES.md.</p>
+      <p>Hookline is not affiliated with or endorsed by NOAA, the National Weather Service or any other radar app.</p>
+      <form method="dialog"><button data-testid="about-close" autofocus>Close</button></form>
+    </dialog>
+  </body>
+</html>

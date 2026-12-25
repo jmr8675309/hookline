@@ -1,0 +1,36 @@
+{
+  "name": "hookline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal desktop weather radar viewer",
+  "license": "MIT",
+  "contributors": ["The Hookline authors"],
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "licenses": "node scripts/licenses.ts",
+    "package": "electron-vite build && node scripts/package.ts",
+    "installer": "node scripts/installer.ts"
+  },
+  "dependencies": {
+    "h5wasm": "^0.11.1",
+    "maplibre-gl": "^6.23.1",
+    "seek-bzip": "^2.0.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

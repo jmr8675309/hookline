@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { AlertStatus, HooklineApi, RadarStatus, StormStatus } from '../shared/api'
+
+const listen = <T>(channel: string) => (listener: (status: T) => void) => {
+  const relay = (_event: IpcRendererEvent, status: T) => listener(status)
+  ipcRenderer.on(channel, relay)
+  return () => ipcRenderer.removeListener(channel, relay)
+}
+
+const api: HooklineApi = {
+  listSites: () => ipcRenderer.invoke('sites:list'),
+  lastSite: () => ipcRenderer.invoke('site:last'),
+  disclaimerAccepted: () => ipcRenderer.invoke('disclaimer:accepted'),
+  acceptDisclaimer: () => ipcRenderer.invoke('disclaimer:accept'),
+  selectSite: (id) => ipcRenderer.invoke('site:select', id),
+  loadView: () => ipcRenderer.invoke('view:load'),
+  saveView: (view) => ipcRenderer.invoke('view:save', view),
+  getProduct: (scanId, tilt, product) => ipcRenderer.invoke('radar:product', scanId, tilt, product),
+  listFrames: (count) => ipcRenderer.invoke('loop:list', count),
+  getFrame: (id, product, elevationDeg, far) => ipcRenderer.invoke('loop:frame', id, product, elevationDeg, far),
+  getMotion: (id) => ipcRenderer.invoke('loop:motion', id),
+  getSatellite: (site, band, atMs) => ipcRenderer.invoke('sky:image', site, band, atMs),
+  getFlashes: (site, atMs) => ipcRenderer.invoke('sky:flashes', site, atMs),
+  watchAlerts: () => ipcRenderer.invoke('alerts:watch'),
+  onAlerts: listen<AlertStatus>('alerts:status'),
+  onStorms: listen<StormStatus>('storms:status'),
+  onStatus: listen<RadarStatus>('radar:status'),
+}
+contextBridge.exposeInMainWorld('hookline', api)

@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import type { Moment } from '../src/core/types'
+import { buttonFor, fitTilt, tiltButtons } from '../src/renderer/tilt-choice'
+import type { ScanInfo, TiltInfo } from '../src/shared/api'
+
+const ALL: Moment[] = ['REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI']
+const tilt = (elevationDeg: number, moments = ALL): TiltInfo => ({ elevationDeg, moments })
+const scan = (tilts: TiltInfo[], site = 'KTLX'): ScanInfo => ({ site, id: 'x', startMs: 0, tilts })
+const near = (elevationDeg: number) => ({ elevationDeg, far: false })
+const airport = scan([tilt(0.5, ['REF', 'VEL', 'SW']), { ...tilt(0.5, ['REF']), far: true }, tilt(3, ['REF', 'VEL', 'SW'])], 'TMCO')
+
+describe('fitTilt', () => {
+  it('keeps nearly the same angle in another scan', () => {
+    expect(fitTilt(scan([tilt(0.5), tilt(1.3), tilt(2.4)]), ['REF'], near(1.5))).toBe(1)
+  })
+  it('passes over tilts that have nothing for the maps on screen', () => {
+    const s = scan([tilt(0.5), tilt(0.9, ['REF']), tilt(6)])
+    expect(fitTilt(s, ['CLEAN'], near(0.9))).toBe(0)
+    expect(fitTilt(s, ['CLEAN', 'REF'], near(0.9))).toBe(1)
+    expect(fitTilt(s, ['KDP'], near(6))).toBe(1)
+  })
+  it('keeps the angle when nothing can be shown anywhere', () => {
+    expect(fitTilt(airport, ['ZDR'], near(3))).toBe(2)
+    expect(fitTilt(scan([]), ['REF'], near(0.5))).toBe(-1)
+  })
+  it('tells the far sweep of an airport radar from the fine one', () => {
+    expect(fitTilt(airport, ['REF'], near(0.5))).toBe(0)
+    expect(fitTilt(airport, ['REF'], { elevationDeg: 0.5, far: true })).toBe(1)
+    expect(fitTilt(airport, ['CLEAN'], { elevationDeg: 0.5, far: true })).toBe(0)
+  })
+})
+
+describe('tilt buttons', () => {
+  const many = scan([0.5, 0.9, 1.3, 1.8, 2.4, 3.1, 4, 5.1, 6.4, 8, 10, 12.5, 15.6, 19.5].map((d) => tilt(d)))
+  it('give every angle, and mark the far one', () => {
+    expect(tiltButtons(airport, false).map((b) => b.text)).toEqual(['0.5°', '0.5° far', '3.0°'])
+  })
+  it('give three heights in the simple view', () => {
+    const buttons = tiltButtons(many, true)
+    expect(buttons).toEqual([{ tilt: 0, text: 'Low' }, { tilt: 4, text: 'Middle' }, { tilt: 8, text: 'High' }])
+    expect([0, 1, 3, 6, 13].map((t) => buttonFor(buttons, many, t))).toEqual([0, 0, 1, 1, 2])
+  })
+  it('give fewer for a scan with few tilts, and the far one for an airport radar', () => {
+    expect(tiltButtons(scan([tilt(0.5)]), true).map((b) => b.text)).toEqual(['Low'])
+    expect(tiltButtons(airport, true).map((b) => b.text)).toEqual(['Low, far', 'Low', 'Middle'])
+  })
+})

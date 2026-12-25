@@ -1,0 +1,142 @@
+import { whyNot } from '../core/products/available'
+import { CATALOG, infoOf, SIMPLE, type ProductInfo } from '../core/products/catalog'
+import type { Product } from '../core/types'
+import type { ScanInfo, ViewSettings } from '../shared/api'
+import { make } from './dom'
+import { buttonFor, canShow, tiltButtons } from './tilt-choice'
+import { PANE_COUNTS, type PaneCount } from './view'
+
+const GROUPS = ['Main', 'Storms', 'Rain and snow', 'Fine detail'] as const satisfies readonly ProductInfo['group'][]
+/** Keys 1 to 6. */
+const KEYS = 6
+
+export interface ControlDeps {
+  product(product: Product): void
+  tilt(index: number): void
+  simple(on: boolean): void
+  panes(count: PaneCount): void
+}
+export interface ControlState {
+  view: ViewSettings
+  /** The product of each map on screen. */
+  products: Product[]
+  active: number
+  scan: ScanInfo | null
+  tilt: number
+}
+
+/** Stays reachable with the keyboard, so that the reason can be found that way too. */
+function allow(button: HTMLButtonElement, reason: string | null): void {
+  if (reason === null) button.removeAttribute('aria-disabled')
+  else button.setAttribute('aria-disabled', 'true')
+}
+
+/** Simple or full, the products, how many maps, and the tilts. */
+export function createControls(deps: ControlDeps): (state: ControlState) => void {
+  const part = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!
+  const [list, menu, ladder, counter] = [part('product-list'), part('product-pop'), part('tilts'), part('panes')]
+  const shut = (popup: HTMLElement) => popup.matches(':popover-open') && popup.hidePopover()
+  let state: ControlState | null = null
+  /** In the order of the keys. */
+  let offered: Product[] = []
+
+  const reasonFor = (product: Product) => (state?.scan ? whyNot(product, state.scan.site, state.tilt, state.scan.tilts) : null)
+  function choose(product: Product): void {
+    if (reasonFor(product) !== null) return
+    shut(menu)
+    deps.product(product)
+  }
+
+  const buttons = CATALOG.map(({ id }) => {
+    const button = make('button', '', `product-${id}`)
+    button.append(make('span'), make('small'))
+    button.addEventListener('click', () => choose(id))
+    return { id, button }
+  })
+  const buttonOf = (id: Product) => buttons.find((b) => b.id === id)!.button
+
+  const [simple, full] = [part('mode-simple'), part('mode-full')]
+  simple.addEventListener('click', () => deps.simple(true))
+  full.addEventListener('click', () => deps.simple(false))
+
+  const counts = PANE_COUNTS.map((count) => {
+    const button = make('button', `${count}x`, `panes-${count}`)
+    button.setAttribute('aria-label', count === 1 ? '1 map' : `${count} maps`)
+    button.addEventListener('click', () => {
+      shut(counter)
+      deps.panes(count)
+    })
+    counter.append(button)
+    return { count, button }
+  })
+
+  addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]') || (e.target as Element).matches?.('select')) return
+    if (!state || e.ctrlKey || e.altKey || e.metaKey) return
+    const product = Number(e.key) <= KEYS ? offered[Number(e.key) - 1] : undefined
+    if (product) return choose(product)
+    const way = e.key === ']' ? 1 : e.key === '[' ? -1 : 0
+    const { scan, products, view } = state
+    if (!way || !scan) return
+    const steps = tiltButtons(scan, view.simple)
+    for (let i = buttonFor(steps, scan, state.tilt) + way; steps[i]; i += way) {
+      if (canShow(scan, scan.tilts[steps[i]!.tilt]!, products)) return deps.tilt(steps[i]!.tilt)
+    }
+  })
+
+  function arrange(isSimple: boolean): void {
+    const of = (group: ProductInfo['group']) => CATALOG.filter((p) => p.group === group).map((p) => p.id)
+    list.replaceChildren(...(isSimple ? SIMPLE.map(buttonOf) : GROUPS.map((group) => {
+      const box = make('div')
+      box.setAttribute('role', 'group')
+      box.setAttribute('aria-label', group)
+      box.append(make('h2', group), ...of(group).map(buttonOf))
+      return box
+    })))
+    offered = isSimple ? [...SIMPLE] : GROUPS.flatMap(of)
+  }
+
+  function showTilts({ scan, products, tilt, view }: ControlState): void {
+    const focused = ladder.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset['testid'] : undefined
+    // In the simple view they only show where they do something.
+    const idle = view.simple && products.every((p) => infoOf(p).per !== 'tilt')
+    const steps = scan && !idle ? tiltButtons(scan, view.simple) : []
+    const here = scan ? buttonFor(steps, scan, tilt) : -1
+    ladder.replaceChildren(...steps.map((step, i) => {
+      const button = make('button', step.text, `tilt-${step.tilt}`)
+      const can = canShow(scan!, scan!.tilts[step.tilt]!, products)
+      allow(button, can ? null : '')
+      if (!can) button.title = products.length > 1 ? 'Nothing for these maps at this tilt' : `${infoOf(products[0]!)[view.simple ? 'plain' : 'name']}: not at this tilt`
+      button.setAttribute('aria-pressed', String(i === here))
+      button.addEventListener('click', () => {
+        if (!can) return
+        shut(ladder)
+        deps.tilt(step.tilt)
+      })
+      return button
+    }))
+    const open = part<HTMLButtonElement>('tilt-open')
+    open.hidden = steps.length === 0
+    open.firstElementChild!.textContent = steps[here] ? `Tilt ${steps[here].text}` : 'Tilt'
+    if (focused) ladder.querySelector<HTMLElement>(`[data-testid="${focused}"]`)?.focus()
+  }
+
+  return (next) => {
+    const { view, products, active } = next
+    if (state?.view.simple !== view.simple) arrange(view.simple)
+    state = next
+    simple.setAttribute('aria-pressed', String(view.simple))
+    full.setAttribute('aria-pressed', String(!view.simple))
+    for (const { count, button } of counts) button.setAttribute('aria-pressed', String(count === view.panes))
+    for (const { id, button } of buttons) {
+      const reason = reasonFor(id)
+      button.children[0]!.textContent = infoOf(id)[view.simple ? 'plain' : 'name']
+      button.children[1]!.textContent = reason ?? ''
+      allow(button, reason)
+      button.setAttribute('aria-pressed', String(products[active] === id))
+    }
+    part('product-open').firstElementChild!.textContent = infoOf(products[active]!)[view.simple ? 'plain' : 'name']
+    part('panes-open').firstElementChild!.textContent = `${view.panes}x`
+    showTilts(next)
+  }
+}

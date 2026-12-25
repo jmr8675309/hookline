@@ -1,0 +1,240 @@
+import { ALERT_KINDS, colorOf, isActive, type Alert, type AlertKind } from '../core/alerts'
+import { SteadyTime } from '../core/steady-time'
+import type { AlertStatus } from '../shared/api'
+import { make, refill } from './dom'
+
+/** The feed is checked every 30 seconds, so this means several checks in a row have failed. */
+const LATE_MS = 180_000
+const FIRST_LOAD_MS = 30_000
+const NO_OUTLINE = 'It has no outline, so it is not on the map.'
+
+const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** A time today needs no date. */
+function when(ms: number, nowMs: number): string {
+  const day = new Date(ms).toDateString() === new Date(nowMs).toDateString() ? '' : `${new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, `
+  return day + clockTime(ms)
+}
+const until = (ms: number | null, nowMs: number) => (ms === null ? 'Until further notice' : `Until ${when(ms, nowMs)}`)
+function left(ms: number | null, nowMs: number): string {
+  if (ms === null) return ''
+  const minutes = Math.ceil((ms - nowMs) / 60_000)
+  return minutes < 90 ? `${minutes} min left` : minutes < 2880 ? `${Math.round(minutes / 60)} h left` : `${Math.round(minutes / 1440)} days left`
+}
+
+/** Several of one kind are often in effect at once, so the kind alone does not say which. */
+const nameOf = ({ title, area }: Alert) => (area ? `${title} (${area.length > 60 ? `${area.slice(0, 57).trimEnd()}...` : area})` : title)
+
+export interface AlertPanelDeps {
+  panel: HTMLElement
+  button: HTMLButtonElement
+  notice: HTMLElement
+  /** The outlines to draw, or the chosen warning, have changed. */
+  changed(shown: Alert[], selected: string | null): void
+  goTo(alert: Alert): void
+  opened(): void
+}
+
+/** The list of warnings, and the full text of one or of several at one place. */
+export function createAlertPanel({ panel, button, notice, changed, goTo, opened }: AlertPanelDeps) {
+  const hidden = new Set<AlertKind>(['flood']) // Often over a hundred at once, and lasting for days.
+  let all: Alert[] = []
+  let time: SteadyTime | null = null
+  let sure: SteadyTime | null = null
+  let agoMs: number | null = null
+  const openedMs = performance.now()
+  /** `updated`: a newer message took its place while it was open. */
+  let picked: { alert: Alert; updated: boolean }[] = []
+  /** Names of warnings that ended while they were open. */
+  let ended: string[] = []
+  let endLines: (() => void)[] = []
+  let drawn = ''
+  let built = ''
+  let past = false
+
+  const nowMs = () => time?.now() ?? Date.now()
+  /** The clocks disagree, for example after the PC's clock was changed. New data settles it. */
+  const maybeOver = (a: Alert) => !isActive(a, nowMs())
+  const endsText = (a: Alert) => until(a.endsMs, nowMs()) + (maybeOver(a) ? ', may have ended' : '')
+  /** How long ago the list was received. */
+  const age = () => (agoMs === null || !time ? null : agoMs + time.elapsed())
+  const active = () => all.filter((a) => isActive(a, sure?.atLeast() ?? Date.now()))
+  const shown = () => active().filter((a) => !hidden.has(a.kind))
+
+  function update(): void {
+    const visible = shown()
+    const known = active()
+    if (picked.length > 0) {
+      picked = picked.flatMap((p) => {
+        const same = known.find((a) => a.id === p.alert.id)
+        if (same) return [{ ...p, alert: same }]
+        // An update is a new message. Whoever is reading must stay with the same warning.
+        const next = known.find((a) => a.replaces.includes(p.alert.id)) ?? known.find((a) => a.event === p.alert.event)
+        if (next) return [{ alert: next, updated: true }]
+        ended.push(nameOf(p.alert))
+        return []
+      }).filter((p, i, list) => list.findIndex((q) => q.alert.id === p.alert.id) === i)
+    }
+    const selected = picked[0]?.alert.id ?? null
+    const key = JSON.stringify([visible.map((a) => a.id), selected])
+    if (key !== drawn) {
+      drawn = key
+      changed(visible, selected)
+    }
+    button.querySelector('b')!.textContent = agoMs !== null ? String(visible.length) : ''
+    const worst = visible[0]
+    // The bar stays black and white. Only a tornado warning gives the number a color.
+    if (worst?.kind === 'tornado') button.style.setProperty('--kind', colorOf('tornado'))
+    else button.style.removeProperty('--kind')
+    showNotice()
+    // Only what is on show. Most changes are about warnings elsewhere.
+    const content = picked.length > 0 ? null : [visible, visible.map(maybeOver), known.map((a) => a.kind), [...hidden]]
+    const view = JSON.stringify([picked, content, agoMs !== null, ended, past])
+    if (!panel.hidden && view !== built) {
+      built = view
+      build(known, visible)
+    } else for (const refresh of endLines) refresh() // Rebuilding would undo a text selection.
+  }
+
+  /** Old warnings must never pass for current ones. */
+  function showNotice(): void {
+    let text = ''
+    const old = age()
+    if (old !== null && old > LATE_MS) text = `Warnings were last updated ${Math.floor(old / 60_000)} min ago. Newer ones may be missing.`
+    else if (old === null && performance.now() - openedMs > FIRST_LOAD_MS) text = 'Warnings could not be loaded. Trying again.'
+    if (notice.textContent !== text) notice.textContent = text
+    notice.hidden = text === ''
+  }
+
+  function build(known: Alert[], visible: Alert[]): void {
+    endLines = []
+    const head = make('header')
+    const close = make('button', 'Close', 'alerts-close')
+    close.addEventListener('click', () => show(false))
+    // In the header, which stays in sight for someone who has scrolled.
+    const news: HTMLElement[] = []
+    if (past) news.push(make('p', 'These are the warnings in effect now, not at the time of the past scan on the map.', 'alerts-past'))
+    const updated = picked.filter((p) => p.updated).map((p) => p.alert)
+    const latest = clockTime(Math.max(...updated.map((a) => a.sentMs)))
+    if (ended.length === 1) news.push(make('p', `${ended[0]} is no longer in effect.`, 'alerts-ended'))
+    else if (ended.length > 1) news.push(make('p', `No longer in effect: ${ended.join(', ')}.`, 'alerts-ended'))
+    if (updated.length === 1) news.push(make('p', `${nameOf(updated[0]!)} was updated at ${latest}, while you had it open.`, 'alert-updated'))
+    else if (updated.length > 1) news.push(make('p', `${updated.length} of these were updated while you had them open, the latest at ${latest}.`, 'alert-updated'))
+    if (picked.length > 0) {
+      const back = make('button', 'All warnings', 'alerts-back')
+      back.addEventListener('click', () => { picked = []; ended = []; panel.scrollTop = 0; update() })
+      head.append(back, close, ...news)
+      refill(panel, [head, ...picked.map((p) => describe(p.alert, p.updated))])
+    } else {
+      head.append(make('h2', 'Warnings'), close, ...news)
+      refill(panel, [head, kindSwitches(known), list(visible)])
+    }
+  }
+
+  function kindSwitches(known: Alert[]): HTMLElement {
+    const box = make('div')
+    box.className = 'kinds'
+    for (const { kind, name, color } of ALERT_KINDS) {
+      const count = known.filter((a) => a.kind === kind).length
+      const label = make('label')
+      const input = make('input', '', `kind-${kind}`)
+      input.type = 'checkbox'
+      input.checked = !hidden.has(kind)
+      input.addEventListener('change', () => { input.checked ? hidden.delete(kind) : hidden.add(kind); update() })
+      const swatch = make('i')
+      swatch.style.background = color
+      label.append(input, swatch, make('span', name), make('b', agoMs !== null ? String(count) : ''))
+      box.append(label)
+    }
+    return box
+  }
+
+  function list(visible: Alert[]): HTMLElement {
+    if (visible.length === 0) {
+      const none = make('p', agoMs !== null ? 'None of the kinds you chose right now.' : 'Warnings have not loaded yet.', 'alerts-none')
+      return none
+    }
+    const items = make('ul')
+    for (const a of visible) {
+      const item = make('button', '', 'alert-item')
+      item.style.setProperty('--kind', colorOf(a.kind))
+      item.dataset['key'] = a.event
+      item.append(make('strong', a.title), make('span', a.area), make('small', endsText(a)))
+      if (a.rings.length === 0) item.append(make('small', NO_OUTLINE))
+      item.addEventListener('click', () => { pick([a]); goTo(a) })
+      const row = make('li')
+      row.append(item)
+      items.append(row)
+    }
+    return items
+  }
+
+  function describe(a: Alert, updated: boolean): HTMLElement {
+    const box = make('article', '', 'alert')
+    box.style.setProperty('--kind', colorOf(a.kind))
+    const ends = make('p')
+    ends.className = 'ends'
+    const line = () => {
+      const text = [endsText(a), maybeOver(a) ? '' : left(a.endsMs, nowMs())].filter(Boolean).join(', ')
+      if (ends.textContent !== text) ends.textContent = text
+    }
+    line()
+    endLines.push(line)
+    box.append(make('h3', a.title), ends)
+    if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs)}`))
+    box.append(make('p', a.area))
+    if (a.rings.length === 0) box.append(make('p', NO_OUTLINE))
+    if (a.facts.length > 0) {
+      const facts = make('ul')
+      facts.append(...a.facts.map((f) => make('li', f)))
+      box.append(facts)
+    }
+    if (a.instruction) box.append(make('h4', 'What to do'), make('p', a.instruction))
+    if (a.text) box.append(make('h4', 'Full text'), make('p', a.text))
+    box.append(make('small', `${a.sender}, sent ${when(a.sentMs, nowMs())}`))
+    return box
+  }
+
+  function show(open: boolean): void {
+    if (open) opened()
+    else if (panel.contains(document.activeElement)) button.focus() // Else the keyboard loses its place.
+    panel.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
+    built = ''
+    if (!open) picked = []
+    ended = []
+    update()
+    panel.scrollTop = 0 // Has no effect while it is hidden.
+  }
+  /** Opens these warnings, the first one being the outline to stress. */
+  function pick(alerts: Alert[]): void {
+    picked = alerts.map((alert) => ({ alert, updated: false }))
+    show(true)
+  }
+
+  button.addEventListener('click', () => show(panel.hidden === true))
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open], :popover-open')) show(false)
+  })
+  setInterval(update, 5000)
+  update()
+
+  return {
+    pick, shown,
+    setPast(on: boolean): void {
+      if (on === past) return
+      past = on
+      update()
+    },
+    close: () => { if (!panel.hidden) show(false) },
+    receive(status: AlertStatus): void {
+      time = new SteadyTime(status.nowMs)
+      sure = new SteadyTime(status.atLeastMs)
+      agoMs = status.agoMs
+      if (JSON.stringify(status.alerts) !== JSON.stringify(all)) {
+        all = status.alerts
+        drawn = '' // An update may keep its id but change its outline.
+      }
+      update()
+    },
+  }
+}

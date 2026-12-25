@@ -1,0 +1,216 @@
+import { expect, test, type Page } from '@playwright/test'
+import { colorAt, PALETTES } from '../src/core/colors'
+import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
+import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, scanInfo, sendStatus, type FakeScan, tiltTo } from './fake'
+import { pixelOf } from './launch'
+
+const HOT = colorAt(PALETTES.REF, 72)
+const hot: FakeScan = { code: 210 }
+const MILD = colorAt(PALETTES.REF, 25)
+const at = (site: { id: string }, scan: FakeScan) => ({ sites: [KTLX, KVNX, PAEC], last: site.id, scans: { [site.id]: scan } })
+const ready = { waitFor: 'made-KTLX|REF|0' }
+const readout = async (page: Page) => {
+  await expect(page.getByTestId('readout')).toContainText(' mi at ')
+  return page.getByTestId('readout').innerText()
+}
+const place = (text: string) => {
+  const [, miles, deg] = /([\d.]+) mi at (\d+)°/.exec(text)!
+  return { miles: Number(miles), deg: Number(deg) }
+}
+
+test('distance, bearing and scan time are right', async () => {
+  const { app, page } = await openFake(at(KTLX, { ...hot, minutesOld: 25 }), ready)
+  const box = (await page.locator('#map').boundingBox())!
+  const [dx, dy] = [140, -90]
+  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+  const world = 512 * 2 ** 7
+  const lon = KTLX.lon + (dx / world) * 360
+  const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
+  const true_ = rangeAzimuth(KTLX, { lat, lon })
+  const said = place(await readout(page))
+  expect(Math.abs(said.miles - slantRangeKm(true_.rangeKm, 0.5, KTLX.elevM / 1000) / 1.609344)).toBeLessThan(0.6)
+  expect(Math.abs(said.deg - true_.azimuthDeg)).toBeLessThan(1.5)
+  // The clock on the bar is local time, and it is the scan's time, not the time now.
+  const shown = await page.getByTestId('scan-time').innerText()
+  const expected = await page.evaluate(() => [0, 1].map((s) => new Date(Date.now() - 25 * 60_000 - s * 60_000)
+    .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
+  expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.replace(/:\d\d [AP]M$/, ''))
+  await app.close()
+})
+
+test('the readout stays right while the map is dragged', async () => {
+  const { app, page } = await openFake(at(KTLX, hot), ready)
+  const box = (await page.locator('#map').boundingBox())!
+  const [x, y] = [box.x + box.width / 2 + 50, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  const before = place(await readout(page))
+  await page.mouse.down()
+  await page.mouse.move(x + 200, y, { steps: 10 })
+  await page.waitForTimeout(300) // Long enough that letting go does not make it glide.
+  const during = place(await readout(page))
+  await page.mouse.up()
+  await page.waitForTimeout(600)
+  const after = place(await readout(page))
+  for (const now of [during, after]) {
+    expect(Math.abs(now.miles - before.miles)).toBeLessThan(2) // The same ground is under the cursor.
+    expect(Math.abs(now.deg - before.deg)).toBeLessThan(6)
+  }
+  await app.close()
+})
+
+test('the age keeps counting when nothing new arrives', async () => {
+  const { app, page } = await openFake(at(KTLX, { ...hot, minutesOld: 9.9 }), ready)
+  await expect(page.getByTestId('scan-age')).toHaveText('9 min old')
+  await expect(page.getByTestId('scan-age')).toHaveText('10 min old', { timeout: 15_000 })
+  await expect(page.getByTestId('scan-age')).toHaveAttribute('data-level', 'aging')
+  await app.close()
+})
+
+test('an old scan never looks fresh when the PC clock is moved', async () => {
+  const { app, page } = await openFake(at(KTLX, { ...hot, minutesOld: 65.4 }), ready)
+  await expect(page.getByTestId('scan-age')).toHaveText('STALE: 1 h 5 min old')
+  await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() - 3_600_000 })
+  await page.waitForTimeout(6000) // The age is worked out again every 5 seconds.
+  await expect(page.getByTestId('scan-age')).toHaveText('STALE: 1 h 5 min old')
+  await app.close()
+})
+
+test('problems are shown in full, at every window size', async () => {
+  const site = { ...KTLX, name: 'Eureka (Bunker Hill)' }
+  const { app, page } = await openFake({ ...at(KTLX, { code: 9, scale: 2, offset: 129, minutesOld: 25, antennaM: 5000 }), sites: [site] }, ready)
+  const problem = 'The newest scan is damaged or incomplete. Showing the one before it.'
+  await sendStatus(app, { site: 'KTLX', problem, scan: { ...scanInfo('KTLX'), id: 'made-KTLX' } })
+  await pick(page, 'VEL')
+  await page.locator('body[data-drawn="made-KTLX|VEL|0"]').waitFor()
+  for (const [width, height] of [[1440, 900], [1280, 800], [900, 600]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size.width, size.height), { width, height })
+    await page.waitForTimeout(400)
+    const box = (await page.locator('#map').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2 + 30)
+    await expect(page.getByTestId('notice')).toHaveText(problem)
+    await expect(page.getByTestId('readout')).toContainText('ft MSL')
+    const wrong = await page.evaluate(() => {
+      const parts = ['notice', 'scan-age', 'readout', 'legend-low', 'legend-high', 'legend-bar'].map((id) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!)
+      const cut = parts.filter((p) => { const r = p.getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > innerWidth || p.scrollWidth > p.clientWidth + 1 && p.clientWidth > 0 })
+      const bar = document.querySelector('#status')!
+      const [a, b] = ['#experimental', '.maplibregl-ctrl-attrib'].map((s) => document.querySelector(s)!.getBoundingClientRect())
+      const covered = a!.right > b!.left && a!.bottom > b!.top && a!.top < b!.bottom
+      return { cut: cut.map((p) => p.dataset['testid']), barOverflow: bar.scrollWidth - bar.clientWidth, covered }
+    })
+    expect({ width, ...wrong }).toEqual({ width, cut: [], barOverflow: 0, covered: false })
+  }
+  await app.close()
+})
+
+test('a new site starts empty, without the old scan time, age or reading', async () => {
+  const { app, page } = await openFake({ ...at(KTLX, hot), scans: { KTLX: hot, KVNX: { ...hot, silent: true } } }, ready)
+  const box = (await page.locator('#map').boundingBox())!
+  const p = pixelOf(KVNX.lon, KVNX.lat, { center: [KTLX.lon, KTLX.lat], zoom: 7 }, box.width, box.height)
+  await page.mouse.move(box.x + p.x, box.y + p.y)
+  await expect(page.getByTestId('readout')).toContainText('dBZ')
+  await page.mouse.click(box.x + p.x, box.y + p.y)
+  await expect(page.getByTestId('site-id')).toHaveText('KVNX')
+  for (const id of ['scan-time', 'scan-age', 'readout']) await expect(page.getByTestId(id)).toHaveText('')
+  // The chosen site is marked.
+  await expect.poll(async () => (await pixelsOf(app, page, [255, 255, 255])).pixels.filter(([x, y]) => Math.hypot(x - p.x, y - p.y) < 12).length).toBeGreaterThan(15)
+  await app.close()
+})
+
+test('a newer scan of the same site replaces the old one', async () => {
+  const { app, page } = await openFake(at(KTLX, hot), ready)
+  await app.evaluate(() => Object.assign((globalThis as any).feed.scans, { 'KTLX-newer': { code: 116 } }))
+  await sendStatus(app, { site: 'KTLX', scan: { ...scanInfo('KTLX'), id: 'made-KTLX-newer' } })
+  await page.locator('body[data-drawn="made-KTLX-newer|REF|0"]').waitFor()
+  expect(await countOf(app, page, MILD)).toBeGreaterThan(50_000)
+  expect(await countOf(app, page, HOT)).toBe(0)
+  await app.close()
+})
+
+test('buttons, keys and legend name what is drawn', async () => {
+  const { app, page } = await openFake(at(KTLX, hot), ready)
+  await page.keyboard.press('2')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await tiltTo(page, 1)
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|1"]').waitFor()
+  expect(await page.locator('#tilts button').allInnerTexts()).toEqual(['0.5°', '1.5°'])
+  expect(await page.locator('#tilts [aria-pressed="true"]').allInnerTexts()).toEqual(['1.5°'])
+  expect(await page.locator('#product-list [aria-pressed="true"] > span').allInnerTexts()).toEqual(['Velocity'])
+  const ends = await page.getByTestId('legend-bar').evaluate((c: HTMLCanvasElement) =>
+    [0, c.width - 1].map((x) => [...c.getContext('2d')!.getImageData(x, 0, 1, 1).data.slice(0, 3)]))
+  expect(ends).toEqual([[...colorAt(PALETTES.CLEAN, -60)], [...colorAt(PALETTES.CLEAN, 60)]])
+  await app.close()
+})
+
+test('the far northern edge of an Alaskan sweep is drawn', async () => {
+  const rows = [...Array.from({ length: 10 }, (_, i) => i), ...Array.from({ length: 10 }, (_, i) => 350 + i)]
+  const gates = Array.from({ length: 60 }, (_, i) => 1770 + i)
+  const { app, page } = await openFake(at(PAEC, { ...hot, gates: 1832, lit: { rows, gates } }), { waitFor: 'made-PAEC|REF|0' })
+  await page.locator('#view canvas').focus()
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('-'); await page.waitForTimeout(450) }
+  await expect.poll(async () => (await pixelsOf(app, page, HOT)).pixels.length).toBeGreaterThan(200)
+  await app.close()
+})
+
+test('losing the graphics context before the radar list arrives does no harm', async () => {
+  const { app, page } = await openFake({ sites: [], last: null, scans: {} })
+  await app.evaluate((_electron, feed) => Object.assign((globalThis as any).feed, feed), { ...at(KTLX, hot), sitesFail: 1 })
+  await page.reload()
+  await expect(page.getByTestId('notice')).toContainText(/list of radars/i)
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#view canvas')!.getContext('webgl2')!
+    ;(globalThis as any).loss = gl.getExtension('WEBGL_lose_context')
+    ;(globalThis as any).loss.loseContext()
+  })
+  await expect(page.getByTestId('map-notice')).toContainText(/graphics/i)
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await expect(page.getByTestId('site-id')).toHaveText('KTLX')
+  await page.evaluate(() => (globalThis as any).loss.restoreContext())
+  await expect(page.getByTestId('map-notice')).toBeHidden()
+  await expect.poll(() => countOf(app, page, HOT)).toBeGreaterThan(50_000)
+  await changeFeed(app, 'KTLX', { code: 116 })
+  await tiltTo(page, 1)
+  await expect.poll(() => countOf(app, page, MILD)).toBeGreaterThan(50_000)
+  await app.close()
+})
+
+test('a click near radars picks the nearest one, also past the date line', async () => {
+  const west = { ...KTLX, id: 'KAAA', lat: 36.25, lon: -86.56 }
+  const east = { ...KTLX, id: 'KBBB', lat: 36.74, lon: -87.28 }
+  const far = { ...PAEC, id: 'PZZZ', lat: 45, lon: 178 }
+  const { app, page } = await openFake({ sites: [west, east, far], last: null, scans: {} })
+  const box = (await page.locator('#map').boundingBox())!
+  const click = async (lon: number, lat: number, view: { center: [number, number]; zoom: number }, dx = 0, dy = 0) => {
+    const p = pixelOf(lon, lat, view, box.width, box.height)
+    await page.mouse.click(box.x + p.x + dx, box.y + p.y + dy)
+  }
+  // Out to zoom 3, where the first two are about 10 pixels apart.
+  const { HOME_VIEW } = await import('../src/shared/view')
+  await page.locator('#view canvas').focus()
+  const steps = Math.ceil(HOME_VIEW.zoom - 3)
+  for (let i = 0; i < steps; i++) { await page.keyboard.press('-'); await page.waitForTimeout(450) }
+  const view = { center: HOME_VIEW.center as [number, number], zoom: 3 }
+  await click(east.lon, east.lat, view, -8, -2) // Near, not on it.
+  await expect(page.getByTestId('site-id')).toHaveText('KBBB')
+  await expect(page.locator('#view canvas')).toBeVisible()
+  await page.waitForTimeout(2500) // It zooms in on the first pick.
+  await expect.poll(() => countOf(app, page, [0xc3, 0xce, 0xd3])).toBeGreaterThan(10) // Radar names are drawn.
+  const close = { center: [east.lon, east.lat] as [number, number], zoom: 7 }
+  await click(west.lon, west.lat, close, 3, -2) // Lands only if the map really moved to zoom 7.
+  await expect(page.getByTestId('site-id')).toHaveText('KAAA')
+  await app.close()
+})
+
+test('leaving the map clears the reading, and the legend and notices never block it', async () => {
+  const { app, page } = await openFake(at(KTLX, { ...hot, gates: 1840, minutesOld: 25 }), ready) // Reaches the corner.
+  const legend = (await page.locator('.legend').boundingBox())!
+  await page.mouse.move(legend.x + 20, legend.y + 8)
+  await expect(page.getByTestId('readout')).toContainText('dBZ')
+  await page.getByTestId('product-open').hover()
+  await expect(page.getByTestId('readout')).toHaveText('')
+  expect(await page.getByTestId('scan-age').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(238, 99, 82)')
+  await page.keyboard.press(']')
+  await page.locator('body[data-drawn="made-KTLX|REF|1"]').waitFor()
+  await page.keyboard.press('[')
+  await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
+  await app.close()
+})

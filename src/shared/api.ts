@@ -1,0 +1,140 @@
+import type { Alert } from '../core/alerts'
+import type { Motion } from '../core/products/motion'
+import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
+import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
+import type { Asked, Grid, Moment, MomentSweep, Product } from '../core/types'
+
+export interface Site {
+  id: string
+  name: string
+  lat: number
+  lon: number
+  /** Metres above sea level, as listed by the NWS. */
+  elevM: number
+}
+
+export interface TiltInfo {
+  elevationDeg: number
+  moments: Moment[]
+  /** See `Tilt.far`. */
+  far?: true
+}
+
+export interface ScanInfo {
+  site: string
+  /** Changes with every new scan, and with every circle that a scan still being made gains. */
+  id: string
+  tilts: TiltInfo[]
+  startMs: number
+  /** The radar is still making this scan. What it has not reached yet is from the scan before. */
+  live?: true
+  /** Antenna height above sea level in metres, from the scan itself. */
+  antennaM?: number
+}
+
+export interface RadarStatus {
+  site: string
+  /** The newest good scan, kept when a later one fails. */
+  scan: ScanInfo | null
+  loading: boolean
+  problem: string | null
+  /** The feed's time when this was sent. The PC's clock may be wrong. */
+  nowMs: number
+}
+
+export interface FrameInfo {
+  id: string
+  startMs: number
+}
+
+/** One picture for the map. */
+export type Picture = { sweep: MomentSweep; antennaM?: number } | { grid: Grid }
+/** `none` says why there is no picture, in words for the user. */
+export type Answer = { picture: Picture } | { none: string }
+
+export interface ViewSettings {
+  /** Everyday words and fewer products. */
+  simple: boolean
+  panes: 1 | 2 | 4 | 8
+  /** One per pane, also for panes that are not shown now. */
+  products: Product[]
+  /** Drawn beneath the radar on every map. */
+  satellite: SatelliteBand | null
+  lightning: boolean
+}
+/** A picture of a past scan. Null when that scan has none, with the reason in `none` where it is known. When not `final`, a better one can still come, so it has to be asked for again. */
+export interface FrameAnswer { picture: Picture | null; final: boolean; none?: string }
+
+/** `newestMs` is when the newest lightning file that can be read ends, or null when there was none. No file is not the same as no lightning. */
+export interface FlashAnswer { flashes: Flash[]; newestMs: number | null }
+/** `none` says why, in words for the user. */
+export type SkyAnswer = { image: SatelliteImage } | { none: string }
+
+export interface AlertStatus {
+  /** Most urgent first. */
+  alerts: Alert[]
+  /** How long ago the list was received, or null when it never was. */
+  agoMs: number | null
+  /** The time now. After a change of the PC's clock it can be too late, never too early. */
+  nowMs: number
+  /** The time that has surely been reached, for deciding which warnings are over. */
+  atLeastMs: number
+}
+
+export interface Storm {
+  id: string
+  /** Rotation that belongs to none of the storms the radar tracks. */
+  alone?: true
+  lat: number
+  lon: number
+  /** Null when the radar gives none, as for a new storm. */
+  movement: Movement | null
+  forecast: { minutes: number; lat: number; lon: number }[]
+  details: TableRow | null
+}
+export type Rotation = Omit<RotationRow, 'azDeg' | 'km'> & { lat: number; lon: number }
+
+export interface StormStatus {
+  site: string
+  /** Nothing has arrived yet, so nothing is known. */
+  loading: boolean
+  /** When the scan began. Null when the radar reports no storms. */
+  timeMs: number | null
+  /** Whether details were loaded. The radar gives them for the 32 strongest storms only. */
+  detailed: boolean
+  storms: Storm[]
+  rotations: Rotation[]
+  /** The time now, by the checked clock. */
+  nowMs: number
+  problem: string | null
+}
+
+/** Everything the page is allowed to ask the main process for. */
+export interface HooklineApi {
+  listSites(): Promise<Site[]>
+  lastSite(): Promise<string | null>
+  /** Whether "I understand" was pressed on this computer before. */
+  disclaimerAccepted(): Promise<boolean>
+  acceptDisclaimer(): Promise<void>
+  selectSite(id: string): Promise<void>
+  /** What was saved last. Null when nothing was, or when it is damaged. */
+  loadView(): Promise<ViewSettings | null>
+  saveView(view: ViewSettings): Promise<void>
+  /** Null when that scan is no longer held. Rejects when trying again may help. */
+  getProduct(scanId: string, tilt: number, product: Asked): Promise<Answer | null>
+  /** The last scans of the chosen site, oldest first. Empty until its newest scan has loaded. */
+  listFrames(count: number): Promise<FrameInfo[]>
+  /** Rejects when trying again may help. */
+  getFrame(id: string, product: Asked, elevationDeg: number, far: boolean): Promise<FrameAnswer>
+  /** The storms' average movement at the time of a past scan of the chosen site. Null when the radar gave none then. Rejects when trying again may help. */
+  getMotion(id: string): Promise<Motion | null>
+  /** The satellite picture around a site: the newest, or the one nearest to a past time. Rejects when trying again may help, and when `site` is not the chosen one. */
+  getSatellite(site: string, band: SatelliteBand, atMs: number | null): Promise<SkyAnswer>
+  /** Lightning of the 15 minutes before that. Null when the satellites do not look for it there. */
+  getFlashes(site: string, atMs: number | null): Promise<FlashAnswer | null>
+  /** Starts reporting warnings through `onAlerts`. */
+  watchAlerts(): Promise<void>
+  onAlerts(listener: (status: AlertStatus) => void): () => void
+  onStorms(listener: (status: StormStatus) => void): () => void
+  onStatus(listener: (status: RadarStatus) => void): () => void
+}

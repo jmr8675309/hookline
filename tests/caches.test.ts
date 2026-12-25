@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { limiter } from '../src/main/limiter'
+import { SizedCache } from '../src/main/sized-cache'
+
+describe('SizedCache', () => {
+  const cache = () => new SizedCache<string>(10, (s) => s.length)
+  it('drops what was used longest ago', () => {
+    const c = cache()
+    c.set('a', '1234')
+    c.set('b', '1234')
+    c.get('a')
+    c.set('c', '1234')
+    expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual(['1234', undefined, '1234'])
+  })
+  it('counts a replaced value once, and keeps a new one that is too large', () => {
+    const c = cache()
+    for (let i = 0; i < 5; i++) c.set('a', '123456')
+    c.set('b', '1234')
+    expect(c.get('a')).toBe('123456')
+    c.set('c', '123456789012')
+    expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual([undefined, undefined, '123456789012'])
+  })
+})
+
+describe('limiter', () => {
+  it('runs only so many at once, all of them in the end, also after a failure', async () => {
+    const turn = limiter(2)
+    let [running, most] = [0, 0]
+    const run = (n: number) => turn(async () => {
+      most = Math.max(most, ++running)
+      await new Promise((done) => setTimeout(done, 1))
+      running--
+      if (n === 1) throw new Error('failed')
+      return n
+    }).catch(() => -1)
+    expect(await Promise.all([0, 1, 2, 3, 4, 5].map(run))).toEqual([0, -1, 2, 3, 4, 5])
+    expect(most).toBe(2)
+    expect(await Promise.all([6, 7, 8].map(run))).toEqual([6, 7, 8])
+    expect(most).toBe(2)
+  })
+})

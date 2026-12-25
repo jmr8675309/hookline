@@ -1,0 +1,37 @@
+/** Keeps values up to a total size. What was used longest ago goes first. */
+export class SizedCache<T> {
+  private readonly held = new Map<string, { value: T; bytes: number }>()
+  private bytes = 0
+
+  constructor(private readonly maxBytes: number, private readonly sizeOf: (value: T) => number) {}
+
+  get(name: string): T | undefined {
+    const entry = this.held.get(name)
+    if (!entry) return undefined
+    this.held.delete(name) // Moves it to the end.
+    this.held.set(name, entry)
+    return entry.value
+  }
+
+  /** The value itself always stays, however large it is. */
+  set(name: string, value: T): void {
+    this.drop(name)
+    const bytes = this.sizeOf(value)
+    this.held.set(name, { value, bytes })
+    this.bytes += bytes
+    for (const old of this.held.keys()) {
+      if (this.bytes <= this.maxBytes || old === name) break
+      this.drop(old)
+    }
+  }
+
+  clear(): void {
+    this.held.clear()
+    this.bytes = 0
+  }
+
+  private drop(name: string): void {
+    this.bytes -= this.held.get(name)?.bytes ?? 0
+    this.held.delete(name)
+  }
+}

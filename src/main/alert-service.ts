@@ -1,0 +1,82 @@
+import { ALERT_EVENTS, parseAlerts, type Alert } from '../core/alerts'
+import { PC_CLOCKS, SteadyTime, type Clocks } from '../core/steady-time'
+import type { AlertStatus } from '../shared/api'
+import { headerTimeMs } from './clock'
+
+const ADDRESS = `https://api.weather.gov/alerts/active?status=actual&event=${ALERT_EVENTS.map(encodeURIComponent).join(',')}`
+const CHECK_MS = 30_000
+const TIMEOUT_MS = 20_000
+
+export interface AlertDeps {
+  fetch: typeof globalThis.fetch
+  clocks?: Clocks
+  emit(status: AlertStatus): void
+  after(ms: number, run: () => void): () => void
+}
+
+/** Keeps the active warnings of the whole country up to date. */
+export class AlertService {
+  private alerts: Alert[] = []
+  /**
+   * Runs from the last good reply, and starts at that reply's own Date. The PC's clock
+   * could hide warnings that still count.
+   */
+  private since: SteadyTime | null = null
+  private readonly clocks: Clocks
+  /** Of the check that is running or planned. Null when stopped. */
+  private abort: AbortController | null = null
+  private cancelWait = () => {}
+
+  constructor(private readonly deps: AlertDeps) {
+    this.clocks = deps.clocks ?? PC_CLOCKS
+  }
+
+  /** Also for a page that has reloaded: it gets what is known, then a fresh check. */
+  start(): void {
+    this.tell()
+    this.restart()
+  }
+
+  /** Checks now. A check from before the PC slept may never be answered, so it is dropped. */
+  refresh(): void {
+    if (this.abort) this.restart()
+  }
+
+  private restart(): void {
+    this.stop()
+    this.abort = new AbortController()
+    void this.check(this.abort.signal)
+  }
+
+  stop(): void {
+    this.abort?.abort()
+    this.abort = null
+    this.cancelWait()
+  }
+
+  private tell(): void {
+    const [nowMs, atLeastMs] = this.since ? [this.since.now(), this.since.atLeast()] : [this.clocks.wall(), this.clocks.wall()]
+    this.deps.emit({ alerts: this.alerts, agoMs: this.since?.elapsed() ?? null, nowMs, atLeastMs })
+  }
+
+  private async check(signal: AbortSignal): Promise<void> {
+    try {
+      const res = await this.deps.fetch(ADDRESS, {
+        headers: { 'user-agent': 'hookline', accept: 'application/geo+json' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        redirect: 'error',
+      })
+      if (!res.ok) throw new Error(`Warnings: HTTP ${res.status}`)
+      const date = res.headers.get('date')
+      const alerts = parseAlerts(await res.json())
+      if (signal.aborted) return
+      this.alerts = alerts
+      this.since = new SteadyTime(headerTimeMs(date) ?? this.clocks.wall(), this.clocks)
+    } catch (error) {
+      if (!signal.aborted) console.warn('Checking warnings failed:', error)
+    }
+    if (signal.aborted) return
+    this.tell() // Also after a failure: the page shows how old its warnings are.
+    this.cancelWait = this.deps.after(CHECK_MS, () => void this.check(signal))
+  }
+}

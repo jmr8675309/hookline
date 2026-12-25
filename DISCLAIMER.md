@@ -1,0 +1,3 @@
+# Disclaimer
+
+This software is experimental and is provided for educational and informational purposes only. It is not an official source of weather information and is not affiliated with or endorsed by NOAA or the National Weather Service. Radar data and calculated products may be wrong, delayed, incomplete or unavailable. Do not rely on this software to protect life or property, or to make storm chasing, travel or shelter decisions. Always follow official National Weather Service warnings and local emergency officials. You use this software at your own risk. To the fullest extent allowed by law, the authors and all contributors are not liable for any injury, death, damage or loss resulting from its use, or from any decision based on it.

@@ -1,0 +1,321 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { lstat, mkdir, open, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { HttpError, listKeys, request, type FeedOptions, type ListOptions } from './bucket'
+
+const BUCKET = 'https://unidata-nexrad-level2.s3.amazonaws.com/'
+
+const SITE = /^[A-Z]{4}$/
+/** 2026/12/24/KTLX/KTLX20261224_195022_V06. The `_MDM` companions do not match. */
+const SCAN_KEY = /^(\d{4})\/(\d{2})\/(\d{2})\/([A-Z]{4})\/(\4\1\2\3_\d{6}_V\d{2})$/
+
+const DAY_MS = 86_400_000
+const SCAN_TIMEOUT_MS = 60_000
+export const MAX_CACHE_BYTES = 2_000_000_000
+/** One connection to the bucket can be slow, so large scans arrive in pieces. */
+const FIRST_PIECE_BYTES = 512 * 1024
+const CONNECTIONS = 6
+/** Far above any real scan, so a bad size cannot ask for endless memory. */
+const MAX_SCAN_BYTES = 200_000_000
+
+/** The file arrived, but it is not a scan. Asking for it again will not help. */
+export class BadScanError extends Error {
+  override name = 'BadScanError'
+}
+
+export interface LatestKeyOptions extends ListOptions {
+  /** Look only at scans older than this key. */
+  before?: string
+  /** How many days to look through, newest first. Two when left out. */
+  days?: number
+}
+
+export interface FetchScanOptions extends FeedOptions {
+  /** Where to keep downloaded scans. Nothing is cached when this is left out. */
+  cacheDir?: string
+  maxCacheBytes?: number
+  /** Stamps cached scans, which decides the order they are removed in. */
+  clock?: () => number
+  /** Called when the cache fails. The scan itself is still returned. */
+  onCacheProblem?: (message: string) => void
+}
+
+/** The newest scan of today (UTC), else of yesterday, and so on for `days` days, else null. */
+export async function latestKey(
+  site: string,
+  now: Date | number,
+  options: LatestKeyOptions = {}
+): Promise<string | null> {
+  if (!SITE.test(site)) throw new Error(`Invalid radar site: ${JSON.stringify(site)}`)
+  const nowMs = Number(now)
+  const { before, days = 2 } = options
+  for (let back = 0; back < days; back++) {
+    const day = new Date(nowMs - back * DAY_MS).toISOString().slice(0, 10).replaceAll('-', '/')
+    const prefix = `${day}/${site}/`
+    if (before !== undefined && prefix > before) continue // All of that day is newer.
+    let newest: string | null = null
+    // Within one day and site, text order is time order.
+    for (const key of await listKeys(BUCKET, prefix, options)) {
+      if (before !== undefined && key >= before) continue
+      if (key.startsWith(prefix) && SCAN_KEY.test(key) && (newest === null || key > newest)) newest = key
+    }
+    if (newest !== null) return newest
+  }
+  return null
+}
+
+/** The last `count` scans up to and including `newest`, oldest first, from at most three days. */
+export async function keysUpTo(newest: string, count: number, options: FeedOptions = {}): Promise<string[]> {
+  const site = SCAN_KEY.exec(newest)?.[4]
+  if (!site) throw new Error(`Invalid scan key: ${JSON.stringify(newest)}`)
+  let found: string[] = []
+  for (let back = 0; back < 3 && found.length < count; back++) {
+    const day = new Date(scanTimeMs(newest) - back * DAY_MS).toISOString().slice(0, 10).replaceAll('-', '/')
+    const prefix = `${day}/${site}/`
+    const keys = await listKeys(BUCKET, prefix, options)
+    found = [...keys.filter((key) => key.startsWith(prefix) && SCAN_KEY.test(key) && key <= newest).sort(), ...found]
+  }
+  return found.slice(-count)
+}
+
+/** When a scan started, from its name. */
+export function scanTimeMs(key: string): number {
+  const time = /(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_V\d{2}$/.exec(key)
+  if (!time) throw new Error(`Invalid scan key: ${JSON.stringify(key)}`)
+  const [year, month, day, hour, minute, second] = time.slice(1).map(Number) as [number, number, number, number, number, number]
+  return Date.UTC(year, month - 1, day, hour, minute, second)
+}
+
+/** The bytes of one scan, from the cache folder when it is there. */
+export async function fetchScan(key: string, options: FetchScanOptions = {}): Promise<Uint8Array> {
+  if (!SCAN_KEY.test(key)) throw new Error(`Invalid scan key: ${JSON.stringify(key)}`)
+  options.signal?.throwIfAborted()
+  const { cacheDir } = options
+  if (cacheDir !== undefined) {
+    const cached = await readCached(resolve(cacheDir), key)
+    options.signal?.throwIfAborted()
+    if (cached) return cached
+  }
+  const scan = await download(new URL(key, BUCKET), options)
+  if (cacheDir !== undefined) {
+    await saveToCache(resolve(cacheDir), key, scan, options)
+    options.signal?.throwIfAborted()
+  }
+  return scan
+}
+
+// --- Requests ---
+
+/** The first piece tells us the size. The rest then arrives over several connections. */
+async function download(url: URL, options: FeedOptions): Promise<Uint8Array> {
+  type First = { whole: Uint8Array } | { total: number; etag: string | null; bytes: Uint8Array }
+  const first = await request<First>(url, SCAN_TIMEOUT_MS, options, async (response) => {
+    if (response.status !== 206) return { whole: await readScanBody(response) }
+    const total = Number(/\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1])
+    if (!(total > 0 && total <= MAX_SCAN_BYTES)) throw new Error('Scan download has no usable size')
+    const etag = response.headers.get('etag')
+    return { total, etag, bytes: await readPiece(response, 0, Math.min(FIRST_PIECE_BYTES, total)) }
+  }, { Range: `bytes=0-${FIRST_PIECE_BYTES - 1}` }).catch((error: unknown) => {
+    // An empty file has no first byte to send.
+    throw error instanceof HttpError && error.status === 416 ? new BadScanError('The scan file is empty') : error
+  })
+  if ('whole' in first) return first.whole
+  checkScanStart(first.bytes)
+
+  const scan = new Uint8Array(first.total)
+  scan.set(first.bytes)
+  const left = first.total - first.bytes.length
+  const step = Math.max(1, Math.ceil(left / CONNECTIONS))
+  const starts = Array.from({ length: Math.ceil(left / step) }, (_, i) => first.bytes.length + i * step)
+  // If one piece fails, stop the others too.
+  const failed = new AbortController()
+  const signal = options.signal ? AbortSignal.any([options.signal, failed.signal]) : failed.signal
+  await Promise.all(
+    starts.map(async (start) => {
+      const end = Math.min(start + step, first.total)
+      const headers: Record<string, string> = { Range: `bytes=${start}-${end - 1}` }
+      if (first.etag) headers['If-Match'] = first.etag // Refuses pieces of a changed file.
+      try {
+        const read = (response: Response) => readPiece(response, start, end, first.total)
+        scan.set(await request(url, SCAN_TIMEOUT_MS, { ...options, signal }, read, headers), start)
+      } catch (error) {
+        failed.abort(error)
+        throw error
+      }
+    })
+  )
+  return scan
+}
+
+async function readPiece(response: Response, start: number, end: number, total?: number): Promise<Uint8Array> {
+  const placed = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
+  const rightPlace = placed && Number(placed[1]) === start && Number(placed[2]) === end - 1
+  if (response.status !== 206 || !rightPlace || (total !== undefined && Number(placed[3]) !== total)) {
+    await response.body?.cancel()
+    throw new Error('Scan download returned the wrong piece')
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.length !== end - start) throw new Error(`Scan download stopped early: ${bytes.length} of ${end - start} bytes`)
+  return bytes
+}
+
+function checkScanStart(scan: Uint8Array): void {
+  if (String.fromCharCode(...scan.subarray(0, 4)) !== 'AR2V') throw new BadScanError('Downloaded file is not a Level 2 scan')
+}
+
+async function readScanBody(response: Response): Promise<Uint8Array> {
+  const expected = Number(response.headers.get('content-length') ?? NaN)
+  if (expected === 0) throw new BadScanError('The scan file is empty')
+  if (!(expected > 0 && expected <= MAX_SCAN_BYTES) || response.headers.has('content-encoding')) {
+    await response.body?.cancel()
+    throw new Error('Scan download does not give a usable length')
+  }
+  const scan = new Uint8Array(await response.arrayBuffer())
+  if (scan.length !== expected) {
+    throw new Error(`Scan download stopped early: ${scan.length} of ${expected} bytes`)
+  }
+  checkScanStart(scan)
+  return scan
+}
+
+// --- Cache ---
+//
+// Each cached file starts with one line saying that this cache wrote it, when,
+// and for which key. Only files carrying that line under the matching name are
+// ever counted, replaced or deleted, so a stray file in the folder is safe.
+
+const MARKER = 'hookline-level2-cache'
+const MARKER_LINE = new RegExp(`^${MARKER} 1 (\\d+) (\\d+) ([0-9a-f]{64}) (\\S+)\n`)
+const MARKER_MAX_BYTES = 256
+const CACHE_NAME = /^([A-Z]{4}\d{8}_\d{6}_V\d{2}\.scan)(\.[0-9a-f-]{36}\.tmp)?$/
+/** Older part-written files were left by a crash, not by a write in progress. */
+const ABANDONED_MS = 3_600_000
+
+interface OwnedFile {
+  path: string
+  savedMs: number
+  bytes: number
+  partial: boolean
+}
+
+interface Marker {
+  savedMs: number
+  scanBytes: number
+  sha256: string
+  key: string
+  /** Where the scan starts in the file. */
+  end: number
+}
+
+const cacheName = (key: string) => `${key.slice(key.lastIndexOf('/') + 1)}.scan`
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+
+function parseMarker(start: Buffer): Marker | null {
+  const match = MARKER_LINE.exec(start.toString('latin1', 0, MARKER_MAX_BYTES))
+  if (!match) return null
+  const [line, savedMs, scanBytes, hash, key] = match as unknown as [string, string, string, string, string]
+  return { savedMs: Number(savedMs), scanBytes: Number(scanBytes), sha256: hash, key, end: line.length }
+}
+
+/** The cached scan, or null if it is absent or damaged. */
+async function readCached(dir: string, key: string): Promise<Uint8Array | null> {
+  let file: Buffer
+  try {
+    file = await readFile(join(dir, cacheName(key)))
+  } catch {
+    return null // Not cached or not readable: download it.
+  }
+  const marker = parseMarker(file)
+  if (!marker || marker.key !== key) return null
+  // A copy, because small Buffers share memory that must not leave this module.
+  const scan = new Uint8Array(file.subarray(marker.end))
+  return scan.length === marker.scanBytes && sha256(scan) === marker.sha256 ? scan : null
+}
+
+/** Saves to the same folder run one at a time, so the size limit holds. */
+const saveQueues = new Map<string, Promise<void>>()
+
+function saveToCache(dir: string, key: string, scan: Uint8Array, options: FetchScanOptions): Promise<void> {
+  const report = options.onCacheProblem ?? ((message: string) => console.warn(message))
+  const save = (saveQueues.get(dir) ?? Promise.resolve())
+    .then(() => saveNow(dir, key, scan, options, report))
+    .catch((error: unknown) => report(`Could not cache ${cacheName(key)}: ${String(error)}`))
+  saveQueues.set(dir, save)
+  return save
+}
+
+async function saveNow(
+  dir: string,
+  key: string,
+  scan: Uint8Array,
+  { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES }: FetchScanOptions,
+  report: (message: string) => void
+): Promise<void> {
+  const savedMs = Math.round(clock())
+  const marker = Buffer.from(`${MARKER} 1 ${savedMs} ${scan.length} ${sha256(scan)} ${key}\n`, 'latin1')
+  const bytes = marker.length + scan.length
+  if (bytes > maxCacheBytes) return
+
+  await mkdir(dir, { recursive: true })
+  const path = join(dir, cacheName(key))
+  const owned = await listOwned(dir)
+  if (!owned.some((file) => file.path === path) && (await exists(path))) {
+    report(`Not caching ${cacheName(key)}: a file this app did not create has that name`)
+    return
+  }
+
+  // Make room first, so the folder is never over the limit.
+  const abandoned = (file: OwnedFile) => file.partial && savedMs - file.savedMs > ABANDONED_MS
+  let total = owned.reduce((sum, file) => sum + file.bytes, 0)
+  for (const file of owned.sort((a, b) => a.savedMs - b.savedMs)) {
+    const evict = total + bytes > maxCacheBytes && !file.partial
+    if (!evict && !abandoned(file) && file.path !== path) continue
+    try {
+      await unlink(file.path)
+      total -= file.bytes
+    } catch (error) {
+      report(`Could not remove a cached scan: ${String(error)}`)
+    }
+  }
+  if (total + bytes > maxCacheBytes) {
+    report(`Not caching ${cacheName(key)}: could not free enough space`)
+    return
+  }
+
+  // Write aside and rename, so a crash never leaves a half scan under a real name.
+  const temporary = `${path}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, Buffer.concat([marker, scan]), { flag: 'wx' })
+    await rename(temporary, path)
+  } catch (error) {
+    await unlink(temporary).catch(() => {}) // The first error is the one to report.
+    throw error
+  }
+}
+
+async function listOwned(dir: string): Promise<OwnedFile[]> {
+  const owned: OwnedFile[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const name = CACHE_NAME.exec(entry.name)
+    if (!name || !entry.isFile()) continue // isFile is false for links and folders.
+    const path = join(dir, entry.name)
+    const handle = await open(path, 'r').catch(() => null)
+    if (!handle) continue
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(MARKER_MAX_BYTES), 0, MARKER_MAX_BYTES, 0)
+      const marker = parseMarker(buffer.subarray(0, bytesRead))
+      if (!marker || cacheName(marker.key) !== name[1]) continue
+      const { size } = await handle.stat()
+      owned.push({ path, savedMs: marker.savedMs, bytes: size, partial: name[2] !== undefined })
+    } finally {
+      await handle.close()
+    }
+  }
+  return owned
+}
+
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false
+  )

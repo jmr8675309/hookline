@@ -1,0 +1,160 @@
+/** Warnings from the National Weather Service. Everything in the reply is treated as untrusted. */
+
+export type AlertKind = 'tornado' | 'wind' | 'severe' | 'flash' | 'snow' | 'dust' | 'marine' | 'statement' | 'flood'
+
+/** Most urgent first. This is also the order in lists, and what is drawn on top. */
+export const ALERT_KINDS: { kind: AlertKind; name: string; color: string; events: string[] }[] = [
+  { kind: 'tornado', name: 'Tornado', color: '#ff3347', events: ['Tornado Warning'] },
+  { kind: 'wind', name: 'Extreme wind', color: '#ff7ad9', events: ['Extreme Wind Warning'] },
+  { kind: 'severe', name: 'Severe thunderstorm', color: '#ffd429', events: ['Severe Thunderstorm Warning'] },
+  { kind: 'flash', name: 'Flash flood', color: '#35e05a', events: ['Flash Flood Warning'] },
+  { kind: 'snow', name: 'Snow squall', color: '#8fd3ff', events: ['Snow Squall Warning'] },
+  { kind: 'dust', name: 'Dust storm', color: '#d9a066', events: ['Dust Storm Warning', 'Dust Advisory'] },
+  { kind: 'marine', name: 'Marine', color: '#ff9b3d', events: ['Special Marine Warning'] },
+  { kind: 'statement', name: 'Special statement', color: '#c9d4da', events: ['Special Weather Statement'] },
+  { kind: 'flood', name: 'River and area flood', color: '#4f9e7f', events: ['Flood Warning', 'Flood Advisory'] },
+]
+export const ALERT_EVENTS = ALERT_KINDS.flatMap((k) => k.events)
+export const rankOf = (kind: AlertKind): number => ALERT_KINDS.findIndex((k) => k.kind === kind)
+export const colorOf = (kind: AlertKind): string => ALERT_KINDS[rankOf(kind)]!.color
+
+export type Ring = [lon: number, lat: number][]
+
+export interface Alert {
+  id: string
+  /** Older messages about the same warning. */
+  replaces: string[]
+  /** The same in every message about one warning. Numbers start again each year, so it is no proof on its own. */
+  event: string
+  kind: AlertKind
+  /** The event, or its stronger form such as "Tornado Emergency". */
+  title: string
+  area: string
+  /** Hail, wind and how it was detected, when the warning says so. */
+  facts: string[]
+  text: string
+  instruction: string
+  sender: string
+  sentMs: number
+  /** Null when it lasts until further notice. */
+  endsMs: number | null
+  /** Outer rings. Empty when the warning has no outline. */
+  rings: Ring[]
+}
+
+type Fields = Record<string, unknown>
+const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== null && !Array.isArray(v)
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
+const time = (v: unknown): number | null => {
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN
+  return Number.isFinite(ms) ? ms : null
+}
+
+/** Throws when the reply as a whole is not a list of alerts, so that it is never read as "no warnings". */
+export function parseAlerts(json: unknown): Alert[] {
+  if (!isObject(json) || !Array.isArray(json['features'])) throw new Error('The reply is not a list of warnings')
+  const all = new Map<string, Alert>()
+  for (const feature of json['features']) {
+    const alert = readAlert(feature)
+    if (alert) all.set(alert.id, alert)
+  }
+  const list = [...all.values()]
+  const old = new Set(list.flatMap((a) => a.replaces.filter((id) => id !== a.id && (all.get(id)?.sentMs ?? Infinity) <= a.sentMs)))
+  return list.filter((a) => !old.has(a.id)).sort((a, b) => rankOf(a.kind) - rankOf(b.kind) || b.sentMs - a.sentMs)
+}
+
+/** Cancelled, or replaced by a stronger warning. `messageType` does not always say so. */
+const OVER = ['CAN', 'UPG']
+const VTEC = /^\/O\.([A-Z]{3})\.([A-Z]{4}\.[A-Z]{2}\.[A-Z]\.\d{4})\.\d{6}T\d{4}Z-(\d{6}T\d{4}Z)\/$/
+
+function readAlert(feature: unknown): Alert | null {
+  const p = isObject(feature) ? feature['properties'] : null
+  if (!isObject(p)) return null
+  const kind = ALERT_KINDS.find((k) => k.events.includes(p['event'] as string))?.kind
+  const id = text(p['id'], 300)
+  const sentMs = time(p['sent'])
+  if (!kind || !id || sentMs === null || p['messageType'] === 'Cancel') return null
+  const rings = readRings((feature as Fields)['geometry'])
+  // Statements for whole forecast areas have no outline, and are too general for a radar map.
+  if (kind === 'statement' && rings.length === 0) return null
+
+  const params = isObject(p['parameters']) ? p['parameters'] : {}
+  const param = (name: string) => {
+    const v = params[name]
+    return text(Array.isArray(v) ? v[0] : v, 200)
+  }
+  const codes = [params['VTEC']].flat().slice(0, 20).flatMap((v) => (typeof v === 'string' ? [VTEC.exec(v) ?? []] : [])).filter((c) => c.length > 0)
+  const vtec = codes.find((c) => !OVER.includes(c[1]!))
+  if (codes.length > 0 && !vtec) return null
+  const openEnded = vtec?.[3] === '000000T0000Z'
+  const references = Array.isArray(p['references']) ? p['references'].slice(0, 200) : []
+  return {
+    id, kind, sentMs, rings,
+    event: vtec?.[2] ?? id,
+    replaces: references.flatMap((r) => (isObject(r) && typeof r['identifier'] === 'string' ? [r['identifier'].slice(0, 300)] : [])),
+    title: titleOf(p['event'] as string, param),
+    area: text(p['areaDesc'], 2000),
+    facts: factsOf(param),
+    text: unwrap(text(p['description'], 20_000).replace(/^[A-Z0-9]{5,6}\s*\n\s*\n/, '')),
+    instruction: unwrap(text(p['instruction'], 5000)),
+    sender: text(p['senderName'], 200),
+    endsMs: time(p['ends']) ?? (openEnded ? null : time(p['expires'])),
+  }
+}
+
+function titleOf(event: string, param: (name: string) => string): string {
+  const [tornado, flood, storm] = [param('tornadoDamageThreat'), param('flashFloodDamageThreat'), param('thunderstormDamageThreat')]
+  if (event === 'Tornado Warning' && tornado === 'CATASTROPHIC') return 'Tornado Emergency'
+  if (event === 'Tornado Warning' && tornado === 'CONSIDERABLE') return 'Tornado Warning, particularly dangerous'
+  if (event === 'Flash Flood Warning' && flood === 'CATASTROPHIC') return 'Flash Flood Emergency'
+  if (event === 'Flash Flood Warning' && flood === 'CONSIDERABLE') return 'Flash Flood Warning, considerable'
+  if (event === 'Severe Thunderstorm Warning' && storm) return `Severe Thunderstorm Warning, ${storm.toLowerCase()}`
+  return event
+}
+
+function factsOf(param: (name: string) => string): string[] {
+  const facts: string[] = []
+  const say = (what: string, found: string) => {
+    if (found) facts.push(`${what}: ${found.toLowerCase()}`)
+  }
+  say('Tornado', param('tornadoDetection'))
+  say('Waterspout', param('waterspoutDetection'))
+  say('Flash flooding', param('flashFloodDetection'))
+  const hail = Number(/\d*\.?\d+/.exec(param('maxHailSize'))?.[0] ?? 0)
+  if (hail > 0) facts.push(`Hail: up to ${hail} in`)
+  const wind = param('maxWindGust')
+  if (/[1-9]/.test(wind)) facts.push(`Wind: up to ${wind.replace(/^up to /i, '').replace(/mph/i, 'mph')}`)
+  return facts
+}
+
+/** The text is broken into short lines for old printers. Paragraphs and lists stay apart. */
+const unwrap = (s: string) => s.replace(/\r/g, '').replace(/([^\n])\n(?![\n*-]|\s*\n)/g, '$1 ').trim()
+
+function readRings(geometry: unknown): Ring[] {
+  if (!isObject(geometry) || !Array.isArray(geometry['coordinates'])) return []
+  const { type, coordinates } = geometry as { type: unknown; coordinates: unknown[] }
+  const polygons = type === 'Polygon' ? [coordinates] : type === 'MultiPolygon' ? coordinates : []
+  return polygons.flatMap((polygon) => {
+    const ring: unknown = Array.isArray(polygon) ? polygon[0] : null
+    if (!Array.isArray(ring) || ring.length < 4 || ring.length > 5000) return []
+    const good = ring.every((c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90)
+    return good ? [ring.map((c) => [c[0], c[1]] as [number, number])] : []
+  })
+}
+
+/** Also true for old warnings when the connection is gone, so an expired one never stays. */
+export const isActive = (a: Alert, nowMs: number): boolean => a.endsMs === null || a.endsMs > nowMs
+
+/** Warnings whose outline holds this point, most urgent first. */
+export function alertsAt(alerts: Alert[], lon: number, lat: number): Alert[] {
+  return alerts.filter((a) => a.rings.some((ring) => inside(ring, lon, lat)))
+}
+
+function inside(ring: Ring, lon: number, lat: number): boolean {
+  let odd = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [[x1, y1], [x2, y2]] = [ring[i]!, ring[j]!]
+    if (y1 > lat !== y2 > lat && lon < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1) odd = !odd
+  }
+  return odd
+}

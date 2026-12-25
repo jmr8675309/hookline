@@ -1,0 +1,317 @@
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { extname, join, resolve, sep } from 'node:path'
+import icon from '../../resources/icon.png?asset'
+import { availableParallelism } from 'node:os'
+import { isSiteId } from '../core/sites'
+import { PRODUCTS } from '../core/products/catalog'
+import type { Asked } from '../core/types'
+import type { Site } from '../shared/api'
+import { AlertService } from './alert-service'
+import { FeedClock } from './clock'
+import { DecodePool } from './decode-pool'
+import createDecodeWorker from './decode-worker?nodeWorker'
+import { fetchScan, keysUpTo, latestKey, type LatestKeyOptions } from './feeds/level2'
+import { fetchMovements, fetchProduct, latestProduct } from './feeds/level3'
+import { LiveFeed, fetchPiece, listFolders, listPieces } from './feeds/live'
+import { fetchGrid, inWorker } from './feeds/mrms'
+import { fetchOfficial } from './feeds/official'
+import { loadSites } from './feeds/stations'
+import createGridWorker from './grid-worker?nodeWorker'
+import { LiveReader } from './live-reader'
+import { LoopService } from './loop-service'
+import { MotionService } from './motion-service'
+import { ProductService, isGrid } from './product-service'
+import createSatelliteWorker from './satellite-worker?nodeWorker'
+import { SkyService } from './sky-service'
+import { fetchFlashes, fetchSatellite } from './feeds/goes'
+import { inWorkers } from './feeds/ranges'
+import { RadarService } from './radar-service'
+import { readJson, updateJson, writeJson } from './store'
+import { StormService } from './storm-service'
+import { isBand, parseView } from './view-settings'
+
+const ORIGIN = 'app://hookline'
+const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+const PAGE_ROOT = resolve(import.meta.dirname, '../renderer')
+const TILE_HOST = 'tiles.openfreemap.org'
+const LINK_HOSTS = ['openfreemap.org', 'openmaptiles.org', 'www.openmaptiles.org', 'www.openstreetmap.org', 'maplibre.org', 'creativecommons.org']
+const CSP = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
+  `img-src 'self' data: blob: https://${TILE_HOST}`, `connect-src 'self' https://${TILE_HOST}`,
+  "worker-src 'self' blob:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ')
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
+}
+
+const MAX_FRAMES = 80
+/** How far back to look for the last scan of a radar that is down. */
+const LOOK_BACK_DAYS = 14
+/** A page that crashes again sooner than this is not reloaded, so it cannot loop. */
+const RELOAD_GAP_MS = 60_000
+
+const profile = process.env['HOOKLINE_USER_DATA']
+if (profile && !app.isPackaged) app.setPath('userData', profile)
+// Two copies would fight over the same settings and saved scans. Must follow setPath.
+const isOnlyCopy = app.requestSingleInstanceLock()
+if (!isOnlyCopy) app.quit()
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+])
+
+const dataFile = (name: string) => join(app.getPath('userData'), name)
+
+async function servePage(request: Request): Promise<Response> {
+  const missing = new Response('Not found', { status: 404 })
+  let path: string
+  try {
+    path = resolve(PAGE_ROOT, `.${decodeURIComponent(new URL(request.url).pathname)}`)
+  } catch {
+    return missing
+  }
+  if (!path.startsWith(PAGE_ROOT + sep)) return missing
+  try {
+    const type = MIME[extname(path)] ?? 'application/octet-stream'
+    return new Response(await readFile(path), { headers: { 'content-type': type, 'content-security-policy': CSP } })
+  } catch {
+    return missing
+  }
+}
+
+/** The page may load only its own files and the base map. */
+function pageMayLoad(raw: string): boolean {
+  const url = new URL(raw)
+  if (['app:', 'blob:', 'data:', 'devtools:'].includes(url.protocol)) return true
+  if (url.protocol === 'https:' && url.hostname === TILE_HOST) return true
+  return DEV_URL !== undefined && url.host === new URL(DEV_URL).host
+}
+
+let sitesOnce: Promise<Site[]> | undefined
+function listSites(): Promise<Site[]> {
+  const file = dataFile('stations.json')
+  sitesOnce ??= loadSites({ read: () => readJson(file), save: (json) => writeJson(file, json) }).catch((e) => {
+    sitesOnce = undefined
+    throw e
+  })
+  return sitesOnce
+}
+async function siteOf(id: string): Promise<Site> {
+  const site = (await listSites()).find((s) => s.id === id)
+  if (!site) throw new Error(`${id} is not in the list of radars`)
+  return site
+}
+
+/** The page makes storm-relative velocity itself. */
+const isAsked = (product: unknown): product is Asked => product !== 'SRV' && PRODUCTS.includes(product as Asked)
+
+function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R>): void {
+  ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+    const from = event.senderFrame?.url ?? ''
+    const trusted = from.startsWith(`${ORIGIN}/`) || (DEV_URL !== undefined && from.startsWith(DEV_URL))
+    if (!trusted) throw new Error('Request refused')
+    return fn(...(args as A))
+  })
+}
+
+let page: BrowserWindow | null = null
+const clock = new FeedClock()
+const findKey = (site: string, options: LatestKeyOptions) =>
+  clock.steady((now) => latestKey(site, now, { ...options, onReplyDate: (date) => clock.learn(date) }))
+/** Sends to the page, unless it is closed or has crashed. */
+const tell = (channel: string, message: unknown) => {
+  if (page && !page.webContents.isCrashed()) page.webContents.send(channel, message)
+}
+const after = (ms: number, run: () => void) => {
+  const timer = setTimeout(run, ms)
+  return () => clearTimeout(timer)
+}
+const learn = (date: string | null) => clock.learn(date)
+const pool = new DecodePool(() => createDecodeWorker({}), 4)
+const radar = new RadarService({
+  latestKey: (site, signal, before) => findKey(site, { signal, ...(before === undefined ? {} : { before }) }),
+  olderKey: (site, signal, before) => findKey(site, { signal, days: LOOK_BACK_DAYS, ...(before === undefined ? {} : { before }) }),
+  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: dataFile('scans') }),
+  decode: (file, signal) => pool.decode(file, signal),
+  nowMs: () => clock.now(),
+  emit: (status) => tell('radar:status', status),
+  after,
+})
+/** One thread of its own, because it remembers the pieces it has read. Pieces come up to 20 seconds apart. */
+const livePool = new DecodePool(() => createDecodeWorker({}), 1, undefined, undefined, 60_000)
+const liveReader = new LiveReader({
+  read: (pieces, known, signal) => livePool.work<'live'>({ kind: 'live', pieces, known }, signal),
+  report: (site, scan) => radar.receive(site, scan),
+})
+const live = new LiveFeed({
+  folders: (site, signal) => listFolders(site, { signal, onReplyDate: learn }),
+  pieces: (site, folder, after, signal) => listPieces(site, folder, after, { signal, onReplyDate: learn }),
+  fetchPiece: (piece, signal) => fetchPiece(piece, { signal }),
+  nowMs: () => clock.now(),
+  emit: (scan) => liveReader.receive(scan),
+  after,
+})
+const unpack = inWorker(() => createGridWorker({}))
+const products = new ProductService({
+  make: (recipe, signal) => pool.work<'make'>({ kind: 'make', recipe }, signal),
+  official: (request, held, signal) => fetchOfficial(request, { held, signal, decode: (file) => pool.work<'digital'>({ kind: 'digital', file }, signal) }),
+  grid: (request, held, signal) => fetchGrid({ ...request, nowMs: clock.now() }, { held, signal, unpack }),
+  siteOf,
+  nowMs: () => clock.now(),
+})
+const alerts = new AlertService({
+  fetch: (url, init) => fetch(url, init),
+  emit: (status) => tell('alerts:status', status),
+  after,
+})
+const storms = new StormService({
+  latest: (site, code, signal) => clock.steady((now) => latestProduct(site, code, now, { signal, onReplyDate: (date) => clock.learn(date) })),
+  fetchFile: (key, signal) => fetchProduct(key, { signal }),
+  nowMs: () => clock.now(),
+  emit: (status) => tell('storms:status', status),
+  after,
+})
+/** Apart from the live scan's decoder, so that a loop never delays it. */
+const loopPool = new DecodePool(() => createDecodeWorker({}), Math.min(8, Math.max(2, availableParallelism() >> 1)), undefined, undefined, 15_000)
+const loop = new LoopService({
+  newestKey: () => radar.newestKey(),
+  onScreen: () => radar.onScreen(),
+  fromScreen: async (product, elevationDeg, far) => {
+    const scan = radar.onScreen()
+    return scan && products.near(scan, product, elevationDeg, far)
+  },
+  keysUpTo: (newest, count, signal) => keysUpTo(newest, count, { signal }),
+  fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: dataFile('scans') }),
+  decode: async (site, file, products, elevationDeg, far, signal) =>
+    loopPool.work<'past'>({ kind: 'past', file, products, elevationDeg, far, elevM: (await siteOf(site)).elevM }, signal),
+  fromFeed: (site, product, scanMs, elevationDeg) => (isGrid(product) ? products.grid(site, product, scanMs) : products.official(site, scanMs, product, elevationDeg, true)),
+})
+const motions = new MotionService({
+  movements: (site, fromMs, toMs, signal) => fetchMovements(site, fromMs, toMs, { signal }),
+  nowMs: () => clock.now(),
+})
+const satelliteReader = inWorkers(() => createSatelliteWorker({}))
+const sky = new SkyService({
+  image: (request, signal) => fetchSatellite(request, { signal, reader: satelliteReader, onReplyDate: learn }),
+  flashes: (request, signal) => fetchFlashes(request, { signal, reader: satelliteReader, onReplyDate: learn }),
+  siteOf,
+  nowMs: () => clock.now(),
+})
+/** Everything that follows one radar. */
+const services = [radar, live, liveReader, products, storms, loop, motions, sky]
+let chosen: string | null = null
+
+handle('sites:list', listSites)
+handle('site:last', async () => {
+  const saved = (await readJson(dataFile('settings.json'))) as { lastSite?: unknown } | null
+  return isSiteId(saved?.lastSite) ? saved.lastSite : null
+})
+handle('site:select', async (id: unknown) => {
+  if (!isSiteId(id)) throw new Error('Not a radar site id')
+  if (id !== chosen) for (const service of services) service.stop()
+  chosen = id
+  for (const service of [radar, loop, storms, live]) service.select(id) // The page may only have reloaded.
+  await updateJson(dataFile('settings.json'), { lastSite: id })
+})
+handle('disclaimer:accepted', async () => {
+  const saved = (await readJson(dataFile('settings.json'))) as { disclaimerAccepted?: unknown } | null
+  return saved?.disclaimerAccepted === true
+})
+handle('disclaimer:accept', () => updateJson(dataFile('settings.json'), { disclaimerAccepted: true }))
+handle('view:load', async () => parseView(((await readJson(dataFile('settings.json'))) as { view?: unknown } | null)?.view))
+handle('view:save', async (settings: unknown) => {
+  const view = parseView(settings)
+  if (!view) throw new Error('Not view settings')
+  await updateJson(dataFile('settings.json'), { view })
+})
+handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown) => {
+  if (typeof scanId !== 'string' || !Number.isInteger(tilt) || !isAsked(product)) throw new Error('Not a radar product')
+  const scan = radar.onScreen()
+  const at = scan?.id === scanId ? scan.tilts[tilt as number] : undefined
+  return scan && at ? products.get(scan, at, product) : null
+})
+handle('alerts:watch', async () => alerts.start())
+const isWhen = (at: unknown): at is number | null => at === null || Number.isFinite(at)
+/** An answer for the site before must never pass for one of this site. */
+const isChosen = (site: unknown): site is string => isSiteId(site) && site === chosen
+handle('sky:image', async (site: unknown, band: unknown, atMs: unknown) => {
+  if (!isChosen(site) || !isBand(band) || !isWhen(atMs)) throw new Error('Not a satellite picture')
+  return sky.image(site, band, atMs)
+})
+handle('sky:flashes', async (site: unknown, atMs: unknown) => {
+  if (!isChosen(site) || !isWhen(atMs)) throw new Error('Not a time for lightning')
+  return sky.flashes(site, atMs)
+})
+handle('loop:list', async (count: unknown) => {
+  if (!Number.isInteger(count) || (count as number) < 2 || (count as number) > MAX_FRAMES) throw new Error('Not a loop length')
+  return loop.list(count as number)
+})
+handle('loop:frame', async (id: unknown, product: unknown, elevationDeg: unknown, far: unknown) => {
+  if (typeof id !== 'string' || !isAsked(product) || typeof elevationDeg !== 'number' || !(Math.abs(elevationDeg) <= 90) || typeof far !== 'boolean') {
+    throw new Error('Not a loop frame')
+  }
+  return loop.frame(id, product, elevationDeg, far)
+})
+handle('loop:motion', async (id: unknown) => {
+  if (typeof id !== 'string') throw new Error('Not a loop frame')
+  return motions.at(loop.scan(id))
+})
+
+function openWindow(): void {
+  // Tests run without a window on screen. Offscreen keeps the page drawing at full speed.
+  const isHidden = process.env['HOOKLINE_HIDDEN'] === '1'
+  const win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    backgroundColor: '#0d1114', title: 'Hookline', icon, autoHideMenuBar: true, show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: isHidden,
+    },
+  })
+  page = win
+  win.on('closed', () => {
+    for (const service of [...services, alerts]) service.stop()
+    chosen = null
+    page = null
+  })
+  if (!isHidden) win.once('ready-to-show', () => win.show())
+  let lastCrash = -Infinity
+  win.webContents.on('render-process-gone', (_e, { reason }) => {
+    if (reason === 'clean-exit') return
+    console.error('The page stopped:', reason)
+    if (performance.now() - lastCrash > RELOAD_GAP_MS) {
+      lastCrash = performance.now()
+      win.webContents.reload()
+    } else {
+      void dialog.showMessageBox(win, { type: 'error', title: 'Hookline', message: 'The radar window keeps crashing.', detail: 'Close Hookline and open it again.' })
+    }
+  })
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    const link = URL.canParse(url) ? new URL(url) : null
+    if (link?.protocol === 'https:' && LINK_HOSTS.includes(link.hostname)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  void win.loadURL(DEV_URL ?? `${ORIGIN}/index.html`)
+}
+
+app.on('second-instance', () => {
+  if (page?.isMinimized()) page.restore()
+  page?.focus()
+})
+void app.whenReady().then(() => {
+  if (!isOnlyCopy) return
+  protocol.handle('app', servePage)
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
+  session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !pageMayLoad(details.url) }))
+  powerMonitor.on('resume', () => {
+    for (const service of [radar, live, alerts, storms]) service.refresh()
+  })
+  openWindow()
+})
+app.on('window-all-closed', () => {
+  for (const p of [pool, livePool, loopPool]) p.close()
+  app.quit()
+})
