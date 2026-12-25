@@ -42,9 +42,15 @@ test('distance, bearing and scan time are right', async () => {
   const zone = await page.evaluate(() => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(Date.now() - 25 * 60_000).find((p) => p.type === 'timeZoneName')!.value)
   expect(zone).not.toBe('')
   expect(shown.endsWith(` ${zone}`)).toBe(true)
-  const expected = await page.evaluate(() => [0, 1].map((s) => new Date(Date.now() - 25 * 60_000 - s * 60_000)
-    .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
-  expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.slice(0, -zone.length - 1).replace(/:\d\d [AP]M$/, ''))
+  // The date and the time with its seconds are written as this computer writes them: "Dec 25, 9:03:15 AM" in US
+  // English, "25. Dez., 09:03:15" in German. The scan is from the minute 25 minutes ago or the one before it, so the
+  // clock shows one of the 120 seconds of those two.
+  const expected = await page.evaluate(() => {
+    const from = Math.floor((Date.now() - 26 * 60_000) / 60_000) * 60_000
+    return Array.from({ length: 120 }, (_, second) => new Date(from + second * 1000)).map((then) =>
+      `${then.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`)
+  })
+  expect(expected).toContain(shown.slice(0, -zone.length - 1))
   // The heading of the map gives the same time, with the same zone.
   await expect(page.getByTestId('heading-0')).toContainText(` ${zone} · `)
   await app.close()
