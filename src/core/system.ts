@@ -1,6 +1,23 @@
 // What Hookline can find out about the computer when it is slow there. None of this needs a window, so tests can call it.
 
-/** What the main process knows about the build and the computer. */
+/**
+ * What Chromium says of each part of drawing, in its own words: `enabled`, `disabled_software`,
+ * `unavailable_off` and so on (electronjs.org/docs/latest/api/structures/gpu-feature-status).
+ * `not known` for a part that this Chromium does not name.
+ */
+export interface GraphicsStatus {
+  /** What the map is drawn with. */
+  webgl: string
+  /** Putting the parts of the window together. */
+  compositing: string
+  /** Drawing the page itself: text, buttons, the color bars. */
+  raster: string
+  canvas2d: string
+  /** Skia Graphite, a newer way for Chromium to draw the page, which is on for some computers and off for others. */
+  graphite: string
+}
+
+/** What the main process knows about the build and the computer. Nothing in it names the user, the computer or a file. */
 export interface SystemInfo {
   version: string
   /** As Node names them: `darwin`, `win32`, `linux`, and `x64` or `arm64`. */
@@ -9,17 +26,48 @@ export interface SystemInfo {
   arch: string
   /** The computer has an ARM chip and is translating a build made for Intel processors, as Rosetta does on a Mac. */
   translated: boolean
+  /** The version of the system as it gives it: of macOS on a Mac, of the kernel on Linux. */
+  os: string
+  /** The name the processor gives itself. A translated build may be told another name than the chip's own. Null when it gives none. */
+  chip: string | null
+  /** The screen the window is on: its pixels for each point, and its pictures a second (0 when the system does not say). Null without a window. */
+  screen: { scale: number; refreshHz: number } | null
+  /** Null when Chromium does not say. */
+  gpu: GraphicsStatus | null
+  /** How often the process that draws for Chromium has stopped since Hookline was opened. */
+  gpuCrashes: number
+  /**
+   * How hot the computer says it is: `nominal`, `fair`, `serious` or `critical`. A hot computer slows itself down
+   * (developer.apple.com/documentation/foundation/processinfo/thermalstate). Only macOS tells: null elsewhere.
+   */
+  heat: string | null
+  /** Null when the system does not say. */
+  onBattery: boolean | null
+}
+
+/** How fast the map was drawn during the last move in which it was drawn at all. */
+export interface MapSpeed {
+  /** Over the frames that came one right after the other. Null when no two did. */
+  framesPerSecond: number | null
+  /** How often the map was drawn during the move, and how long the move took. */
+  pictures: number
+  seconds: number
+  /** Of each frame, the time the page itself had used when the map was drawn. Null when it was not measured. */
+  busyMs: number | null
 }
 
 /** How the map is drawn, as the page sees it. */
 export interface GraphicsInfo {
   /** The name the graphics driver gives itself. Null when it gives none. */
   renderer: string | null
-  /** Screen pixels for each CSS pixel, and how many of them the map is drawn with. */
+  /** Screen pixels for each CSS pixel, and how many of them the map is really drawn with. */
   screenRatio: number
   drawnRatio: number
-  /** Frames a second while the map last moved. Null when it has not moved yet. */
-  framesPerSecond: number | null
+  /** The canvas of one map in the screen's pixels, and how many maps are drawn that large for each frame. */
+  canvas: { width: number; height: number }
+  maps: number
+  /** Null when the map has not moved yet. */
+  speed: MapSpeed | null
 }
 
 /**
@@ -65,47 +113,156 @@ export function systemNotices(info: SystemInfo, renderer: string | null, screenR
   return notices
 }
 
-const tidy = (n: number) => String(Math.round(n * 100) / 100)
+/**
+ * Picks the parts that matter for a map out of what Chromium tells of its graphics. Null when it
+ * tells none of them. The names are Chromium's and change with it: Electron 45 has no `webgl2`
+ * any more, though its documentation still lists one, and says `webgl` for both.
+ */
+export function graphicsStatus(raw: unknown): GraphicsStatus | null {
+  const all = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+  const word = (key: string): string => {
+    const told = all[key]
+    return typeof told === 'string' && told !== '' ? told : 'not known'
+  }
+  const status = {
+    webgl: word('webgl2') === 'not known' ? word('webgl') : word('webgl2'),
+    compositing: word('gpu_compositing'), raster: word('rasterization'), canvas2d: word('2d_canvas'), graphite: word('skia_graphite'),
+  }
+  return Object.values(status).every((w) => w === 'not known') ? null : status
+}
 
-/** One line that says how this copy runs, for someone who reports that it is slow. `info` is null when the main process did not answer. */
+/**
+ * The pixel ratio a map is really drawn with: its canvas against the box it fills. MapLibre draws
+ * with fewer pixels than the screen has when the canvas would pass its largest size, and what
+ * it answers when asked is the ratio it was asked for. A canvas within a pixel of the screen's
+ * ratio is drawn with the screen's: the rest is rounding.
+ */
+export function drawnRatioOf(canvasWidth: number, boxWidth: number, screenRatio: number): number {
+  if (!(boxWidth > 0) || Math.abs(canvasWidth - boxWidth * screenRatio) <= 1) return screenRatio
+  return canvasWidth / boxWidth
+}
+
+const tidy = (n: number) => String(Math.round(n * 100) / 100)
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+/** To a tenth while it is small, as a slow map is. */
+const short = (n: number) => (n < 10 ? n.toFixed(1) : String(Math.round(n)))
+
+/** `webgl, compositing, raster, 2D canvas enabled; graphite disabled_off`: each of Chromium's words after the parts it has it for. */
+function statusWords(gpu: GraphicsStatus | null): string {
+  if (!gpu) return 'graphics status not known'
+  const named: [string, string][] = [['webgl', gpu.webgl], ['compositing', gpu.compositing], ['raster', gpu.raster], ['2D canvas', gpu.canvas2d], ['graphite', gpu.graphite]]
+  const words = [...new Set(named.map(([, word]) => word))]
+  return words.map((word) => `${named.filter(([, w]) => w === word).map(([name]) => name).join(', ')} ${word}`).join('; ')
+}
+
+function speedWords(speed: MapSpeed | null): string {
+  if (!speed) return 'not measured yet (move the map, then open this again)'
+  const { framesPerSecond: rate, pictures, seconds, busyMs } = speed
+  const busy = busyMs === null ? '' : `, page busy ${short(busyMs)} ms a picture`
+  const seen = `${count(pictures, 'picture')} in ${short(seconds)} seconds`
+  // Too few frames for a rate, as when the map hears of the pointer only now and then. How few they were is still worth knowing.
+  if (rate === null) return `${seen} of moving, no two in a row${busy}`
+  return `${short(rate)} frames a second while the map last moved (${seen}${busy})`
+}
+
+/**
+ * One line that says how this copy runs, for someone who reports that it is slow: the build and
+ * the computer, what draws, the screen, the map, the power, and the speed. `info` is null when
+ * the main process did not answer, and what only it knows is then left out.
+ */
 export function bugReport(info: SystemInfo | null, graphics: GraphicsInfo): string {
-  const { renderer, screenRatio, drawnRatio, framesPerSecond: rate } = graphics
-  const speed = rate === null ? 'not measured yet (move the map, then open this again)' : `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} frames a second while the map last moved`
+  const { renderer, screenRatio, drawnRatio, canvas, maps, speed } = graphics
+  const [screen, drawn] = [tidy(screenRatio), tidy(drawnRatio)]
+  const size = `${count(maps, 'map')} of ${canvas.width} x ${canvas.height} pixels${maps === 1 ? '' : ' each'}`
+  const computer = info ? [
+    `Hookline ${info.version}`,
+    `${info.platform} ${info.os} ${info.arch}${info.translated ? ', translated for an ARM chip' : ''}, ${info.chip ?? 'chip not named'}`,
+  ] : ['Hookline, version not known']
+  const hertz = info?.screen && info.screen.refreshHz > 0 ? `, ${tidy(info.screen.refreshHz)} Hz` : ''
+  const power = info ? [info.onBattery === null ? 'battery not known' : info.onBattery ? 'on battery' : 'not on battery', ...(info.heat === null ? [] : [`heat ${info.heat}`])] : []
   return [
-    ...(info ? [`Hookline ${info.version}`, `${info.platform} ${info.arch}${info.translated ? ', translated for an ARM chip' : ''}`] : ['Hookline, version not known']),
+    ...computer,
     `graphics: ${renderer ?? 'not named'}${isSoftwareRenderer(renderer) ? ' (no graphics card in use)' : ''}`,
-    `pixel ratio ${tidy(screenRatio)}${drawnRatio === screenRatio ? '' : `, map drawn at ${tidy(drawnRatio)}`}`,
-    `map speed: ${speed}`,
+    ...(info ? [`Chromium: ${statusWords(info.gpu)}; graphics process crashed ${count(info.gpuCrashes, 'time')}`] : []),
+    ...(info?.screen ? [`screen: scale ${tidy(info.screen.scale)}${hertz}`] : []),
+    `map: ${size}, ${drawn === screen ? `at pixel ratio ${screen}` : `drawn at ${drawn} of pixel ratio ${screen}`}`,
+    ...(info ? [`power: ${power.join(', ')}`] : []),
+    `map speed: ${speedWords(speed)}`,
   ].join(' · ')
+}
+
+interface Move {
+  startMs: number
+  /** Null while it goes on. */
+  endMs: number | null
+  pictures: number
+  busyMs: number
+  busyCount: number
+  frames: { atMs: number; tookMs: number }[]
 }
 
 /**
  * How fast the map is drawn while it moves: the average over the last seconds in which frames
- * came one right after the other. A pause, as when a finger rests during a drag, is not a slow frame.
+ * came one right after the other. A pause, as when a finger rests during a drag, is not a slow
+ * frame. It speaks of the last move in which the map was drawn, and counts every picture of
+ * it, so that a move with too few frames for a rate still says how few they were.
  */
 export class FrameMeter {
   private lastMs: number | null = null
-  private frames: { atMs: number; tookMs: number }[] = []
+  private move: Move | null = null
+  /** The last move with a picture. A move without one, as when the window is resized, tells nothing and replaces nothing. */
+  private shown: Move | null = null
 
   constructor(private readonly keepMs = 5000) {}
 
-  /** A frame has been drawn. */
-  frame(nowMs: number): void {
+  /** The map begins to move. */
+  start(nowMs: number): void {
+    this.move = { startMs: nowMs, endMs: null, pictures: 0, busyMs: 0, busyCount: 0, frames: [] }
+    this.lastMs = null
+  }
+
+  /** A frame has been drawn. `busyMs`: how long the page had worked on this frame by then, where that is known. */
+  frame(nowMs: number, busyMs?: number): void {
+    if (!this.move || this.move.endMs !== null) this.start(nowMs)
+    const move = this.move!
+    this.shown = move
+    move.pictures++
+    if (busyMs !== undefined && busyMs >= 0) {
+      move.busyMs += busyMs
+      move.busyCount++
+    }
     if (this.lastMs !== null && nowMs > this.lastMs) {
-      this.frames.push({ atMs: nowMs, tookMs: nowMs - this.lastMs })
-      while (this.frames[0]!.atMs < nowMs - this.keepMs) this.frames.shift()
+      move.frames.push({ atMs: nowMs, tookMs: nowMs - this.lastMs })
+      while (move.frames[0]!.atMs < nowMs - this.keepMs) move.frames.shift()
     }
     this.lastMs = nowMs
   }
 
-  /** Nothing had to be drawn for a moment, or the map stopped. The next frame does not follow on the last one. */
+  /** Nothing had to be drawn for a moment. The next frame does not follow on the last one. */
   pause(): void {
+    this.lastMs = null
+  }
+
+  /** The map has stopped. */
+  stop(nowMs: number): void {
+    if (this.move && this.move.endMs === null) this.move.endMs = nowMs
     this.lastMs = null
   }
 
   /** Frames a second. Null when no two frames in a row have been seen. */
   rate(): number | null {
-    const tookMs = this.frames.reduce((sum, f) => sum + f.tookMs, 0)
-    return tookMs > 0 ? (this.frames.length * 1000) / tookMs : null
+    const frames = this.shown?.frames ?? []
+    const tookMs = frames.reduce((sum, f) => sum + f.tookMs, 0)
+    return tookMs > 0 ? (frames.length * 1000) / tookMs : null
+  }
+
+  /** What is known of the last move in which the map was drawn. Null when there was none yet. */
+  speed(nowMs: number): MapSpeed | null {
+    const move = this.shown
+    if (!move) return null
+    return {
+      framesPerSecond: this.rate(), pictures: move.pictures, seconds: Math.max(0, (move.endMs ?? nowMs) - move.startMs) / 1000,
+      busyMs: move.busyCount > 0 ? move.busyMs / move.busyCount : null,
+    }
   }
 }

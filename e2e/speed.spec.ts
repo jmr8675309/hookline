@@ -46,11 +46,21 @@ test('a picture that could not be loaded is asked for again as soon as the conne
   await app.close()
 })
 
-test('About ends with a line for bug reports: the build, the graphics driver, the pixels and how fast the map moves', async () => {
+test('About ends with a line for bug reports: the build, the computer, what draws, the screen, the map, the power and how fast the map moves', async () => {
   const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
   const line = page.getByTestId('about-system')
   await page.getByTestId('about-open').click()
-  await expect(line).toHaveText(/^For bug reports: Hookline \d+\.\d+\.\d+ · \w+ \w+ · graphics: \S.* · pixel ratio [\d.]+ · map speed: not measured yet/)
+  // Heat is only told on a Mac, and a screen need not give its rate.
+  await expect(line).toHaveText(new RegExp([
+    /^For bug reports: Hookline \d+\.\d+\.\d+/, /\w+ [\w.+-]+ \w+, \S.*/, /graphics: \S.*/, /Chromium: \S.*; graphics process crashed 0 times/,
+    /screen: scale [\d.]+(, [\d.]+ Hz)?/, /map: 1 map of \d+ x \d+ pixels, at pixel ratio [\d.]+/, /power: (on battery|not on battery|battery not known)(, heat \w+)?/, /map speed: not measured yet \(move the map, then open this again\)$/,
+  ].map((part) => part.source).join(' · ')))
+  // The size is that of the map's own canvas.
+  const canvas = await page.evaluate(() => {
+    const { width, height } = document.querySelector<HTMLCanvasElement>('#view canvas')!
+    return `1 map of ${width} x ${height} pixels`
+  })
+  await expect(line).toContainText(canvas)
   await expect(page.getByTestId('system-notice')).toBeHidden() // Nothing is wrong with this computer.
   await page.getByTestId('about-close').click()
   // A turn of the wheel zooms over many frames.
@@ -62,9 +72,61 @@ test('About ends with a line for bug reports: the build, the graphics driver, th
     await page.getByTestId('about-open').click()
     const text = await line.innerText()
     await page.getByTestId('about-close').click()
-    expect(text).toMatch(/map speed: [\d.]+ frames a second while the map last moved$/)
-    expect(Number(/map speed: ([\d.]+)/.exec(text)![1])).toBeGreaterThan(1)
+    const speed = /map speed: ([\d.]+) frames a second while the map last moved \((\d+) pictures in ([\d.]+) seconds, page busy ([\d.]+) ms a picture\)$/.exec(text)
+    expect(speed, text).not.toBeNull()
+    const [rate, pictures, seconds, busyMs] = speed!.slice(1).map(Number) as [number, number, number, number]
+    expect(rate).toBeGreaterThan(1)
+    expect(pictures).toBeGreaterThan(2)
+    expect(seconds).toBeGreaterThan(0)
+    // The page cannot have worked on a picture for longer than the picture took.
+    expect(busyMs).toBeLessThan(1000 / rate + 5)
   }).toPass({ timeout: 15_000 })
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the line for bug reports gives the size of one map when there are several', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } }, view: { panes: 4, products: FOUR } }, { waitFor: 'made-KTLX|REF|0' })
+  await page.getByTestId('about-open').click()
+  const one = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>('[data-testid="pane-0"]')!
+    return { width: Math.round(pane.clientWidth * devicePixelRatio), height: Math.round(pane.clientHeight * devicePixelRatio), ratio: devicePixelRatio }
+  })
+  await expect(page.getByTestId('about-system')).toContainText(` · map: 4 maps of ${one.width} x ${one.height} pixels each, at pixel ratio ${one.ratio} · `)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the main process is asked again each time About opens, and tells nothing that names the user or the computer', async () => {
+  const { app, page, errors } = await openFake({ sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 210 } } }, { waitFor: 'made-KTLX|REF|0' })
+  const info = await page.evaluate(() => window.hookline.systemInfo())
+  // Chromium's own words, whatever they are on this computer. It must name these parts: a name that Chromium has dropped would read `not known`.
+  for (const part of ['webgl', 'compositing', 'raster', 'canvas2d'] as const) expect(info.gpu![part], part).toMatch(/^[a-z_]+$/)
+  expect(info.gpuCrashes).toBe(0)
+  expect(info.os).toMatch(/^\d+\.\d+/)
+  expect(info.screen!.scale).toBeGreaterThan(0)
+  expect(typeof info.onBattery).toBe('boolean')
+  expect(info.heat === null).toBe(info.platform !== 'darwin')
+
+  const line = page.getByTestId('about-system')
+  await page.getByTestId('about-open').click()
+  await expect(line).toContainText('graphics process crashed 0 times')
+  await page.getByTestId('about-close').click()
+  // As Electron tells it when the process that draws for Chromium has crashed. Leaving in an orderly way is no crash.
+  await app.evaluate(({ app }) => {
+    app.emit('child-process-gone', {}, { type: 'GPU', reason: 'clean-exit', exitCode: 0 })
+    app.emit('child-process-gone', {}, { type: 'GPU', reason: 'crashed', exitCode: 1 })
+    app.emit('child-process-gone', {}, { type: 'Utility', reason: 'crashed', exitCode: 1 })
+  })
+  await page.getByTestId('about-open').click()
+  await expect(line).toContainText('graphics process crashed 1 time ·')
+
+  const own = await app.evaluate(() => {
+    const os = process.getBuiltinModule('node:os')
+    return [os.hostname(), os.userInfo().username, os.homedir()]
+  })
+  const told = `${JSON.stringify(await page.evaluate(() => window.hookline.systemInfo()))} ${await line.innerText()}`.toLowerCase()
+  for (const name of own) if (name.length > 3) expect(told).not.toContain(name.toLowerCase())
   expect(errors).toEqual([])
   await app.close()
 })

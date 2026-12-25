@@ -45,7 +45,7 @@ test('a computer that draws the map without its graphics card is told so, and ca
   await page.getByTestId('about-open').click()
   await expect(page.getByTestId('about-system')).toContainText(/graphics: .*SwiftShader.* \(no graphics card in use\)/)
   // On a dense screen the map is drawn with a quarter of the pixels, and the notice says so.
-  await expect(page.getByTestId('about-system')).toContainText('pixel ratio 2, map drawn at 1 ·')
+  await expect(page.getByTestId('about-system')).toContainText(/ · map: 1 map of \d+ x \d+ pixels, drawn at 1 of pixel ratio 2 · /)
   await expect(notice).toContainText('less sharp')
   expect(await page.evaluate(() => document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')!.width / document.querySelector<HTMLElement>('#view')!.clientWidth)).toBe(1)
   await page.getByTestId('about-close').click()

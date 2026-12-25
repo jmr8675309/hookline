@@ -1,5 +1,5 @@
 import type { Map as MapView } from 'maplibre-gl'
-import { bugReport, drawnRatioFor, FrameMeter, isSoftwareRenderer, rendererOf, systemNotices, type SystemInfo } from '../core/system'
+import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, isSoftwareRenderer, rendererOf, systemNotices, type SystemInfo } from '../core/system'
 import { make } from './dom'
 
 export interface SystemParts {
@@ -25,18 +25,22 @@ function measure(map: MapView): FrameMeter {
   }
   map.on('movestart', () => {
     cancelAnimationFrame(ticking)
-    meter.pause()
+    meter.start(performance.now())
     rendered = false
     ticking = requestAnimationFrame(tick)
   })
   map.on('render', () => {
     if (!map.isMoving()) return
-    meter.frame(performance.now())
+    const now = performance.now()
+    // The time at which the browser began this frame, on the same clock (developer.mozilla.org/en-US/docs/Web/API/AnimationTimeline/currentTime).
+    // What has passed since is the page's own work. A slow frame with little of it was slow somewhere else: in the graphics.
+    const began = document.timeline.currentTime
+    meter.frame(now, typeof began === 'number' ? now - began : undefined)
     rendered = true
   })
   map.on('moveend', () => {
     cancelAnimationFrame(ticking)
-    meter.pause()
+    meter.stop(performance.now())
   })
   return meter
 }
@@ -73,15 +77,27 @@ export function watchSystem(map: MapView, { info, notice, line, opener }: System
     notice.hidden = text === '' || text === hidden
   }
   const write = () => {
-    line.textContent = `For bug reports: ${bugReport(known, { renderer, screenRatio: devicePixelRatio, drawnRatio: map.getPixelRatio(), framesPerSecond: meter.rate() })}`
+    const canvas = map.getCanvas()
+    // What is really drawn on. The map itself answers with the pixel ratio it was asked for, also when it draws with fewer pixels.
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+    const size = { width: gl?.drawingBufferWidth ?? canvas.width, height: gl?.drawingBufferHeight ?? canvas.height }
+    line.textContent = `For bug reports: ${bugReport(known, {
+      renderer, screenRatio: devicePixelRatio, drawnRatio: drawnRatioOf(size.width, map.getContainer().clientWidth, devicePixelRatio),
+      canvas: size, maps: Number(document.body.dataset['panes']) || 1, speed: meter.speed(performance.now()),
+    })}`
   }
+  const ask = () => info().then((got) => {
+    known = got
+  }, (error) => console.warn('About this computer:', error))
 
   look()
   // After the graphics card was reset, the map can be drawn by something else than before.
   map.on('webglcontextrestored', look)
-  opener.addEventListener('click', write)
-  info().then((got) => {
-    known = got
-    look()
-  }, (error) => console.warn('About this computer:', error))
+  // The heat, the battery, the screen and what Chromium says of its graphics all change while Hookline
+  // is open, and the last is not settled at the start. So the main process is asked each time.
+  opener.addEventListener('click', () => {
+    write()
+    void ask().then(write)
+  })
+  void ask().then(look)
 }

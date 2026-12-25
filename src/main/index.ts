@@ -2,14 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, screen, se
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
-import { availableParallelism, uptime } from 'node:os'
+import { availableParallelism, cpus, uptime } from 'node:os'
 import { MAX_COLOR_FILE_BYTES, colorFileName, decodeColorFile, withEnding } from '../core/color-file'
 import { cleanColors } from '../core/color-settings'
 import { MAX_PAL_BYTES } from '../core/pal-file'
 import { isSiteId } from '../core/sites'
 import { SleepClocks } from '../core/steady-time'
 import { PRODUCTS } from '../core/products/catalog'
-import type { SystemInfo } from '../core/system'
+import { graphicsStatus, type SystemInfo } from '../core/system'
 import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
@@ -330,10 +330,33 @@ handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown)
 // What is too old or too much goes first, so that the page never counts scans that About says are not kept.
 handle('scans:use', async () => trimCache(scansFolder()).then(() => cacheUse(scansFolder())))
 handle('scans:clear', async () => clearCache(scansFolder(), app.getPath('userData')))
-// A build for Intel processors also opens on an ARM chip, where it is translated and slow. Only Electron can tell.
-handle('system:info', async (): Promise<SystemInfo> => ({
-  version: app.getVersion(), platform: process.platform, arch: process.arch, translated: app.runningUnderARM64Translation === true,
-}))
+/** A process that draws for Chromium and keeps stopping makes for very slow frames, and the page cannot see it. */
+let gpuCrashes = 0
+app.on('child-process-gone', (_e, { type, reason }) => {
+  if (type === 'GPU' && reason !== 'clean-exit') gpuCrashes++
+})
+/** What a system cannot tell must not take the rest of the answer with it. */
+const orNull = <T>(ask: () => T): T | null => {
+  try {
+    return ask()
+  } catch {
+    return null
+  }
+}
+// For the line for bug reports. A build for Intel processors also opens on an ARM chip, where it is translated and
+// slow: only Electron can tell. All of it is read only, and none of it names the user, the computer or a file.
+handle('system:info', async (): Promise<SystemInfo> => {
+  const display = orNull(() => (page && !page.isDestroyed() ? screen.getDisplayMatching(page.getBounds()) : null))
+  return {
+    version: app.getVersion(), platform: process.platform, arch: process.arch, translated: app.runningUnderARM64Translation === true,
+    os: process.getSystemVersion(), chip: orNull(() => cpus()[0]?.model.trim()) || null,
+    screen: display && { scale: display.scaleFactor, refreshHz: display.displayFrequency },
+    gpu: graphicsStatus(orNull(() => app.getGPUFeatureStatus())), gpuCrashes,
+    // Only macOS tells how hot the computer is: elsewhere Electron has no such call.
+    heat: process.platform === 'darwin' ? orNull(() => powerMonitor.getCurrentThermalState()) : null,
+    onBattery: orNull(() => powerMonitor.isOnBatteryPower()),
+  }
+})
 /** After the PC slept or was offline, the feeds have waited long enough. */
 const lookNow = () => {
   for (const service of [radar, live, alerts, storms]) service.refresh()

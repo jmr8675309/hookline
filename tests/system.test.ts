@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { bugReport, drawnRatioFor, FrameMeter, isSoftwareRenderer, rendererOf, systemNotices, type SystemInfo } from '../src/core/system'
+import { bugReport, drawnRatioFor, drawnRatioOf, FrameMeter, graphicsStatus, isSoftwareRenderer, rendererOf, systemNotices, type GraphicsInfo, type GraphicsStatus, type SystemInfo } from '../src/core/system'
 
 // Names as real drivers give them.
 const NVIDIA = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)'
 const APPLE = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
 const SWIFTSHADER = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'
-const mac = (more: Partial<SystemInfo> = {}): SystemInfo => ({ version: '0.1.0', platform: 'darwin', arch: 'arm64', translated: false, ...more })
+const ALL_ON: GraphicsStatus = { webgl: 'enabled', compositing: 'enabled', raster: 'enabled', canvas2d: 'enabled', graphite: 'enabled_on' }
+// A MacBook with an Apple chip, plugged in and cool, on its own screen.
+const mac = (more: Partial<SystemInfo> = {}): SystemInfo => ({
+  version: '0.1.0', platform: 'darwin', arch: 'arm64', translated: false, os: '26.1.0', chip: 'Apple M5',
+  screen: { scale: 2, refreshHz: 120 }, gpu: ALL_ON, gpuCrashes: 0, heat: 'nominal', onBattery: false, ...more,
+})
+const pc = (more: Partial<SystemInfo> = {}): SystemInfo => mac({
+  platform: 'win32', arch: 'x64', os: '10.0.26100', chip: 'Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz', screen: { scale: 1, refreshHz: 60 }, heat: null, ...more,
+})
+// One map that fills a 14-inch MacBook screen, not moved yet.
+const drawing = (more: Partial<GraphicsInfo> = {}): GraphicsInfo => ({
+  renderer: APPLE, screenRatio: 2, drawnRatio: 2, canvas: { width: 3024, height: 1706 }, maps: 1, speed: null, ...more,
+})
 
 describe('a map drawn without a graphics card', () => {
   it('is known by the name of its driver', () => {
@@ -60,7 +72,7 @@ describe('what the user is told', () => {
   })
 
   it('does not speak of a Mac download on Windows, where there is no other version', () => {
-    expect(systemNotices({ version: '0.1.0', platform: 'win32', arch: 'x64', translated: true }, NVIDIA, 1)).toEqual([])
+    expect(systemNotices(pc({ translated: true }), NVIDIA, 1)).toEqual([])
   })
 
   it('says so when the map is drawn without the graphics card, and that it is less sharp only where it is', () => {
@@ -74,21 +86,112 @@ describe('what the user is told', () => {
 })
 
 describe('the line for bug reports', () => {
-  it('names the version, the build, the driver, the pixels and the speed', () => {
-    const line = bugReport(mac({ arch: 'x64', translated: true }), { renderer: APPLE, screenRatio: 2, drawnRatio: 2, framesPerSecond: 58.7 })
-    expect(line).toBe(`Hookline 0.1.0 · darwin x64, translated for an ARM chip · graphics: ${APPLE} · pixel ratio 2 · map speed: 59 frames a second while the map last moved`)
+  const parts = (line: string) => line.split(' · ')
+
+  it('names the build and the computer, what draws, the screen, the map, the power and the speed, in that order', () => {
+    const speed = { framesPerSecond: 58.7, pictures: 212, seconds: 3.66, busyMs: 4.26 }
+    expect(parts(bugReport(mac({ arch: 'x64', translated: true, chip: 'VirtualApple @ 2.50GHz processor' }), drawing({ speed })))).toEqual([
+      'Hookline 0.1.0',
+      'darwin 26.1.0 x64, translated for an ARM chip, VirtualApple @ 2.50GHz processor',
+      `graphics: ${APPLE}`,
+      'Chromium: webgl, compositing, raster, 2D canvas enabled; graphite enabled_on; graphics process crashed 0 times',
+      'screen: scale 2, 120 Hz',
+      'map: 1 map of 3024 x 1706 pixels, at pixel ratio 2',
+      'power: not on battery, heat nominal',
+      'map speed: 59 frames a second while the map last moved (212 pictures in 3.7 seconds, page busy 4.3 ms a picture)',
+    ])
   })
 
   it('says what is not known instead of leaving it out or making it up', () => {
-    const line = bugReport(null, { renderer: null, screenRatio: 1.25, drawnRatio: 1.25, framesPerSecond: null })
-    expect(line).toBe('Hookline, version not known · graphics: not named · pixel ratio 1.25 · map speed: not measured yet (move the map, then open this again)')
+    const line = bugReport(null, drawing({ renderer: null, screenRatio: 1.25, drawnRatio: 1.25, canvas: { width: 1800, height: 1000 } }))
+    expect(line).toBe('Hookline, version not known · graphics: not named · map: 1 map of 1800 x 1000 pixels, at pixel ratio 1.25 · map speed: not measured yet (move the map, then open this again)')
+    const bare = parts(bugReport(mac({ chip: null, gpu: null, screen: null }), drawing()))
+    expect(bare[1]).toBe('darwin 26.1.0 arm64, chip not named')
+    expect(bare[3]).toBe('Chromium: graphics status not known; graphics process crashed 0 times')
+    expect(bare.some((part) => part.startsWith('screen:'))).toBe(false)
   })
 
-  it('shows a slow map to a tenth of a frame, and says when the map is drawn with fewer pixels', () => {
-    const line = bugReport(mac(), { renderer: SWIFTSHADER, screenRatio: 2, drawnRatio: 1, framesPerSecond: 1.04 })
-    expect(line).toContain('(no graphics card in use)')
-    expect(line).toContain('pixel ratio 2, map drawn at 1')
-    expect(line).toContain('map speed: 1.0 frames a second')
+  it('tells a hot Mac on battery from a cool one, and says nothing of heat where the system does not tell', () => {
+    expect(bugReport(mac({ heat: 'serious', onBattery: true }), drawing())).toContain(' · power: on battery, heat serious · ')
+    expect(bugReport(pc(), drawing({ renderer: NVIDIA }))).toContain(' · power: not on battery · ')
+    expect(bugReport(pc({ onBattery: null }), drawing({ renderer: NVIDIA }))).toContain(' · power: battery not known · ')
+    expect(bugReport(pc(), drawing({ renderer: NVIDIA }))).toContain(' · win32 10.0.26100 x64, Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz · ')
+  })
+
+  it('gives Chromium\'s own word for each part of drawing, and how often its graphics process has crashed', () => {
+    const gpu = { webgl: 'enabled', compositing: 'disabled_software', raster: 'disabled_software', canvas2d: 'unavailable_off', graphite: 'not known' }
+    expect(bugReport(mac({ gpu, gpuCrashes: 1 }), drawing())).toContain(' · Chromium: webgl enabled; compositing, raster disabled_software; 2D canvas unavailable_off; graphite not known; graphics process crashed 1 time · ')
+    expect(bugReport(mac({ gpuCrashes: 7 }), drawing())).toContain('graphics process crashed 7 times')
+  })
+
+  it('leaves out the rate of a screen that does not give one', () => {
+    expect(bugReport(pc({ platform: 'linux', screen: { scale: 1.5, refreshHz: 0 } }), drawing())).toContain(' · screen: scale 1.5 · ')
+    expect(bugReport(mac({ screen: { scale: 2, refreshHz: 59.94 } }), drawing())).toContain(' · screen: scale 2, 59.94 Hz · ')
+  })
+
+  it('gives the size of one map and how many there are', () => {
+    expect(bugReport(mac(), drawing({ canvas: { width: 1511, height: 852 }, maps: 4 }))).toContain(' · map: 4 maps of 1511 x 852 pixels each, at pixel ratio 2 · ')
+  })
+
+  it('says when the map is drawn with fewer pixels than the screen has', () => {
+    const soft = bugReport(mac(), drawing({ renderer: SWIFTSHADER, drawnRatio: 1, canvas: { width: 1512, height: 853 } }))
+    expect(soft).toContain('(no graphics card in use)')
+    expect(soft).toContain(' · map: 1 map of 1512 x 853 pixels, drawn at 1 of pixel ratio 2 · ')
+    // A 5K screen: the map stops at 4096 pixels across.
+    const wide = bugReport(mac(), drawing({ drawnRatio: drawnRatioOf(4096, 2560, 2), canvas: { width: 4096, height: 2190 } }))
+    expect(wide).toContain(' · map: 1 map of 4096 x 2190 pixels, drawn at 1.6 of pixel ratio 2 · ')
+  })
+
+  it('shows a slow map to a tenth of a frame', () => {
+    const line = bugReport(mac(), drawing({ speed: { framesPerSecond: 1.04, pictures: 5, seconds: 4.8, busyMs: null } }))
+    expect(line).toMatch(/ · map speed: 1\.0 frames a second while the map last moved \(5 pictures in 4\.8 seconds\)$/)
+  })
+
+  it('still says how few pictures came when no two came in a row', () => {
+    const few = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 3, seconds: 4.2, busyMs: 2 } }))
+    expect(few).toMatch(/ · map speed: 3 pictures in 4\.2 seconds of moving, no two in a row, page busy 2\.0 ms a picture$/)
+    const one = bugReport(mac(), drawing({ speed: { framesPerSecond: null, pictures: 1, seconds: 12.4, busyMs: null } }))
+    expect(one).toMatch(/ · map speed: 1 picture in 12 seconds of moving, no two in a row$/)
+  })
+})
+
+describe('what Chromium says of its graphics', () => {
+  it('is kept for the parts a map needs, in its own words', () => {
+    // As Electron 45 tells it on a Windows computer with a graphics card: it names no `webgl2`.
+    const told = {
+      '2d_canvas': 'enabled', direct_rendering_display_compositor: 'disabled_off_ok', gpu_compositing: 'enabled', multiple_raster_threads: 'enabled_on', opengl: 'enabled_on',
+      rasterization: 'enabled', raw_draw: 'disabled_off_ok', skia_graphite: 'disabled_off', trees_in_viz: 'disabled_off', video_decode: 'enabled', video_encode: 'enabled',
+      webgl: 'enabled', webgpu: 'enabled', webnn: 'disabled_off',
+    }
+    expect(graphicsStatus(told)).toEqual({ webgl: 'enabled', compositing: 'enabled', raster: 'enabled', canvas2d: 'enabled', graphite: 'disabled_off' })
+  })
+
+  it('goes by `webgl2` where an older Chromium still names it, because that is what the map needs', () => {
+    expect(graphicsStatus({ webgl: 'enabled', webgl2: 'unavailable_off', rasterization: 'disabled_software' })).toMatchObject({ webgl: 'unavailable_off', raster: 'disabled_software' })
+  })
+
+  it('says which part is not known, and is nothing when Chromium tells none of them', () => {
+    expect(graphicsStatus({ webgl: 'enabled', gpu_compositing: 7 })).toEqual({ webgl: 'enabled', compositing: 'not known', raster: 'not known', canvas2d: 'not known', graphite: 'not known' })
+    for (const nothing of [{}, null, undefined, 'enabled', { webgl: '' }]) expect(graphicsStatus(nothing)).toBeNull()
+  })
+})
+
+describe('the pixel ratio a map is really drawn with', () => {
+  it('is the screen\'s when the canvas has the screen\'s pixels, give or take the rounding', () => {
+    expect(drawnRatioOf(3024, 1512, 2)).toBe(2)
+    expect(drawnRatioOf(1796, 1437, 1.25)).toBe(1.25) // 1796.25 pixels, rounded.
+    expect(drawnRatioOf(376, 301, 1.25)).toBe(1.25)
+  })
+
+  it('is lower when the map stops at its largest canvas or draws without a graphics card', () => {
+    expect(drawnRatioOf(4096, 2560, 2)).toBeCloseTo(1.6, 6) // A 5K screen.
+    expect(drawnRatioOf(4096, 2240, 2)).toBeCloseTo(1.83, 2) // A 24-inch iMac.
+    expect(drawnRatioOf(4096, 4200, 1)).toBeCloseTo(0.975, 3)
+    expect(drawnRatioOf(1512, 1512, 2)).toBe(1)
+  })
+
+  it('is taken as the screen\'s while the map has no size', () => {
+    expect(drawnRatioOf(0, 0, 2)).toBe(2)
   })
 })
 
@@ -96,8 +199,69 @@ describe('FrameMeter', () => {
   it('knows nothing before two frames have come one after the other', () => {
     const meter = new FrameMeter()
     expect(meter.rate()).toBeNull()
+    expect(meter.speed(0)).toBeNull()
     meter.frame(1000)
     expect(meter.rate()).toBeNull()
+  })
+
+  it('counts the pictures of a move in which no two came in a row, and how long it took', () => {
+    const meter = new FrameMeter()
+    meter.start(1000)
+    // The map hears of the pointer once a second, and the screen turns in between.
+    for (const ms of [1400, 2400, 3400]) {
+      meter.frame(ms)
+      meter.pause()
+    }
+    expect(meter.speed(4000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 3, busyMs: null }) // Still moving.
+    meter.stop(5000)
+    expect(meter.speed(60_000)).toEqual({ framesPerSecond: null, pictures: 3, seconds: 4, busyMs: null })
+  })
+
+  it('speaks of the last move, not of one before it', () => {
+    const meter = new FrameMeter()
+    meter.start(0)
+    for (let ms = 0; ms <= 1000; ms += 20) meter.frame(ms) // A quick move.
+    meter.stop(1000)
+    expect(meter.rate()).toBeCloseTo(50, 6)
+    meter.start(10_000)
+    for (const ms of [10_500, 11_500]) {
+      meter.frame(ms)
+      meter.pause()
+    }
+    meter.stop(12_000)
+    expect(meter.rate()).toBeNull()
+    expect(meter.speed(12_000)).toMatchObject({ pictures: 2, seconds: 2 })
+  })
+
+  it('keeps what it knows through a move in which nothing was drawn, as when the window is resized', () => {
+    const meter = new FrameMeter()
+    meter.start(0)
+    for (let ms = 0; ms <= 1000; ms += 20) meter.frame(ms)
+    meter.stop(1000)
+    meter.start(5000)
+    meter.stop(5000)
+    expect(meter.rate()).toBeCloseTo(50, 6)
+    expect(meter.speed(9000)).toMatchObject({ pictures: 51, seconds: 1 })
+  })
+
+  it('gives the time the page itself worked on a picture, over the pictures where that is known', () => {
+    const meter = new FrameMeter()
+    meter.start(0)
+    meter.frame(1000, 900)
+    meter.frame(2000, 700)
+    meter.frame(3000)
+    meter.stop(3000)
+    expect(meter.speed(3000)).toEqual({ framesPerSecond: 1, pictures: 3, seconds: 3, busyMs: 800 })
+  })
+
+  it('takes a frame that comes after a move has ended as the first of another', () => {
+    const meter = new FrameMeter()
+    meter.start(0)
+    meter.frame(100)
+    meter.stop(200)
+    meter.frame(5000)
+    meter.frame(5100)
+    expect(meter.speed(5100)).toEqual({ framesPerSecond: 10, pictures: 2, seconds: 0.1, busyMs: null })
   })
 
   it('gives the frames a second of a steady map', () => {
