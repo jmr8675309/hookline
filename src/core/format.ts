@@ -54,12 +54,21 @@ const SHAPES = {
  * Making a formatter takes far longer than using one, and every heading needs several, so they
  * are kept. A formatter keeps the time zone it was made in, so all are made again when the
  * computer's zone changes.
+ *
+ * A change of the clock shows in every time and is seen at once. A move between two zones that
+ * have the same time, as from Arizona to California in summer, changes only the name. Asking for
+ * the name makes a formatter, so that is done once a minute at most.
  */
-let kept: { offset: number; made: Map<string, Intl.DateTimeFormat> } | null = null
+let kept: { offset: number; zone: string; askedMs: number; made: Map<string, Intl.DateTimeFormat> } | null = null
+const ASK_ZONE_EVERY_MS = 60_000
 
 function formatter(shape: keyof typeof SHAPES, now: Date, zone?: string, locale?: string): Intl.DateTimeFormat {
   const offset = now.getTimezoneOffset()
-  if (kept?.offset !== offset) kept = { offset, made: new Map() }
+  const askedMs = performance.now()
+  if (!kept || kept.offset !== offset || askedMs - kept.askedMs >= ASK_ZONE_EVERY_MS) {
+    const own = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    kept = { offset, zone: own, askedMs, made: kept?.offset === offset && kept.zone === own ? kept.made : new Map() }
+  }
   // The key only tells two days apart, so it is the same everywhere.
   const how = shape === 'key' ? 'en-CA' : (locale ?? [])
   const name = `${shape}|${zone ?? ''}|${how}`

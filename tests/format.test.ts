@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { beamHeight, clockRange, clockTime, distance, distanceIn, DISTANCE_UNITS, feet, movement, MS_PER_KNOT, readUnits, speed, speedFrom, speedIn, SPEED_UNITS, toward, UNIT_WORDS, USUAL_UNITS, type DayStyle } from '../src/core/format'
+import { beamHeight, clockRange, clockTime, distance, distanceIn, DISTANCE_UNITS, feet, movement, MS_PER_KNOT, readUnits, speed, speedFrom, speedIn, SPEED_UNITS, toward, UNIT_WORDS, USUAL_UNITS, type DayStyle, type TimeStyle } from '../src/core/format'
 
 afterEach(() => void vi.restoreAllMocks())
 
@@ -98,11 +98,49 @@ describe('a time on screen', () => {
     const now = new Date(2026, 4, 20, 15, 30).getTime()
     clockTime(now, now) // They may still have to be made.
     clockTime(now - 30 * HOUR, now)
+    const started = performance.now()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(started)
     const made = vi.spyOn(Intl, 'DateTimeFormat')
     const toLocale = vi.spyOn(Date.prototype, 'toLocaleString')
     for (let i = 0; i < 144; i++) clockTime(now - i * HOUR, now)
     expect(made).not.toHaveBeenCalled()
     expect(toLocale).not.toHaveBeenCalled()
+    // Once a minute one is made to ask which zone the computer is in, and no other.
+    clock.mockReturnValue(started + 61_000)
+    for (let i = 0; i < 144; i++) clockTime(now - i * HOUR, now)
+    expect(made).toHaveBeenCalledTimes(1)
+    expect(made).toHaveBeenCalledWith()
+  })
+})
+
+describe('a computer that is taken to another time zone', () => {
+  const zoneNow = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
+  const [own, set] = [zoneNow(), process.env['TZ']]
+  afterEach(() => {
+    // Taking the name away again does not bring the zone back, so it is first set to what it was.
+    process.env['TZ'] = own
+    if (set === undefined) delete process.env['TZ']
+  })
+
+  it('names the new zone within a minute, also where the clock stays as it was', async () => {
+    // In summer Arizona and California have the same time under two names. 8:30 in the evening of 3 July in both.
+    const july = Date.UTC(2026, 6, 4, 3, 30)
+    vi.resetModules() // What is kept for the other tests does not see this move.
+    const moved = await import('../src/core/format')
+    const said = (style: TimeStyle = {}) => plain(moved.clockTime(july, july, { locale: US, ...style }))
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    process.env['TZ'] = 'America/Phoenix'
+    expect(zoneNow()).toBe('America/Phoenix')
+    expect(said()).toBe('8:30 PM MST')
+    process.env['TZ'] = 'America/Los_Angeles'
+    expect(new Date(july).getTimezoneOffset()).toBe(420) // Seven hours behind UTC, as before.
+    clock.mockReturnValue(1000 + 61_000)
+    expect(said()).toBe('8:30 PM PDT')
+    expect(said({ seconds: true, day: 'date-always' })).toBe('Jul 3, 8:30:00 PM PDT')
+    // A move to a zone with another time is seen at once.
+    process.env['TZ'] = 'America/New_York'
+    expect(said()).toBe('11:30 PM EDT')
+    expect(said({ zone: 'America/Los_Angeles' })).toBe('8:30 PM PDT')
   })
 })
 
