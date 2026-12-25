@@ -83,10 +83,12 @@ test('a past scan gets the satellite picture of its own time', async () => {
     return Math.round((Date.now() - at) / 60_000)
   }).toBeGreaterThanOrEqual(60)
   const time = new Date(Date.now() - 62 * 60_000).getTime()
-  const shown = /over infrared (\d+):(\d+)/.exec(await page.getByTestId('heading-0').innerText())!
+  // In the hour after midnight the picture is from yesterday, and the heading then leads with the date.
+  const shown = /over infrared (?:[A-Z][a-z]+ \d+, )?(\d+):(\d+)/.exec(await page.getByTestId('heading-0').innerText())!
   const minutes = (Number(shown[1]) % 12) * 60 + Number(shown[2])
   const wanted = (new Date(time).getHours() % 12) * 60 + new Date(time).getMinutes()
-  expect(Math.abs(minutes - wanted)).toBeLessThanOrEqual(2)
+  const apart = Math.abs(minutes - wanted)
+  expect(Math.min(apart, 720 - apart)).toBeLessThanOrEqual(2) // Twelve o'clock comes right after eleven.
   await app.close()
 })
 
