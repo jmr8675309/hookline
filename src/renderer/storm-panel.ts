@@ -119,7 +119,12 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       panel.classList.toggle('wide', tabled)
       head.append(make('h2', 'Storms'), close)
       if (gone) head.append(make('p', describeGone(gone, simple), 'storm-gone'))
+      // A table that was moved sideways stays there. A new one would start at its left edge, with the column that was just sorted by out of sight.
+      const frame = () => panel.querySelector<HTMLElement>('div.storm-table')
+      const left = frame()?.scrollLeft ?? 0
       refill(panel, [head, switches(), ...(relative ? [taken()] : []), ...(simple ? [] : [shapes()]), ...notes(now), tabled ? table(now) : list(now)])
+      const next = frame()
+      if (next && left > 0) next.scrollLeft = left
     }
   }
 

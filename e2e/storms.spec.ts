@@ -590,6 +590,24 @@ test('in the full view the storms can be shown as a table, sorted by any column,
   expect(notice.x).toBeGreaterThanOrEqual(0)
   expect(notice.x + notice.width).toBeLessThanOrEqual((await panel.boundingBox())!.x)
   expect(notice.width).toBeGreaterThan(150)
+  // Moved sideways, the table stays there when it is sorted and when the radar reports again, or the column that was sorted by would be out of sight.
+  // The panel is narrowed here, so that any font leaves something to move.
+  await panel.evaluate((p) => { p.style.width = '360px' })
+  const frame = page.locator('div.storm-table')
+  const moved = () => frame.evaluate((f) => Math.round(f.scrollLeft))
+  await frame.evaluate((f) => { f.scrollLeft = f.scrollWidth; f.dataset['old'] = 'sort' })
+  const end = await moved()
+  expect(end).toBeGreaterThan(100)
+  await sortBy('rotation').click()
+  await expect(caption).toHaveText('Sorted by rotation strength, strongest first.')
+  await expect(page.locator('div.storm-table[data-old]')).toHaveCount(0) // It is a new table.
+  expect(await moved()).toBe(end)
+  await expect(sortBy('rotation')).toBeInViewport()
+  await frame.evaluate((f) => { f.dataset['old'] = 'report' })
+  await sendStorms(app, status)
+  await expect(page.locator('div.storm-table[data-old]')).toHaveCount(0)
+  expect(await moved()).toBe(end)
+  await panel.evaluate((p) => { p.style.width = '' })
   // With no storms there is nothing to put in a table, and the panel says so in its usual words.
   await sendStorms(app, { site: 'KTLX', timeMs: null })
   await expect(table).toHaveCount(0)
