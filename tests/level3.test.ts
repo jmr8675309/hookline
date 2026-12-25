@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { TruncatedFileError } from '../src/core/level2/records'
 import { decodeRadialProduct } from '../src/core/level3/radial'
-import { compareSweeps, sameSweep } from '../scripts/check-accuracy'
+import { compareSweeps, compareVelocity, sameSweep, turned } from '../scripts/check-accuracy'
 import type { MomentSweep, Volume } from '../src/core/types'
 
 const TEXT_HEADER = 'SDUS54 KOUN 241950\r\r\nN0BTLX\r\r\n'
@@ -134,6 +134,68 @@ describe('compareSweeps', () => {
   })
 })
 
+describe('compareVelocity', () => {
+  /** Hookline's unfolded velocity: steps of 0.01 m/s from -300. */
+  const ours = (azimuths: number[], rows: (number | null)[][], over: Partial<MomentSweep> = {}) =>
+    sweep(azimuths, rows.map((row) => row.map((ms) => (ms === null ? 0 : Math.round(ms * 100) + 30002))), { moment: 'CLEAN', scale: 100, offset: 30002, ...over })
+  /** The radar's own: steps of 0.5 m/s, level 129 is no wind, as in a real N0G. `null` is below threshold, `'folded'` range folded. */
+  const theirs = (azimuths: number[], rows: (number | null | 'folded')[][], over: Partial<MomentSweep> = {}) =>
+    sweep(azimuths, rows.map((row) => row.map((ms) => (ms === null ? 0 : ms === 'folded' ? 1 : ms * 2 + 129))), { moment: 'CLEAN', scale: 2, offset: 129, ...over })
+  const NYQUIST = [26.3]
+
+  it('takes two speeds within 2 m/s for the same wind, and 2.5 m/s not', () => {
+    const c = compareVelocity(ours([10], [[10, 11.9, -20.2, 7.5]]), theirs([10], [[10, 10, -22, 10]]), NYQUIST)
+    expect(c).toMatchObject({ gates: 4, agree: 3, wrapped: 0, other: 1, atLimit: 0 })
+    expect(c.worst).toEqual([{ azimuthDeg: 10, rangeKm: 0.875, level2: 7.5, level3: 10 }])
+  })
+
+  it('tells apart what is off by whole wraps, either way and more than one', () => {
+    const wrap = 2 * 26.3
+    const c = compareVelocity(ours([10], [[10 + wrap, 10 - wrap, 10 + 2 * wrap, 10 + wrap / 2, 10 + wrap + 2.6]]), theirs([10], [[10, 10, 10, 10, 10]]), NYQUIST)
+    expect(c).toMatchObject({ gates: 5, agree: 0, wrapped: 3, other: 2 })
+    expect(c.worst[0]).toMatchObject({ level3: 10 })
+    expect(c.worst[0]!.level2).toBeCloseTo(10 + 2 * wrap, 2) // Largest first.
+  })
+
+  it('goes by the speed limit of each beam, which changes within a sweep', () => {
+    const level2 = ours([10, 20], [[10 + 2 * 8], [10 + 2 * 8]])
+    const level3 = theirs([10, 20], [[10], [10]])
+    expect(compareVelocity(level2, level3, [8, 26.3])).toMatchObject({ gates: 2, wrapped: 1, other: 1 })
+    // Without limits nothing can be called a wrap.
+    expect(compareVelocity(level2, level3, undefined)).toMatchObject({ gates: 2, wrapped: 0, other: 2 })
+  })
+
+  it('leaves out gates that only one of them has, and counts them', () => {
+    const c = compareVelocity(ours([10, 50], [[10, null, 10, null], [5, 5, 5, 5]]), theirs([10], [[10, 10, null, 'folded']]), NYQUIST)
+    expect(c).toMatchObject({ gates: 1, agree: 1, onlyLevel2: 5, onlyLevel3: 1, other: 0 })
+  })
+
+  it('leaves out gates where the radar\'s own product is at its limit, and counts them', () => {
+    // 63 m/s is its highest step and -63.5 its lowest. The wind may be faster than it can say.
+    const c = compareVelocity(ours([10], [[75, 63, -80, 62.5, -63]]), theirs([10], [[63, 63, -63.5, 62.5, -63]]), NYQUIST)
+    expect(c).toMatchObject({ gates: 2, agree: 2, atLimit: 3, wrapped: 0, other: 0 })
+  })
+
+  it('lines gates up by range and beams by angle, as for reflectivity', () => {
+    const level2 = ours([359.9, 0.4], [[10, 20], [30, 40]], { firstGateKm: 0.375 })
+    const level3 = theirs([0.38, 359.92], [[null, 30, 40], [null, 10, 20]])
+    expect(compareVelocity(level2, level3, [26.3, 26.3])).toMatchObject({ gates: 4, agree: 4, onlyLevel2: 0, onlyLevel3: 0 })
+  })
+
+  it('fails for the same sweep turned a quarter circle', () => {
+    const azimuths = Array.from({ length: 360 }, (_, i) => i + 0.5)
+    // Wind from the west: toward the radar on one side and away on the other.
+    const wind = azimuths.map((azimuth) => [Math.round(40 * Math.cos(((azimuth - 90) * Math.PI) / 180))])
+    const limits = azimuths.map(() => 26.3)
+    const [level2, level3] = [ours(azimuths, wind, { azWidthDeg: 1 }), theirs(azimuths, wind, { azWidthDeg: 1 })]
+    expect(compareVelocity(level2, level3, limits)).toMatchObject({ gates: 360, agree: 360 })
+    const wrong = compareVelocity(turned(level2), level3, limits)
+    expect(wrong.gates).toBe(360)
+    expect(wrong.agree).toBeLessThan(20)
+    expect(turned(level2).raw).toBe(level2.raw) // The data itself is not touched.
+  })
+})
+
 describe('sameSweep', () => {
   const ref = (seconds: number, elevationDeg: number, over: Partial<MomentSweep> = {}) =>
     sweep([10], [[0]], { startMs: seconds * 1000, elevationDeg, ...over })
@@ -152,6 +214,17 @@ describe('sameSweep', () => {
     const wanted = ref(1042.1, 0.439)
     const v = volume(ref(1000.5, 0.264), ref(1017.4, 0.264), wanted, ref(1059.6, 0.439), ref(1084.5, 0.835))
     expect(sameSweep(v, made(1000, 58))).toBe(wanted)
+  })
+
+  it('finds the velocity sweep that a velocity product was made from', () => {
+    const vel = (seconds: number, elevationDeg: number) => ref(seconds, elevationDeg, { moment: 'VEL' })
+    const [first, repeat, higher] = [vel(1017, 0.53), vel(1135.2, 0.53), vel(1050, 0.92)]
+    const v = volume(ref(1000.6, 0.53), first, ref(1034, 0.92), higher, ref(1118.7, 0.53), repeat)
+    expect(sameSweep(v, made(1000, 33), 'VEL')).toBe(first)
+    expect(sameSweep(v, made(1119, 152), 'VEL')).toBe(repeat)
+    expect(sameSweep(v, { endS: 66, sweep: { startMs: 1_000_000, elevationDeg: 0.9 } }, 'VEL')).toBe(higher)
+    expect(sameSweep(v, made(1000, 16), 'VEL')).toBeNull() // No velocity sweep had begun by then.
+    expect(sameSweep(volume(ref(1000.6, 0.53)), made(1000, 33), 'VEL')).toBeNull()
   })
 
   it('returns null for another scan or another angle', () => {
