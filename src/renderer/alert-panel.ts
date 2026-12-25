@@ -1,10 +1,8 @@
-import { ALERT_KINDS, NOT_SHOWN, colorOf, hasStarted, isActive, type Alert, type AlertKind, type Outline } from '../core/alerts'
+import { ALERT_KINDS, NOT_SHOWN, colorOf, hasStarted, isActive, isLate, type Alert, type AlertKind, type Outline } from '../core/alerts'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { make, refill } from './dom'
 
-/** The feed is checked every 30 seconds, so this means several checks in a row have failed. */
-const LATE_MS = 180_000
 const FIRST_LOAD_MS = 30_000
 const NO_OUTLINE = 'It has no outline, so it is not on the map.'
 
@@ -50,12 +48,15 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let time: SteadyTime | null = null
   let sure: SteadyTime | null = null
   let agoMs: number | null = null
+  /** Checks that have failed since the list came. */
+  let missed = 0
   const openedMs = performance.now()
   /** `updated`: a newer message took its place while it was open. */
   let picked: { alert: Alert; updated: boolean }[] = []
   /** Names of warnings that ended while they were open. */
   let ended: string[] = []
-  let endLines: (() => void)[] = []
+  /** Lines that change while the panel stays as it is: time left, and when the list came. */
+  let liveLines: (() => void)[] = []
   let drawn = ''
   let built = ''
   let past = false
@@ -75,6 +76,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   const endsText = (a: Alert) => (waiting(a) ? starts(a.startsMs!, nowMs()) : until(a.endsMs, nowMs()) + (maybeOver(a) ? ', may have ended' : ''))
   /** How long ago the list was received. */
   const age = () => (agoMs === null || !time ? null : agoMs + time.elapsed())
+  const late = () => isLate(age() ?? 0, missed)
   const active = () => all.filter((a) => isActive(a, sure?.atLeast() ?? Date.now()))
   const shown = () => active().filter((a) => !hidden.has(a.kind))
 
@@ -116,21 +118,21 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     if (!panel.hidden && view !== built) {
       built = view
       build(known, visible)
-    } else for (const refresh of endLines) refresh() // Rebuilding would undo a text selection.
+    } else for (const refresh of liveLines) refresh() // Rebuilding would undo a text selection.
   }
 
   /** Old warnings must never pass for current ones. */
   function showNotice(): void {
     let text = ''
     const old = age()
-    if (old !== null && old > LATE_MS) text = `Warnings were last updated ${Math.floor(old / 60_000)} min ago. Newer ones may be missing.`
+    if (old !== null && late()) text = `Warnings were last updated ${Math.floor(old / 60_000)} min ago. Newer ones may be missing.`
     else if (old === null && performance.now() - openedMs > FIRST_LOAD_MS) text = 'Warnings could not be loaded. Trying again.'
     if (notice.textContent !== text) notice.textContent = text
     notice.hidden = text === ''
   }
 
   function build(known: Alert[], visible: Alert[]): void {
-    endLines = []
+    liveLines = []
     const head = make('header')
     const close = make('button', 'Close', 'alerts-close')
     close.addEventListener('click', () => show(false))
@@ -147,12 +149,26 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     if (picked.length > 0) {
       const back = make('button', 'All warnings', 'alerts-back')
       back.addEventListener('click', () => { picked = []; ended = []; panel.scrollTop = 0; update() })
-      head.append(back, close, ...news)
+      head.append(back, updatedLine(), close, ...news)
       refill(panel, [head, ...picked.map((p) => describe(p.alert, p.updated))])
     } else {
-      head.append(make('h2', 'Warnings'), close, ...news)
+      head.append(make('h2', 'Warnings'), updatedLine(), close, ...news)
       refill(panel, [head, kindSwitches(known), ...hiddenNote(known), list(visible)])
     }
+  }
+
+  /** Every layer shows its own time. This one is the time of the last list that arrived, not of the last try. */
+  function updatedLine(): HTMLElement {
+    const line = make('small', '', 'alerts-updated')
+    const say = () => {
+      const old = age()
+      const text = old === null ? 'Not loaded yet' : `Updated ${when(nowMs() - old, nowMs())}`
+      if (line.textContent !== text) line.textContent = text
+      line.dataset['level'] = late() ? 'late' : 'fresh'
+    }
+    say()
+    liveLines.push(say)
+    return line
   }
 
   function kindSwitches(known: Alert[]): HTMLElement {
@@ -216,7 +232,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       if (ends.textContent !== text) ends.textContent = text
     }
     line()
-    endLines.push(line)
+    liveLines.push(line)
     box.append(make('h3', a.title), ends)
     if (updated) box.append(make('p', `Updated at ${clockTime(a.sentMs)}`))
     box.append(make('p', a.area))
@@ -273,6 +289,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       time = new SteadyTime(status.nowMs)
       sure = new SteadyTime(status.atLeastMs)
       agoMs = status.agoMs
+      missed = status.missed ?? 0
       if (JSON.stringify(status.alerts) !== JSON.stringify(all)) {
         all = status.alerts
         drawn = '' // An update may keep its id but change its outline.

@@ -261,3 +261,65 @@ describe('warnings of a kind that is switched off', () => {
     expect(t.count()).toBe('0')
   })
 })
+
+describe('how old the list is', () => {
+  const at = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+  it('is always in the panel: the time the list came, in the list and in a full text', () => {
+    const t = open()
+    t.toggle()
+    expect(t.get('alerts-updated').textContent).toBe('Not loaded yet')
+    t.send([alert('severe')], { agoMs: 7 * MIN })
+    expect(t.get('alerts-updated').textContent).toBe(`Updated ${at(NOW - 7 * MIN)}`)
+    expect(t.get('alerts-updated').parentElement!.tagName).toBe('header')
+    t.made.pick([alert('severe')])
+    expect(t.get('alerts-updated').textContent).toBe(`Updated ${at(NOW - 7 * MIN)}`)
+  })
+
+  it('moves on with each new list without the panel being built again', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe')])
+    const [line, item] = [t.get('alerts-updated'), t.items()[0]]
+    vi.advanceTimersByTime(3 * MIN)
+    expect(line.textContent).toBe(`Updated ${at(NOW)}`) // Still the time it came, not the time of the last try.
+    t.send([alert('severe')])
+    expect(t.get('alerts-updated')).toBe(line)
+    expect(t.items()[0]).toBe(item)
+    expect(line.textContent).toBe(`Updated ${at(NOW + 3 * MIN)}`)
+  })
+
+  it('has its date when the list came on another day', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe', { endsMs: null })], { agoMs: 20 * HOUR })
+    expect(t.get('alerts-updated').textContent).toMatch(/^Updated \S+, \S+ \d+, /)
+  })
+
+  it('is called out on the map after two checks in a row have failed', () => {
+    const t = open()
+    t.send([alert('severe')])
+    expect(t.notice.hidden).toBe(true)
+    vi.advanceTimersByTime(30_000)
+    t.send([alert('severe')], { agoMs: 30_000, missed: 1 })
+    expect(t.notice.hidden).toBe(true)
+    vi.advanceTimersByTime(30_000)
+    t.send([alert('severe')], { agoMs: 60_000, missed: 2 })
+    expect(t.notice.hidden).toBe(false)
+    expect(t.notice.textContent).toBe('Warnings were last updated 1 min ago. Newer ones may be missing.')
+    t.toggle()
+    expect(t.get('alerts-updated').dataset['level']).toBe('late')
+    t.send([alert('severe')])
+    expect(t.notice.hidden).toBe(true)
+    expect(t.get('alerts-updated').dataset['level']).toBe('fresh')
+  })
+
+  it('is called out too when nothing more is heard about the checks, well before three minutes', () => {
+    const t = open()
+    t.send([alert('severe')])
+    vi.advanceTimersByTime(100_000)
+    expect(t.notice.hidden).toBe(true)
+    vi.advanceTimersByTime(10_000)
+    expect(t.notice.textContent).toBe('Warnings were last updated 1 min ago. Newer ones may be missing.')
+  })
+})

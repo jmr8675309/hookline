@@ -1,11 +1,9 @@
-import { ALERT_EVENTS, parseAlerts, type Alert } from '../core/alerts'
+import { ALERT_EVENTS, CHECK_MS, CHECK_TIMEOUT_MS, parseAlerts, type Alert } from '../core/alerts'
 import { PC_CLOCKS, SteadyTime, type Clocks } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { headerTimeMs } from './clock'
 
 const ADDRESS = `https://api.weather.gov/alerts/active?status=actual&event=${ALERT_EVENTS.map(encodeURIComponent).join(',')}`
-const CHECK_MS = 30_000
-const TIMEOUT_MS = 20_000
 
 export interface AlertDeps {
   fetch: typeof globalThis.fetch
@@ -22,6 +20,8 @@ export class AlertService {
    * could hide warnings that still count.
    */
   private since: SteadyTime | null = null
+  /** Checks that have failed since the last good reply. */
+  private missed = 0
   private readonly clocks: Clocks
   /** Of the check that is running or planned. Null when stopped. */
   private abort: AbortController | null = null
@@ -56,14 +56,14 @@ export class AlertService {
 
   private tell(): void {
     const [nowMs, atLeastMs] = this.since ? [this.since.now(), this.since.atLeast()] : [this.clocks.wall(), this.clocks.wall()]
-    this.deps.emit({ alerts: this.alerts, agoMs: this.since?.elapsed() ?? null, nowMs, atLeastMs })
+    this.deps.emit({ alerts: this.alerts, agoMs: this.since?.elapsed() ?? null, missed: this.missed, nowMs, atLeastMs })
   }
 
   private async check(signal: AbortSignal): Promise<void> {
     try {
       const res = await this.deps.fetch(ADDRESS, {
         headers: { 'user-agent': 'hookline', accept: 'application/geo+json' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
         redirect: 'error',
       })
       if (!res.ok) throw new Error(`Warnings: HTTP ${res.status}`)
@@ -72,8 +72,11 @@ export class AlertService {
       if (signal.aborted) return
       this.alerts = alerts
       this.since = new SteadyTime(headerTimeMs(date) ?? this.clocks.wall(), this.clocks)
+      this.missed = 0
     } catch (error) {
-      if (!signal.aborted) console.warn('Checking warnings failed:', error)
+      if (signal.aborted) return
+      this.missed++
+      console.warn('Checking warnings failed:', error)
     }
     if (signal.aborted) return
     this.tell() // Also after a failure: the page shows how old its warnings are.

@@ -29,7 +29,7 @@ const ok = async () => Response.json(one, { headers: { date: 'Thu, 24 Dec 2026 2
 it('says at once that nothing is known yet, then reports, and checks again in 30 seconds', async () => {
   const t = setup([ok])
   t.service.start()
-  expect(t.last()).toEqual({ alerts: [], agoMs: null, nowMs: 100, atLeastMs: 100 })
+  expect(t.last()).toEqual({ alerts: [], agoMs: null, missed: 0, nowMs: 100, atLeastMs: 100 })
   await settle()
   expect(t.last()).toMatchObject({ alerts: [{ kind: 'tornado' }], agoMs: 0, nowMs: T })
   expect(t.waits.at(-1)!.ms).toBe(30_000)
@@ -45,12 +45,24 @@ it('keeps the warnings when a check fails, with the time of the last good one', 
     t.tick(30_000)
     t.waits.at(-1)!.run()
     await settle()
-    expect(t.last()).toMatchObject({ alerts: [{ kind: 'tornado' }], agoMs: 30_000 * (i + 1), nowMs: T + 30_000 * (i + 1) })
+    expect(t.last()).toMatchObject({ alerts: [{ kind: 'tornado' }], agoMs: 30_000 * (i + 1), missed: i + 1, nowMs: T + 30_000 * (i + 1) })
     expect(t.waits.at(-1)!.ms).toBe(30_000)
   }
   t.waits.at(-1)!.run()
   await settle()
-  expect(t.last().agoMs).toBe(0)
+  expect(t.last()).toMatchObject({ agoMs: 0, missed: 0 })
+})
+
+it('counts a check that never got an answer as missed, but not one that was dropped for a newer one', async () => {
+  const t = setup([() => new Promise<Response>(() => {}), async () => { throw new DOMException('Too slow', 'TimeoutError') }, ok])
+  t.service.start()
+  await settle()
+  t.service.refresh() // The first check is dropped. That is no failure of the feed.
+  await settle()
+  expect(t.last()).toMatchObject({ agoMs: null, missed: 1 })
+  t.waits.at(-1)!.run()
+  await settle()
+  expect(t.last()).toMatchObject({ agoMs: 0, missed: 0 })
 })
 
 it('stops when told, and starts again', async () => {

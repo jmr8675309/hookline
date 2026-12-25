@@ -33,6 +33,19 @@ export const NOT_SHOWN = 'Hookline does not show watches, or winter, high wind, 
 export const rankOf = (kind: AlertKind): number => ALERT_KINDS.findIndex((k) => k.kind === kind)
 export const colorOf = (kind: AlertKind): string => ALERT_KINDS[rankOf(kind)]!.color
 
+/** How often the list is asked for, and how long an answer may take. */
+export const CHECK_MS = 30_000
+export const CHECK_TIMEOUT_MS = 20_000
+/** After this many checks in a row without a good answer the list is called late. */
+const LATE_CHECKS = 2
+/** Two checks at their slowest, with a little to spare. For when nothing is heard about the checks at all. */
+export const LATE_MS = LATE_CHECKS * (CHECK_MS + CHECK_TIMEOUT_MS) + 5000
+/**
+ * Whether a list of this age may lack new warnings. `missed`: checks that failed since it came.
+ * Checks that fail in a hurry, as after waking up, do not make a list late that is younger than two usual checks.
+ */
+export const isLate = (ageMs: number, missed = 0): boolean => ageMs > LATE_MS || (missed >= LATE_CHECKS && ageMs >= LATE_CHECKS * CHECK_MS)
+
 export type Ring = [lon: number, lat: number][]
 
 export interface Alert {

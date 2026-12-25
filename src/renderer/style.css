@@ -161,6 +161,9 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .panel header p { flex-basis: 100%; margin: 0; padding: 6px 14px 8px; border-top: 1px solid var(--line); color: var(--text); max-height: 7em; overflow-y: auto; }
 .panel h2, .panel h3, .panel h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .panel h2 { padding: 0 14px; }
+/* When the list came. Beside the heading, and in the color of a caution once it is late. */
+.panel header small { margin: 0 auto 0 0; }
+.panel header small[data-level='late'] { color: var(--warn); }
 .panel h4 { font-size: 13px; color: var(--dim); margin-top: 14px; }
 .panel ul { list-style: none; margin: 0; padding: 0; }
 .panel > p { margin: 0; padding: 4px 14px 12px; color: var(--dim); }

@@ -76,6 +76,8 @@ export interface AlertStatus {
   alerts: Alert[]
   /** How long ago the list was received, or null when it never was. */
   agoMs: number | null
+  /** Checks that have failed since then, one after the other. Left out counts as none. */
+  missed?: number
   /** The time now. After a change of the PC's clock it can be too late, never too early. */
   nowMs: number
   /** The time that has surely been reached, for deciding which warnings are over. */

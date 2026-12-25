@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_EVENTS, ALERT_KINDS, alertsAt, hasStarted, isActive, parseAlerts } from '../src/core/alerts'
+import { ALERT_EVENTS, ALERT_KINDS, CHECK_MS, CHECK_TIMEOUT_MS, LATE_MS, alertsAt, hasStarted, isActive, isLate, parseAlerts } from '../src/core/alerts'
 
 const box = (x: number, y: number, s = 1) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
 let n = 0
@@ -137,4 +137,23 @@ it('tells a warning that was sent ahead of its time from one in effect', () => {
   expect(hasStarted({ ...a!, startsMs: null }, 0)).toBe(true)
   const { startsMs: _none, ...old } = a!
   expect(hasStarted(old, 0)).toBe(true) // Nothing said about the start: as before.
+})
+
+describe('a list that may lack new warnings', () => {
+  it('is late after two checks in a row have failed, not after one', () => {
+    expect(isLate(CHECK_MS, 1)).toBe(false)
+    expect(isLate(2 * CHECK_MS, 1)).toBe(false) // One slow check that failed, and the next one is still out.
+    expect(isLate(2 * CHECK_MS, 2)).toBe(true)
+    expect(isLate(2 * (CHECK_MS + CHECK_TIMEOUT_MS), 2)).toBe(true) // Both ran into the time limit.
+  })
+
+  it('is late by its age alone when nothing is heard about the checks, and long before three minutes', () => {
+    expect(isLate(2 * (CHECK_MS + CHECK_TIMEOUT_MS))).toBe(false)
+    expect(isLate(LATE_MS + 1)).toBe(true)
+    expect(LATE_MS).toBeLessThan(120_000)
+  })
+
+  it('is not late because checks failed in a hurry a moment after it came', () => {
+    expect(isLate(4000, 3)).toBe(false)
+  })
 })

@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { colorOf, type Alert, type AlertKind } from '../src/core/alerts'
+import type { AlertStatus } from '../src/shared/api'
 import { countOf, KTLX, KVNX, openFake, sendAlerts, setSimple } from './fake'
 import { pixelOf } from './launch'
 
@@ -10,6 +11,11 @@ const alert = (kind: AlertKind, more: Partial<Alert> = {}): Alert => ({
 })
 const open = (alerts: Alert[]) =>
   openFake({ sites: [KTLX, KVNX], last: 'KTLX', scans: { KTLX: { code: 130 }, KVNX: { code: 0 } }, alerts }, { waitFor: 'made-KTLX|REF|0' })
+/** A list with more said about it than `sendAlerts` says, such as how many checks have failed since it came. */
+const sendList = (app: ElectronApplication, alerts: Alert[], more: Partial<AlertStatus>) =>
+  app.evaluate((_electron, { alerts, more }) => {
+    ;(globalThis as unknown as { sendAlerts(status: object): void }).sendAlerts({ alerts, agoMs: 0, nowMs: Date.now(), atLeastMs: Date.now(), ...more })
+  }, { alerts, more })
 /** Counts above 60, because the list itself shows a small sample of each color. The radar is on under all outlines. */
 const rgb = (kind: AlertKind) => colorOf(kind).match(/\w\w/g)!.map((h) => parseInt(h, 16))
 const at = async (page: Page, lon: number, lat: number) => {
@@ -109,10 +115,44 @@ test('it says so when warnings are out of date or never loaded', async () => {
   await expect(notice).toHaveText('Warnings were last updated 3 min ago. Newer ones may be missing.')
   await sendAlerts(app, [alert('tornado')], 1000)
   await expect(notice).toBeHidden()
+  // One failed check is no news. Two in a row are, long before three minutes have passed.
+  await sendList(app, [alert('tornado')], { agoMs: 55_000, missed: 1 })
+  await expect(notice).toBeHidden()
+  await sendList(app, [alert('tornado')], { agoMs: 62_000, missed: 2 })
+  await expect(notice).toHaveText('Warnings were last updated 1 min ago. Newer ones may be missing.')
+  await sendAlerts(app, [alert('tornado')], 1000)
+  await expect(notice).toBeHidden()
+  await sendAlerts(app, [alert('tornado')], 110_000) // Nothing heard about the checks at all.
+  await expect(notice).toHaveText('Warnings were last updated 1 min ago. Newer ones may be missing.')
   await sendAlerts(app, [], null)
   await page.getByTestId('alerts-open').click()
   await expect(page.getByTestId('alerts-none')).toHaveText('Warnings have not loaded yet.')
   await expect(page.getByTestId('alerts-open')).toHaveText('Warnings')
+  await app.close()
+})
+
+test('the panel always says when the list was last updated, in both views', async () => {
+  const { app, page } = await open([alert('tornado')])
+  const updated = page.getByTestId('alerts-updated')
+  const clock = (ms: number) => page.evaluate((ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), ms)
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    const came = Date.now() - 20 * 60_000
+    await sendAlerts(app, [alert('tornado')], 20 * 60_000)
+    await page.getByTestId('alerts-open').click()
+    await expect(updated).toHaveText(`Updated ${await clock(came)}`)
+    await expect(updated).toBeInViewport({ ratio: 1 })
+    await expect(updated).toHaveCSS('color', 'rgb(239, 176, 69)') // Late, so in the color of a caution.
+    await page.getByTestId('alert-item').click()
+    await expect(updated).toHaveText(`Updated ${await clock(came)}`)
+    await sendAlerts(app, [alert('tornado')])
+    await expect(updated).toHaveText(`Updated ${await clock(Date.now())}`)
+    await expect(updated).toHaveCSS('color', 'rgb(152, 156, 160)')
+    await page.keyboard.press('Escape')
+  }
+  await sendAlerts(app, [], null)
+  await page.getByTestId('alerts-open').click()
+  await expect(updated).toHaveText('Not loaded yet')
   await app.close()
 })
 
