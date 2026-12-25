@@ -18,10 +18,14 @@ function setup(replies: (() => Promise<Response>)[]) {
    * The steady clock stands still meanwhile, as on Linux. `upStops`: so does the time since
    * switching on. `clockMovedMs`: the PC's clock was changed by this much while it slept.
    */
-  const sleep = (ms: number, { upStops = false, clockMovedMs = 0 } = {}) => {
-    clocks.suspend()
+  const doze = (ms: number, { upStops = false, clockMovedMs = 0 } = {}) => {
     pc.wall += ms + clockMovedMs
     if (!upStops) pc.up += ms
+  }
+  /** With a notice before and after, as the system gives them when all goes by the book. */
+  const sleep = (ms: number, how = {}) => {
+    clocks.suspend()
+    doze(ms, how)
     clocks.resume()
   }
   const service = new AlertService({
@@ -34,7 +38,7 @@ function setup(replies: (() => Promise<Response>)[]) {
     emit: (s) => void seen.push(s),
     after: (ms, run) => { const w = { ms, run, cancelled: false }; waits.push(w); return () => { w.cancelled = true } },
   })
-  return { service, seen, waits, urls, pc, sleep, tick: (ms: number) => { pc.wall += ms; pc.steady += ms; pc.up += ms }, last: () => seen.at(-1)! }
+  return { service, seen, waits, urls, pc, clocks, doze, sleep, tick: (ms: number) => { pc.wall += ms; pc.steady += ms; pc.up += ms }, last: () => seen.at(-1)! }
 }
 const T = Date.UTC(2026, 11, 24, 22, 10)
 const HOUR = 3_600_000
@@ -183,6 +187,70 @@ describe('after the PC has slept', () => {
     t.service.refresh()
     expect(t.last().atLeastMs).toBe(T)
     expect(stillOn(t.last())).toHaveLength(1)
+  })
+
+  describe('when it woke by itself for a moment, with no word of waking up', () => {
+    const MIN = 60_000
+    /** Dated 00:10, two hours into the sleep, with a warning until 03:00. */
+    const newer = async () => Response.json(
+      { type: 'FeatureCollection', features: [{ geometry: null, properties: { id: 'b', event: 'Tornado Warning', sent: '2026-12-25T00:05:00Z', ends: '2026-12-25T03:00:00Z' } }] },
+      { headers: { date: 'Fri, 25 Dec 2026 00:10:00 GMT' } },
+    )
+
+    it('a list that came in that moment does not get the sleep before it added, and its warnings stay', async () => {
+      const t = setup([ok, newer, offline])
+      t.service.start()
+      await settle()
+      t.clocks.suspend()
+      t.doze(2 * HOUR)
+      t.waits.at(-1)!.run() // The check that was due. The network is there for a moment.
+      await settle()
+      expect(t.last()).toMatchObject({ alerts: [{ id: 'b' }], agoMs: 0, nowMs: T + 2 * HOUR, atLeastMs: T + 2 * HOUR })
+      t.tick(20_000)
+      t.doze(HOUR)
+      t.clocks.resume()
+      t.service.refresh()
+      const truly = T + 3 * HOUR + 20_000 // 01:10:20
+      expect(t.last().nowMs).toBe(truly)
+      expect(t.last().atLeastMs).toBeLessThanOrEqual(truly)
+      expect(t.last().atLeastMs).toBeGreaterThanOrEqual(truly - 1000)
+      expect(t.last().agoMs).toBe(HOUR + 20_000)
+      expect(stillOn(t.last())).toHaveLength(1) // It has 1 h 50 min left.
+      t.sleep(109 * MIN)
+      t.service.refresh()
+      expect(stillOn(t.last())).toHaveLength(1)
+      t.sleep(MIN)
+      t.service.refresh()
+      expect(stillOn(t.last())).toHaveLength(0)
+    })
+
+    it('a warning that ended in the sleep so far is over in that moment already, also without a connection', async () => {
+      const t = setup([ok, offline])
+      t.service.start()
+      await settle()
+      t.clocks.suspend()
+      t.doze(2 * HOUR)
+      t.waits.at(-1)!.run()
+      await settle()
+      expect(t.last()).toMatchObject({ missed: 1, agoMs: 2 * HOUR })
+      expect(t.last().atLeastMs).toBeLessThanOrEqual(T + 2 * HOUR)
+      expect(stillOn(t.last())).toHaveLength(0)
+    })
+
+    it('a PC clock that was wrong in that moment ends nothing early afterwards', async () => {
+      const t = setup([ok, newer, offline])
+      t.service.start()
+      await settle()
+      t.clocks.suspend()
+      t.doze(2 * HOUR, { clockMovedMs: -HOUR })
+      t.waits.at(-1)!.run()
+      await settle()
+      t.pc.wall += HOUR // Set right again, with no sleep since the list came.
+      t.tick(MIN)
+      t.clocks.resume()
+      t.service.refresh()
+      expect(t.last().atLeastMs).toBe(T + 2 * HOUR + MIN)
+    })
   })
 
   it('failed checks are tried again every few seconds at first, because the network takes a while to come back', async () => {

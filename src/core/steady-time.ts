@@ -7,7 +7,7 @@ export interface Clocks {
 
 export const PC_CLOCKS: Clocks = { wall: () => Date.now(), steady: () => performance.now() }
 
-/** Some systems count the time since they were switched on in whole seconds. One is left off, so that sleep is never overcounted. */
+/** Some systems count the time since they were switched on in whole seconds. One is left off each time, so that sleep is never overcounted. */
 const UP_STEP_MS = 1000
 
 /**
@@ -19,10 +19,16 @@ const UP_STEP_MS = 1000
  * clock alone can be set to anywhere, also during sleep, and a warning must not end early
  * because of that. Where the time since switching on does not count sleep either, nothing
  * is added, and all stays as it was without this.
+ *
+ * A PC can wake for a moment and sleep on without a word of waking up. So the sleep is
+ * counted at every look from the notice of sleep on, each time only what came since the
+ * look before. A time that starts in such a moment gets the sleep after it, and not the
+ * sleep before it once more.
  */
 export class SleepClocks implements Clocks {
   private sleptMs = 0
-  private asleep: { wall: number; steady: number; up: number } | null = null
+  /** The clocks at the last look since the notice of sleep. Null when no sleep is under way. */
+  private last: { wall: number; steady: number; up: number } | null = null
 
   /** `upMs`: milliseconds since the PC was switched on, sleep included, such as `os.uptime()` gives in seconds. */
   constructor(private readonly upMs: () => number, private readonly pc: Clocks = PC_CLOCKS) {}
@@ -32,22 +38,34 @@ export class SleepClocks implements Clocks {
   }
 
   steady(): number {
+    this.count()
     return this.pc.steady() + this.sleptMs
   }
 
   /** The PC is about to sleep. Told twice, the first time counts. */
   suspend(): void {
-    this.asleep ??= { wall: this.pc.wall(), steady: this.pc.steady(), up: this.upMs() }
+    this.last ??= this.look()
   }
 
   /** The PC is awake again. */
   resume(): void {
-    const then = this.asleep
-    this.asleep = null
+    this.count()
+    this.last = null
+  }
+
+  private look() {
+    return { wall: this.pc.wall(), steady: this.pc.steady(), up: this.upMs() }
+  }
+
+  /** Adds what the steady clock missed since the last look. Never takes anything off. */
+  private count(): void {
+    const then = this.last
     if (!then) return
-    const seen = this.pc.steady() - then.steady
-    const passed = Math.min(this.pc.wall() - then.wall, this.upMs() - then.up - UP_STEP_MS)
+    const now = this.look()
+    const seen = now.steady - then.steady
+    const passed = Math.min(now.wall - then.wall, now.up - then.up - UP_STEP_MS)
     if (passed > seen) this.sleptMs += passed - seen
+    this.last = now
   }
 }
 
