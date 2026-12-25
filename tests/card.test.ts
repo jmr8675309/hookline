@@ -20,13 +20,17 @@ describe('what the card says about a product', () => {
     // The average is one of three choices, and a typed movement is the same for every scan.
     expect(text).not.toMatch(/average movement of the storms taken out/)
     expect(text).not.toMatch(/at that time/)
-    expect(text).toMatch(/^Wind with the movement of storms taken out, so that rotation stands out\./)
-    expect(text).toMatch(/the average of all storms, unless you choose one storm or type one under Storms/)
-    expect(text).toContain('The heading of the map says whose movement')
+    expect(text).toMatch(/^Wind with the movement of storms taken out, so that rotation stands out: their average, unless you choose or type one under Storms\./)
+    // What the beam cannot show is said as for plain velocity.
+    expect(text).toMatch(/ Wind blowing across the beam does not show, so the real wind can be stronger\.$/)
+    expect(cardOf('CLEAN', true).text).toContain('Wind blowing across the beam does not show, so the real wind can be stronger.')
     expect(cardOf('SRV', false)).toEqual(cardOf('SRV', true))
-    // The card keeps room for its longest text, so this one must not become it.
-    const others = CATALOG.filter((p) => p.id !== 'SRV').flatMap((p) => [p.help, p.helpOtherColors ?? ''])
-    expect(text.length).toBeLessThan(Math.max(...others.map((t) => t.length)))
+  })
+
+  it('does not make the card taller with the help for storm-relative velocity', () => {
+    // The card keeps room for the longest text it can show with the colors in use. With the colors Hookline starts with, that is the `help` of each product, never `helpOtherColors`.
+    const shown = (usual: boolean) => CATALOG.filter((p) => p.id !== 'SRV').map((p) => cardOf(p.id, usual).text.length)
+    for (const usual of [true, false]) expect(cardOf('SRV', usual).text.length, String(usual)).toBeLessThanOrEqual(Math.max(...shown(usual)))
   })
 
   it('never lets an estimate of Hookline pass for a measurement', () => {

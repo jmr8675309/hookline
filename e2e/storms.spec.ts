@@ -3,6 +3,7 @@ import { colorOf, type Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
 import type { Rotation, Storm } from '../src/shared/api'
 import { rangeAzimuth } from '../src/core/geometry'
+import { infoOf } from '../src/core/products/catalog'
 import { averageMotion, describeMotion } from '../src/core/products/motion'
 import { countOf, KTLX, KVNX, openFake, pick, saved, sendStatus, sendStorms, setSimple, setUnit, type FakeFeed, pixelsOf } from './fake'
 import { clearCache, host } from './hosts'
@@ -337,7 +338,7 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(page.getByTestId('movement-error')).toHaveCount(0)
   await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, from 180° at 46 mph.')
   // The card of the picture does not speak of the average alone, which is not what is taken out now.
-  await expect(page.getByTestId('card-help')).toContainText('The heading of the map says whose movement: the average of all storms, unless you choose one storm or type one under Storms.')
+  await expect(page.getByTestId('card-help')).toContainText('their average, unless you choose or type one under Storms.')
   await expect(page.getByTestId('card-help')).not.toContainText('at that time')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
   await expect(readout).toContainText('(-10.6 m/s)') // 10 m/s away, less 46 miles per hour.
@@ -378,6 +379,27 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(page.getByTestId('movement-lost')).toHaveCount(0)
   // Opening a storm zooms the map in on it. See the table's test for what the map server may answer then.
   expect(errors.filter((e) => !e.startsWith('Failed to load resource'))).toEqual([])
+  await app.close()
+})
+
+test('the help for storm-relative velocity takes no more lines on the card than the help for another picture', async () => {
+  const { app, page } = await open()
+  await setSimple(page, false)
+  await page.getByTestId('product-open').click()
+  await page.getByTestId('product-SRV').hover()
+  const srv = infoOf('SRV').help
+  await expect(page.getByTestId('card-help')).toHaveText(srv)
+  // The card keeps room for every text it can show. Each is laid out there, unseen, at the width of the card.
+  const lines = await page.evaluate(() => [...document.querySelectorAll('#card > .room[data-row="help"]')].map((p) => {
+    const all = document.createRange()
+    all.selectNodeContents(p)
+    return [p.textContent, new Set([...all.getClientRects()].map((line) => Math.round(line.top))).size] as const
+  }))
+  const of = (wanted: boolean) => lines.filter(([text]) => (text === srv) === wanted).map(([, count]) => count)
+  expect(of(true)).toHaveLength(1)
+  expect(of(false).length).toBeGreaterThan(10)
+  expect(of(true)[0]).toBeGreaterThan(0)
+  expect(of(true)[0], JSON.stringify(lines)).toBeLessThanOrEqual(Math.max(...of(false)))
   await app.close()
 })
 
