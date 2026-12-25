@@ -11,6 +11,9 @@ import { countOf, drawn, KTLX, openFake, pick, setPanes, setSimple, setUnit, typ
 import { freshProfile } from './launch'
 
 const PINK = [255, 0, 255] as const
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 mile = 1609.344 m, 1 nautical mile = 1852 m.
+const M_PER_MILE = 1609.344
+const M_PER_NAUTICAL_MILE = 1852
 /** 50 dBZ everywhere: "Heavy rain or snow" in the simple view. */
 const heavy = { code: 166 }
 const HEAVY = colorAt(PALETTES.REF, 50)
@@ -486,6 +489,50 @@ test('the full view names the colors of wind in the unit of speeds, and the simp
   await expect(page.getByTestId('colors-slot')).toHaveText('Wind')
   await expect(rows).toHaveText(inMph)
   await expect(page.getByTestId('step-color-4')).toHaveValue('#ff00ff')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('a value typed for a new point keeps its meaning when the unit changes before the point is added', async () => {
+  const { app, page, errors } = await open({ view: { products: ['CLEAN'] }, answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } } }, { waitFor: 'made-KTLX|CLEAN|0' })
+  await openColors(page)
+  const [box, add] = [page.getByTestId('stop-add-value'), page.getByTestId('stop-add')]
+  const values = () => page.locator('[data-testid^="stop-value-"]').evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value))
+  const count = PALETTES.CLEAN.stops.length
+  // 50 miles per hour is typed. In knots that is 43.4488, and the box says so beside its new unit.
+  await box.fill('50')
+  await setUnit(page, 'speed-kt')
+  await expect(box).toHaveValue(String(Number(((50 * M_PER_MILE) / M_PER_NAUTICAL_MILE).toFixed(4))))
+  await expect(box).toHaveValue('43.4488')
+  // Back in the unit it was typed in, it is what was typed, with nothing lost on the way.
+  await setUnit(page, 'speed-mph')
+  await expect(box).toHaveValue('50')
+  await setUnit(page, 'speed-m/s')
+  await expect(box).toHaveValue('22.352')
+  await setUnit(page, 'speed-kt')
+  await add.click()
+  await expect(page.locator('[data-testid^="stop-value-"]')).toHaveCount(count + 1)
+  // The point is at 50 mph, which is 22.352 m/s, and not at 50 knots, which is 25.72 m/s.
+  await expect(box).toHaveValue('')
+  await expect(page.locator('[data-testid^="stop-value-"]:focus')).toHaveValue('43.4488')
+  await setUnit(page, 'speed-m/s')
+  expect(await values()).toContain('22.352')
+  expect((await values()).filter((v) => Number(v) > 22 && Number(v) < 39)).toEqual(['22.352', '25'])
+  // The same with the unit that the panel itself offers: 12 m/s, then "Values in" knots.
+  await box.fill('12')
+  await page.getByTestId('colors-unit').selectOption({ label: 'kt' })
+  await expect(box).toHaveValue(String(Number(((12 * 3600) / M_PER_NAUTICAL_MILE).toFixed(4))))
+  await add.click()
+  await page.getByTestId('colors-unit').selectOption({ label: 'm/s' })
+  expect((await values()).filter((v) => Number(v) > 10 && Number(v) < 25)).toEqual(['12', '22.352'])
+  // A value that is typed over after the change is taken in the unit that is there now.
+  await box.fill('5')
+  await page.getByTestId('colors-unit').selectOption({ label: 'km/h' })
+  await expect(box).toHaveValue('18')
+  await box.fill('7.2')
+  await add.click()
+  await page.getByTestId('colors-unit').selectOption({ label: 'm/s' })
+  expect((await values()).filter((v) => Number(v) > 0 && Number(v) < 10)).toEqual(['2'])
   expect(errors).toEqual([])
   await app.close()
 })

@@ -739,12 +739,24 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
     const addBox = numberBox('stop-add-value', 'Value of the new point. Leave it empty for the middle of the widest gap.')
     addBox.placeholder = 'Value'
     const addUnit = make('span')
+    /**
+     * The value that waits in the box for a new point, as it was typed and with the unit it was
+     * typed in. The unit can change before the point is added, from the product menu or from
+     * "Values in". The box then shows the same value in the new unit (`shown`), so that what
+     * was typed keeps its meaning, and back in its own unit it is again what was typed.
+     */
+    let draft: { text: string; typed: number; unit: Unit; shown: Unit } | null = null
+    addBox.addEventListener('input', () => {
+      const [typed, u] = [numberIn(addBox), unit()]
+      draft = typed === null ? null : { text: addBox.value, typed, unit: u, shown: u }
+    })
     const add = actButton('Add a point', 'stop-add', () => {
       const [before, u] = [now(), unit()]
       if (addBox.validity.badInput) return say('That is not a number.')
       if (before.stops.length >= MAX_STOPS) return say(TOO_MANY)
       const typed = numberIn(addBox)
-      const value = typed === null ? undefined : u.toNative(typed)
+      // From what was typed, not from what the box shows after a change of unit, which is rounded.
+      const value = typed === null ? undefined : draft ? draft.unit.toNative(draft.typed) : u.toNative(typed)
       if (value !== undefined && !inReach(value)) return say(TOO_FAR)
       if (value !== undefined && before.stops.some(([v]) => sameValue(u, v, value))) return say(TAKEN)
       const after = addStop(before, value)
@@ -752,6 +764,7 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
       if (!change(() => after)) return
       typing.delete(addBox)
       addBox.value = ''
+      draft = null
       // The new point is the one at a value that no point had. With many points it may be out of sight.
       const box = control('stop-value', after.stops.findIndex(([v]) => !before.stops.some(([b]) => b === v)))
       box?.focus()
@@ -808,6 +821,10 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
         paint(strip, palette, (share) => valueAtShare(ticks, share))
         points.update()
         addUnit.textContent = lowestUnit.textContent = u.name
+        if (draft && draft.shown !== u) {
+          addBox.value = u === draft.unit ? draft.text : shownIn(u, draft.unit.toNative(draft.typed))
+          draft.shown = u
+        }
         stepped.checked = palette.stepped === true
         steppedNote.hidden = !palette.stepped
         blendNote.hidden = palette.stepped === true
