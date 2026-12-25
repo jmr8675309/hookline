@@ -177,6 +177,8 @@ export interface HooklineApi {
   clearSavedScans(): Promise<SavedScans>
   /** The PC has its connection back. The feeds are looked at now and not when their waits are over. */
   connectionBack(): Promise<void>
+  /** "About Hookline" was chosen in the menu bar of a Mac. The page opens its own About. */
+  onAbout(listener: () => void): () => void
   /** The window is about to close. The page saves what it has not saved yet and then calls `savedForClosing`. */
   onClosing(listener: () => void): () => void
   savedForClosing(): Promise<void>

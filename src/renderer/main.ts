@@ -136,6 +136,8 @@ async function start(): Promise<void> {
     about.showModal()
     about.scrollTop = 0 // The focus goes to the button at the end.
   })
+  // "About Hookline" in the menu bar of a Mac presses the same button, so that the two cannot come to differ.
+  window.hookline.onAbout(() => about.open || el('about-open').click())
 
   let view = readView(await window.hookline.loadView().catch((error) => {
     console.warn('The saved view could not be read:', error)

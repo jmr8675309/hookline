@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -26,6 +26,7 @@ import { loadSites } from './feeds/stations'
 import createGridWorker from './grid-worker?nodeWorker'
 import { LiveReader } from './live-reader'
 import { LoopService } from './loop-service'
+import { menuTemplate } from './menu'
 import { MotionService } from './motion-service'
 import { ProductService, isGrid } from './product-service'
 import createSatelliteWorker from './satellite-worker?nodeWorker'
@@ -476,10 +477,17 @@ app.on('second-instance', () => {
   if (page?.isMinimized()) page.restore()
   page?.focus()
 })
+/** For "About Hookline" in the menu bar of a Mac: the page opens its own About, which has the credits and the line for bug reports. */
+const openAbout = () => {
+  if (page?.isMinimized()) page.restore()
+  tell('about:open', null)
+}
 void app.whenReady().then(async () => {
   if (!isOnlyCopy) return
   // The page is dark whatever the system is set to. This makes what the system draws dark too: the title bar, the file dialogs and the menus.
   nativeTheme.themeSource = 'dark'
+  const menu = menuTemplate(process.platform, app.isPackaged, openAbout)
+  if (menu) Menu.setApplicationMenu(Menu.buildFromTemplate(menu))
   protocol.handle('app', servePage)
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !pageMayLoad(details.url) }))

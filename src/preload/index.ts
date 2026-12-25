@@ -35,6 +35,7 @@ const api: HooklineApi = {
   systemInfo: () => ipcRenderer.invoke('system:info'),
   savedScans: () => ipcRenderer.invoke('scans:use'),
   clearSavedScans: () => ipcRenderer.invoke('scans:clear'),
+  onAbout: listen<void>('about:open'),
   onClosing: listen<void>('page:closing'),
   savedForClosing: () => ipcRenderer.invoke('page:saved'),
 }
