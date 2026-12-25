@@ -106,7 +106,7 @@ describe('the labels of the bar', () => {
     // With these letters the two ends of every bar fit from 70 pixels on, and of reflectivity at 44 too.
     for (const info of BARS) for (const width of [70, 170, 300]) expect(texts(info, false, width).length, `${info.slot} at ${width}`).toBeGreaterThanOrEqual(2)
     expect(texts(slotInfo('reflectivity'), false, 44)).toEqual(['0', '80'])
-    expect(texts(slotInfo('reflectivity'), true, 300).at(0)).toBe('Very light')
+    expect(texts(slotInfo('reflectivity'), true, 300).at(0)).toBe('Very weak')
     expect(texts(slotInfo('reflectivity'), true, 300).at(-1)).toBe('Hail likely')
   })
 
@@ -142,7 +142,7 @@ describe('the labels of the bar', () => {
         expect(l.share, `${slot} ${l.text}`).toBeCloseTo((from + to) / 2, 12)
       })
     }
-    expect(texts(slotInfo('reflectivity'), true, 2000)).toEqual(['Very light', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
+    expect(texts(slotInfo('reflectivity'), true, 2000)).toEqual(['Very weak', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
     // The echo alone does not tell rain from snow, so no name says either.
     expect(texts(slotInfo('reflectivity'), true, 2000).join(' ')).not.toMatch(/rain|snow/i)
   })
@@ -158,11 +158,11 @@ describe('the labels of the bar', () => {
   it('put names on two lines by turns before leaving any out', () => {
     const info = slotInfo('reflectivity')
     const labels = legendLabels(info, true, 300, measure)
-    expect(labels.map((l) => l.text)).toEqual(['Very light', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
+    expect(labels.map((l) => l.text)).toEqual(['Very weak', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
     expect(labels.map((l) => l.row)).toEqual([undefined, 2, undefined, 2, undefined, 2])
     expect(legendLabels(info, true, 2000, measure).every((l) => l.row === undefined)).toBe(true)
     expect(legendLabels(info, false, 44, measure).every((l) => l.row === undefined)).toBe(true) // Numbers stay on one line.
-    expect(texts(info, true, 170)).toEqual(['Very light', 'Heavy', 'Hail likely'])
+    expect(texts(info, true, 170)).toEqual(['Very weak', 'Heavy', 'Hail likely'])
   })
 })
 

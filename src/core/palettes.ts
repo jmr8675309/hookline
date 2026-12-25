@@ -100,9 +100,10 @@ export const CLASSES: Record<number, string> = {
 }
 export const DEBRIS_KINDS: Record<number, string> = { 1: 'Worth a look', 2: 'Strong signs' }
 
-// The steps are Hookline's own choice. The echo alone does not tell rain from snow.
+// The steps are Hookline's own choice. The echo alone does not tell rain from snow, and the
+// weakest echo is often no weather at all: insects, dust, smoke or the ground.
 const ECHO_STEPS: readonly Step[] = [
-  { from: -Infinity, name: 'Very light, may not reach the ground', short: 'Very light' }, { from: 20, name: 'Light rain or snow', short: 'Light' },
+  { from: -Infinity, name: 'Very weak echo: drizzle, flurries, or not weather at all', short: 'Very weak' }, { from: 20, name: 'Light rain or snow', short: 'Light' },
   { from: 35, name: 'Steady rain or snow', short: 'Steady' }, { from: 45, name: 'Heavy rain or snow', short: 'Heavy' },
   { from: 55, name: 'Very heavy rain, maybe hail', short: 'Very heavy' }, { from: 65, name: 'Hail likely', short: 'Hail likely' },
 ]

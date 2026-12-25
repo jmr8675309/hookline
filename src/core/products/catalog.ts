@@ -27,8 +27,8 @@ export const MAKERS: Record<ProductInfo['by'], string> = {
 
 export const CATALOG: readonly ProductInfo[] = [
   { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Yellow is heavy, red and purple are very heavy or hail.', helpOtherColors: 'How strongly rain, snow or hail echoes back. The colors are your own choice: the bar at the bottom of the map shows which is which.' },
-  { id: 'CLEAN', name: 'Velocity', plain: 'Wind', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind along the beam. Blue blows toward the radar, orange blows away from it. Bright blue right beside bright orange can mean rotation.', helpOtherColors: 'Wind along the beam, toward the radar or away from it. The colors are your own choice: the bar at the bottom of the map shows which is which. Strong wind toward the radar right beside strong wind away from it can mean rotation.' },
-  { id: 'SRV', name: 'Storm-relative velocity', plain: 'Wind inside storms', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind with the average movement of the storms taken out, so that rotation stands out. For a past scan, that is their movement at that time.' },
+  { id: 'CLEAN', name: 'Velocity', plain: 'Wind', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind along the beam. Blue blows toward the radar, orange blows away from it. Wind blowing across the beam does not show, so the real wind can be stronger. Bright blue right beside bright orange can mean rotation.', helpOtherColors: 'Wind along the beam, toward the radar or away from it. Wind blowing across the beam does not show, so the real wind can be stronger. The colors are your own choice: the bar at the bottom of the map shows which is which. Strong wind toward the radar right beside strong wind away from it can mean rotation.' },
+  { id: 'SRV', name: 'Storm-relative velocity', plain: 'Wind inside storms', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind with the average movement of the storms taken out, so that rotation stands out. For a past scan, that is their movement at that time. Wind blowing across the beam does not show, so the real wind can be stronger.' },
   { id: 'RHO', name: 'Correlation (CC)', plain: 'Same or mixed', group: 'Main', per: 'tilt', by: 'measured', help: 'How alike the things in the air are. Plain rain or snow is near 1. Low spots inside a storm can be hail, melting snow or debris.' },
   { id: 'ZDR', name: 'Differential reflectivity (ZDR)', plain: 'Drop shape', group: 'Main', per: 'tilt', by: 'measured', help: 'How flat the drops are. Big raindrops are flat and read high. Hail tumbles and reads near 0.' },
   { id: 'CREF', name: 'Composite reflectivity', plain: 'Strongest at any height', group: 'Storms', per: 'scan', by: 'hookline', help: 'The strongest echo at any height above each spot.' },
@@ -46,7 +46,7 @@ export const CATALOG: readonly ProductInfo[] = [
   { id: 'KDP', name: 'Specific phase (KDP)', plain: 'Heavy rain signal', group: 'Fine detail', per: 'tilt', by: 'radar', help: 'Rises with the amount of liquid rain, and hail hardly affects it.' },
   { id: 'PHI', name: 'Differential phase', plain: 'Phase', group: 'Fine detail', per: 'tilt', by: 'measured', help: 'The raw signal that KDP is made from.' },
   { id: 'SW', name: 'Spectrum width', plain: 'Turbulence', group: 'Fine detail', per: 'tilt', by: 'measured', help: 'How mixed the wind speeds are within one spot. High values mean turbulence.' },
-  { id: 'VEL', name: 'Velocity, raw', plain: 'Wind, raw', group: 'Fine detail', per: 'tilt', by: 'measured', help: 'Velocity exactly as measured. Wind above the radar\'s limit wraps around and shows the wrong way.' },
+  { id: 'VEL', name: 'Velocity, raw', plain: 'Wind, raw', group: 'Fine detail', per: 'tilt', by: 'measured', help: 'Velocity exactly as measured. Wind above the radar\'s limit wraps around and shows the wrong way. Wind blowing across the beam does not show, so the real wind can be stronger.' },
 ]
 export const PRODUCTS: readonly Product[] = CATALOG.map((p) => p.id)
 export const infoOf = (id: Product): ProductInfo => CATALOG.find((p) => p.id === id)!
@@ -100,7 +100,11 @@ export function describeSimply(product: Product, reading: Reading): string {
   switch (product) {
     case 'REF': case 'CREF':
       return step('reflectivity')
-    case 'VEL': case 'CLEAN': case 'SRV': return `Wind ${Math.abs(v * MPH).toFixed(0)} mph ${v < 0 ? 'toward' : 'away from'} the radar`
+    case 'VEL': case 'CLEAN': case 'SRV': {
+      // The radar only measures the part of the movement along its beam, so this is never called the wind speed.
+      const mph = Math.abs(v * MPH).toFixed(0)
+      return mph === '0' ? 'No movement toward or away from the radar' : `Moving ${v < 0 ? 'toward' : 'away from'} the radar at ${mph} mph`
+    }
     case 'ROTATION': case 'SHEAR': return step('rotation')
     case 'MESH': case 'MESHMAX': return step('hail')
     case 'RAINT': case 'RAIN1': return `${v.toFixed(2)} inches of water (rain or melted snow)`
