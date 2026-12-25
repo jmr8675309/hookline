@@ -77,8 +77,11 @@ The x64 file is only for Intel Macs. It may also open on an Apple chip, but it i
 Hookline is not signed with a paid Microsoft or Apple certificate, so your computer warns you once.
 
 - **Windows:** open the file. If a blue window says that Windows protected your PC, choose **More info**, then **Run anyway**.
-- **Mac:** open the file and drag Hookline to Applications. Open it once. When macOS blocks it, go to **System Settings**,
-  **Privacy & Security**, scroll down and choose **Open Anyway**.
+- **Mac:** open the file and drag Hookline to Applications. Open it. macOS says that it could not check the app: choose
+  **Done**, not **Move to Trash**. Then open **System Settings**, **Privacy & Security**, scroll down to **Security** and
+  choose **Open Anyway**. macOS asks once more: choose **Open Anyway** again (the button can also say **Open**) and type
+  the password you log in to the Mac with. After that it opens like any app. The **Open Anyway** button stays for about
+  an hour. If it is gone, open Hookline again first.
 
 Then click a radar on the map. That is all.
 
@@ -117,6 +120,7 @@ Weather Service or any other radar app.
 - This is the first version. If something looks wrong, tell us, best with a picture and the time.
 - The Mac app is new. It drew live radar on a test Mac with an Apple chip. On an Intel Mac it opened and loaded live
   radar, but that test Mac had no graphics card, so the map itself has not been seen there yet.
+- If the map moves slowly on your Mac, open **About** in the app and send us the line that starts with **For bug reports**.
 - There is no Linux download. The code is meant to run there but has not been tried.
 
 ## For people who want to change it
