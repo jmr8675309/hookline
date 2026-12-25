@@ -49,6 +49,7 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
 
   const buttons = CATALOG.map(({ id }) => {
     const button = make('button', '', `product-${id}`)
+    button.dataset['product'] = id // The card beneath the list explains the one under the pointer.
     button.append(make('span'), make('small'))
     button.addEventListener('click', () => choose(id))
     return { id, button }

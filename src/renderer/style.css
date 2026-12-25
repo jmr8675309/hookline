@@ -126,7 +126,11 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 #product-list button > span { display: block; line-height: 1.25; }
 #product-list button > small { display: block; font-size: 11px; font-weight: 400; line-height: 1.3; }
 #product-list button > small:empty { display: none; }
-#card { width: 0; min-width: 100%; margin-top: 6px; padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; }
+/* It explains the product under the pointer. Unseen copies of every text it can show lie in the same two rows, so that it keeps one height and the list above it stays where it is. */
+#card { width: 0; min-width: 100%; margin-top: 6px; padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; display: grid; grid-template-columns: minmax(0, 1fr); }
+#card > p { grid-area: 1 / 1; }
+#card > [data-testid='card-maker'], #card > [data-row='maker'] { grid-row: 2; }
+#card > .room { visibility: hidden; }
 [data-simple='true'] #product-pop { width: 270px; }
 #card p { margin: 0 0 3px; }
 [data-testid='card-maker'] { color: var(--dim); }

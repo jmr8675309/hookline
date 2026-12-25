@@ -253,7 +253,7 @@ async function start(): Promise<void> {
       map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: 9 })
     },
   })
-  const showCard = createCard()
+  const showCard = createCard((product) => isUsual(colors.get(), SLOT_OF[product]))
   const showControls = createControls({
     product: (product) => {
       view = withProduct(view, active, product)

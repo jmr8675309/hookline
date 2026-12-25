@@ -76,6 +76,73 @@ test('the menu holds every product, and closes by itself', async () => {
   await app.close()
 })
 
+test('the menu explains the product under the pointer or the keyboard, before it is chosen', async () => {
+  const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 0.9, moments: ['REF', 'RHO'] }]
+  const { app, page, errors } = await open({ scans: { KTLX: { ...hot, tilts } } })
+  const [help, maker, menu] = [page.getByTestId('card-help'), page.getByTestId('card-maker'), page.getByTestId('product-pop')]
+  const top = async (id: Product) => (await page.getByTestId(`product-${id}`).boundingBox())!.y
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    await page.getByTestId('product-open').click()
+    await expect(help).toHaveText(infoOf('REF').help)
+    const [before, height] = [await top('REF'), (await menu.boundingBox())!.height]
+    for (const { id, help: text, by } of CATALOG.filter((p) => !simple || SIMPLE.includes(p.id))) {
+      await page.getByTestId(`product-${id}`).hover()
+      await expect(help).toHaveText(text)
+      await expect(maker).toHaveText(MAKERS[by])
+      await expect(maker).toHaveAttribute('data-by', by)
+      // The list stays where it is, or the pointer would land on another product.
+      expect({ id, top: await top('REF'), height: (await menu.boundingBox())!.height }).toEqual({ id, top: before, height })
+    }
+    await page.mouse.move(700, 60) // Off the menu: the chosen one again.
+    await expect(help).toHaveText(infoOf('REF').help)
+    await expect(maker).toHaveText(MAKERS.measured)
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+  await setSimple(page, false)
+  // With the keyboard alone. Nothing is chosen by reading.
+  await page.getByTestId('product-open').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('product-CLEAN')).toBeFocused()
+  await expect(help).toHaveText(infoOf('CLEAN').help)
+  await expect(maker).toHaveText(MAKERS.hookline)
+  await page.getByTestId('product-TOPS').hover() // Whichever moved last.
+  await expect(help).toHaveText(infoOf('TOPS').help)
+  await page.keyboard.press('Tab')
+  await expect(help).toHaveText(infoOf('SRV').help)
+  await expect(page.getByTestId('product-REF')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await page.getByTestId('product-open').click()
+  await expect(help).toHaveText(infoOf('REF').help) // A closed menu forgets what was looked at.
+  // One that cannot be had right now can still be read about, and a click on it changes nothing.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(']')
+  await page.locator('body[data-drawn="made-KTLX|REF|1"]').waitFor()
+  await page.getByTestId('product-open').click()
+  await expect(page.getByTestId('product-ZDR')).toHaveAttribute('aria-disabled', 'true')
+  await page.getByTestId('product-ZDR').click({ force: true })
+  await expect(menu).toBeVisible()
+  await expect(help).toHaveText(infoOf('ZDR').help)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('[')
+  // Other colors on the map: the help of that product no longer names Hookline's own, chosen or not.
+  await pick(page, 'CLEAN')
+  await page.getByTestId('colors-open').click()
+  await page.getByTestId('palette-greenred').click()
+  await page.getByTestId('colors-open').click()
+  await pick(page, 'REF')
+  await page.getByTestId('product-open').click()
+  await page.getByTestId('product-CLEAN').hover()
+  await expect(help).toHaveText(infoOf('CLEAN').helpOtherColors!)
+  await page.getByTestId('product-REF').hover()
+  await expect(help).toHaveText(infoOf('REF').help)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('a product that cannot be had says why, and does nothing', async () => {
   const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 0.9, moments: ['REF', 'RHO'] }, { elevationDeg: 6, moments: ALL }]
   const { app, page } = await open({ scans: { KTLX: { ...hot, tilts } } })
