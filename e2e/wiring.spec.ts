@@ -255,7 +255,8 @@ test('an airport radar gives its own products, both kinds of lowest tilt, and st
   expect(r.farKm).toBeGreaterThan(400)
   expect(r.antennaM).toBeLessThan(70)
   await page.waitForFunction(() => (window as any).storms?.site === 'TMCO' && !(window as any).storms.loading)
-  expect(await page.evaluate(() => (window as any).storms.problem)).not.toMatch(/No storm data/)
+  // No problem at all is null, which is as good.
+  expect((await page.evaluate(() => (window as any).storms.problem)) ?? '').not.toMatch(/No storm data/)
   await app.close()
 })
 
@@ -287,7 +288,7 @@ test('a scan that is still being made appears circle by circle, with every produ
 test('the view is saved beside the site, and refused when it is not a view', async () => {
   const profile = await freshProfile()
   const { app, page } = await launch(profile)
-  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true }
+  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true, utc: false }
   const r = await page.evaluate(async (view) => {
     const { hookline } = window as any
     const refused = (p: Promise<unknown>) => p.then(() => false, () => true)
