@@ -71,8 +71,6 @@ Open **[Releases](https://github.com/jmr8675309/hookline/releases/latest)** and 
 
 Not sure which Mac you have? Open the Apple menu and choose **About This Mac**.
 
-This page is private. Whoever wants to download needs a free GitHub account and an invitation.
-
 ### Open it the first time
 
 Hookline is not signed with a paid Microsoft or Apple certificate, so your computer warns you once.
