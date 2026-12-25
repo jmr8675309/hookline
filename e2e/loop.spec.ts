@@ -92,7 +92,7 @@ test('after a click on a box, a tilt or a warning, Space plays the loop and chan
   await tiltTo(page, 1)
   await space()
   await page.getByTestId('about-open').click()
-  await page.locator('#about button').click()
+  await page.getByTestId('about-close').click()
   await expect(page.getByTestId('about-open')).not.toBeFocused()
   await space()
   await expect(page.locator('#about')).toBeHidden()
