@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { KTLX, openFake, setSimple, tiltTo, type FakeFeed } from './fake'
+import { KTLX, openFake, setPanes, setSimple, tiltTo, type FakeFeed } from './fake'
 import { freshProfile } from './launch'
 import { FIRST_KEPT } from '../src/shared/kept'
 
@@ -21,6 +21,20 @@ async function groundAt(page: Page, x: number, y: number): Promise<{ miles: numb
   await expect(page.getByTestId('readout')).toContainText(' mi at ')
   const [, miles, degrees] = /([\d.]+) mi at (\d+)°/.exec(await page.getByTestId('readout').innerText())!
   return { miles: Number(miles), degrees: Number(degrees) }
+}
+
+/** Starts the page again with a file of kept settings that cannot be read the first time or times, as when another program holds it for a while. Saving works. */
+async function startUnread(app: ElectronApplication, page: Page, place: object, times = 1): Promise<void> {
+  await app.evaluate(({ ipcMain }, { kept, times }) => {
+    let left = times
+    ipcMain.removeHandler('kept:load')
+    ipcMain.handle('kept:load', () => {
+      if (left-- <= 0) return kept
+      throw new Error('EBUSY: resource busy or locked')
+    })
+  }, { kept: { ...FIRST_KEPT, map: place }, times })
+  await page.reload()
+  await page.locator('body[data-ready="true"][data-map="ready"][data-drawn="made-KTLX|REF|0"]').waitFor()
 }
 
 test('what was set is there again after the app was closed at once and opened again', async () => {
@@ -233,23 +247,8 @@ test('a start that could not read what was kept leaves the place of the map in t
   const there = await groundAt(page, middle.x, middle.y)
   expect(there.miles).toBeGreaterThan(30)
 
-  /** Starts the page again with a file that cannot be read the first time, as when another program holds it for a moment. Saving works. */
-  const startUnread = async () => {
-    await app.evaluate(({ ipcMain }, kept) => {
-      let failed = false
-      ipcMain.removeHandler('kept:load')
-      ipcMain.handle('kept:load', () => {
-        if (failed) return kept
-        failed = true
-        throw new Error('EBUSY: resource busy or locked')
-      })
-    }, { ...FIRST_KEPT, map: place })
-    await page.reload()
-    await page.locator('body[data-ready="true"][data-map="ready"][data-drawn="made-KTLX|REF|0"]').waitFor()
-  }
-
   // The map starts over the radar, as on a first start. Nobody chose that place, so it is not written, also when the window changes its size.
-  await startUnread()
+  await startUnread(app, page, place)
   expect((await groundAt(page, middle.x + 8, middle.y)).miles).toBeLessThan(5)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1300, 800))
   await page.waitForTimeout(1500)
@@ -264,7 +263,7 @@ test('a start that could not read what was kept leaves the place of the map in t
   expect(await keptPlace()).toEqual(place)
 
   // A map that was moved meanwhile stays where it was put, and that place is kept once the file can be read.
-  await startUnread()
+  await startUnread(app, page, place)
   await page.mouse.move(middle.x, middle.y)
   await page.mouse.down()
   await page.mouse.move(middle.x - 160, middle.y + 90, { steps: 10 })
@@ -278,6 +277,66 @@ test('a start that could not read what was kept leaves the place of the map in t
   expect((await keptPlace()).site).toBe('KTLX')
   expect(Math.abs((await groundAt(page, middle.x, middle.y)).miles - moved.miles)).toBeLessThan(0.3)
   // The base map comes from the network here, and a tile that is missing there is not what this is about.
+  expect(errors.filter((error) => !error.startsWith('Failed to load resource'))).toEqual([])
+  await app.close()
+})
+
+test('with two maps, another size of the window is not a move of the map while what was kept cannot be read', async () => {
+  test.setTimeout(90_000)
+  const profile = await freshProfile()
+  const path = join(profile, 'settings.json')
+  const place = { site: 'KTLX', lon: -97.9, lat: 35.6, zoom: 8.5 }
+  await writeFile(path, JSON.stringify({ disclaimerAccepted: true, kept: { map: place } }))
+  const { app, page, errors } = await openFake({ ...feed, view: { panes: 2, products: ['REF', 'REF'] } }, { waitFor: 'made-KTLX|REF|0', profile })
+  const keptPlace = async () => (JSON.parse(await readFile(path, 'utf8')) as { kept: { map: typeof place } }).kept.map
+  /** A place beside the middle of the first map. The maps lie in rows. Not the middle itself: the radar is there at a start, and its first beam begins 2 km out. */
+  const firstMiddle = async (inRow: number, rows: number) => {
+    const box = (await page.locator('#map').boundingBox())!
+    return { x: box.x + box.width / inRow / 2 + 8, y: box.y + box.height / rows / 2 }
+  }
+  let at = await firstMiddle(2, 1)
+  const there = await groundAt(page, at.x, at.y)
+  expect(there.miles).toBeGreaterThan(30)
+  /** The map is back where it was the last time, and that place is still the one in the file. */
+  const isBack = async () => {
+    await expect.poll(async () => (await groundAt(page, at.x, at.y)).miles, { timeout: 20_000 }).toBeGreaterThan(30)
+    // Some 40 miles from the radar again. Not to the tenth of a mile: the place that is read is 8 pixels beside the middle, which is more ground on a smaller map.
+    const back = await groundAt(page, at.x, at.y)
+    expect(Math.abs(back.miles - there.miles)).toBeLessThan(2)
+    expect(Math.abs(back.degrees - there.degrees)).toBeLessThanOrEqual(3)
+    await page.waitForTimeout(600)
+    expect(await keptPlace()).toEqual(place)
+  }
+
+  // The file cannot be read for some ten seconds. Two maps side by side are narrow, so how far out they show the ground goes by the shape of the window.
+  // The window gets another shape and keeps it: that changes the zoom that would be kept, but nobody moved the map.
+  await startUnread(app, page, place, 2)
+  expect((await groundAt(page, at.x, at.y)).miles).toBeLessThan(5)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1120, 800))
+  await page.waitForTimeout(500)
+  at = await firstMiddle(2, 1)
+  expect((await groundAt(page, at.x, at.y)).miles).toBeLessThan(5)
+  await isBack()
+
+  // Another number of maps changes the map's own zoom, and is not a move either.
+  await startUnread(app, page, place)
+  await setPanes(page, 4)
+  at = await firstMiddle(2, 2)
+  await isBack()
+
+  // A map that was only brought nearer, with the wheel, was moved: it stays, and that place is kept.
+  await startUnread(app, page, place, 2)
+  at = await firstMiddle(2, 1)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.wheel(0, -300)
+  await page.waitForTimeout(900)
+  expect(await keptPlace()).toEqual(place)
+  await expect.poll(keptPlace, { timeout: 20_000 }).not.toEqual(place)
+  const nearer = await keptPlace()
+  expect(nearer.zoom).toBeGreaterThan(7.2) // A start shows a radar at 7.
+  expect(Math.abs(nearer.lon - KTLX.lon)).toBeLessThan(0.02)
+  expect(Math.abs(nearer.lat - KTLX.lat)).toBeLessThan(0.02)
+  expect((await groundAt(page, at.x, at.y)).miles).toBeLessThan(5)
   expect(errors.filter((error) => !error.startsWith('Failed to load resource'))).toEqual([])
   await app.close()
 })

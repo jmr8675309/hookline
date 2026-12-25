@@ -927,12 +927,19 @@ async function start(): Promise<void> {
   } else drawAll()
   if (!keptRead) {
     // The file is read again until that works, as for the colors. Until then the map is where the start put it, which is not for keeping.
-    const put = site && JSON.stringify(placeFor(site))
+    // Whether the map was moved from there is told by its middle and by a move that a hand made, and not by its zoom:
+    // the map's own zoom changes with the number of maps, and the zoom that is kept changes with the shape of the window when there are 2 or 8 maps.
+    const middle = () => site && JSON.stringify({ ...placeFor(site), zoom: null })
+    const put = middle()
+    let byHand = false
+    const hand = (e: { originalEvent?: unknown }) => { byHand ||= e.originalEvent !== undefined }
+    map.on('move', hand)
     const again = setInterval(() => void window.hookline.loadKept().then(({ map: place }) => {
       clearInterval(again)
+      map.off('move', hand)
       keptRead = true
       // Back to where the map was the last time, unless it was moved or another radar chosen meanwhile: that is the newer choice, and is kept.
-      if (site && place?.site === site.id && JSON.stringify(placeFor(site)) === put) map.jumpTo({ center: [place.lon, place.lat], zoom: place.zoom + zoomOut() })
+      if (site && place?.site === site.id && !byHand && middle() === put) map.jumpTo({ center: [place.lon, place.lat], zoom: place.zoom + zoomOut() })
       else keepPlace()
     }, () => {}), READ_AGAIN_MS)
   }
