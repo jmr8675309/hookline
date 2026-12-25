@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { KTLX, openFake, setSimple, tiltTo, type FakeFeed } from './fake'
 import { freshProfile } from './launch'
+import { FIRST_KEPT } from '../src/shared/kept'
 
 /** 50 dBZ everywhere, at two tilts: 0.5 and 1.5 degrees. */
 const feed: FakeFeed = { sites: [KTLX], last: 'KTLX', scans: { KTLX: { code: 166 } }, view: { simple: false } }
@@ -179,5 +180,68 @@ test('a loop menu that the mouse was used on gives the keyboard back, so that no
   await expect(speed).toBeFocused()
   await expect(page.getByTestId('product-open')).toHaveText('Velocity')
   expect(errors).toEqual([])
+  await app.close()
+})
+
+test('a start that could not read what was kept leaves the place of the map in the file alone', async () => {
+  test.setTimeout(60_000)
+  const profile = await freshProfile()
+  const path = join(profile, 'settings.json')
+  // Northwest of the radar, and nearer than a first start shows it.
+  const place = { site: 'KTLX', lon: -97.9, lat: 35.6, zoom: 8.5 }
+  await writeFile(path, JSON.stringify({ disclaimerAccepted: true, kept: { map: place } }))
+  const { app, page, errors } = await openFake(feed, { waitFor: 'made-KTLX|REF|0', profile })
+  const keptPlace = async () => (JSON.parse(await readFile(path, 'utf8')) as { kept: { map: typeof place } }).kept.map
+  const box = (await page.locator('#map').boundingBox())!
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const there = await groundAt(page, middle.x, middle.y)
+  expect(there.miles).toBeGreaterThan(30)
+
+  /** Starts the page again with a file that cannot be read the first time, as when another program holds it for a moment. Saving works. */
+  const startUnread = async () => {
+    await app.evaluate(({ ipcMain }, kept) => {
+      let failed = false
+      ipcMain.removeHandler('kept:load')
+      ipcMain.handle('kept:load', () => {
+        if (failed) return kept
+        failed = true
+        throw new Error('EBUSY: resource busy or locked')
+      })
+    }, { ...FIRST_KEPT, map: place })
+    await page.reload()
+    await page.locator('body[data-ready="true"][data-map="ready"][data-drawn="made-KTLX|REF|0"]').waitFor()
+  }
+
+  // The map starts over the radar, as on a first start. Nobody chose that place, so it is not written, also when the window changes its size.
+  await startUnread()
+  expect((await groundAt(page, middle.x + 8, middle.y)).miles).toBeLessThan(5)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1300, 800))
+  await page.waitForTimeout(1500)
+  expect(await keptPlace()).toEqual(place)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900))
+  // Once the file can be read, the map goes back to where it was the last time.
+  await expect.poll(async () => (await groundAt(page, middle.x, middle.y)).miles, { timeout: 10_000 }).toBeGreaterThan(30)
+  const back = await groundAt(page, middle.x, middle.y)
+  expect(Math.abs(back.miles - there.miles)).toBeLessThan(0.3)
+  expect(Math.abs(back.degrees - there.degrees)).toBeLessThanOrEqual(1)
+  await page.waitForTimeout(600)
+  expect(await keptPlace()).toEqual(place)
+
+  // A map that was moved meanwhile stays where it was put, and that place is kept once the file can be read.
+  await startUnread()
+  await page.mouse.move(middle.x, middle.y)
+  await page.mouse.down()
+  await page.mouse.move(middle.x - 160, middle.y + 90, { steps: 10 })
+  await page.waitForTimeout(300) // Let go of a still map, so that it does not glide on.
+  await page.mouse.up()
+  const moved = await groundAt(page, middle.x, middle.y)
+  expect(moved.miles).toBeGreaterThan(5)
+  await page.waitForTimeout(1000)
+  expect(await keptPlace()).toEqual(place)
+  await expect.poll(keptPlace, { timeout: 10_000 }).not.toEqual(place)
+  expect((await keptPlace()).site).toBe('KTLX')
+  expect(Math.abs((await groundAt(page, middle.x, middle.y)).miles - moved.miles)).toBeLessThan(0.3)
+  // The base map comes from the network here, and a tile that is missing there is not what this is about.
+  expect(errors.filter((error) => !error.startsWith('Failed to load resource'))).toEqual([])
   await app.close()
 })

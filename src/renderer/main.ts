@@ -157,9 +157,12 @@ async function start(): Promise<void> {
       colors.hold(null)
     }, () => {}), READ_AGAIN_MS)
   }
-  // What else was set the last time. When it cannot be read, a first start's values are used and nothing on disk is touched: only what is changed is written.
+  // What else was set the last time. When it cannot be read, a first start's values are used and nothing on disk is touched: only what the user changes is written.
+  // The map goes to a place by itself at a start, so its place is not written before the file could be read. See the end of this function.
+  let keptRead = true
   const kept = createKeptStore(await window.hookline.loadKept().catch((error) => {
     console.warn('What was set the last time could not be read:', error)
+    keptRead = false
     return FIRST_KEPT
   }), (change) => window.hookline.saveKept(change), (error) => console.warn('What was set could not be saved:', error))
   unsaved = async () => void (await Promise.all([colors.flush(), kept.flush()]))
@@ -815,14 +818,18 @@ async function start(): Promise<void> {
   }
 
   /**
-   * Keeps where the map is, for the radar that is chosen. Several maps are smaller and show the
-   * same ground from farther away, so the zoom that is kept is that of one map.
+   * Where the map is, as it is kept for a radar. Several maps are smaller and show the same
+   * ground from farther away, so the zoom that is kept is that of one map.
    */
-  function keepPlace(): void {
-    if (!site) return
+  function placeFor(of: Site) {
     const { lng, lat } = map.getCenter().wrap()
     const round = (value: number, digits: number) => Number(value.toFixed(digits))
-    kept.set({ map: { site: site.id, lon: round(lng, 5), lat: round(lat, 5), zoom: round(map.getZoom() - zoomOut(), 3) } })
+    return { site: of.id, lon: round(lng, 5), lat: round(lat, 5), zoom: round(map.getZoom() - zoomOut(), 3) }
+  }
+
+  /** Keeps where the map is, for the radar that is chosen. */
+  function keepPlace(): void {
+    if (site && keptRead) kept.set({ map: placeFor(site) })
   }
 
   /** `move`: the map goes to the radar when it shows too much of the country to see the picture. */
@@ -916,6 +923,17 @@ async function start(): Promise<void> {
     else map.jumpTo({ center: [saved.lon, saved.lat], zoom: SITE_ZOOM + zoomOut() })
     choose(saved, false)
   } else drawAll()
+  if (!keptRead) {
+    // The file is read again until that works, as for the colors. Until then the map is where the start put it, which is not for keeping.
+    const put = site && JSON.stringify(placeFor(site))
+    const again = setInterval(() => void window.hookline.loadKept().then(({ map: place }) => {
+      clearInterval(again)
+      keptRead = true
+      // Back to where the map was the last time, unless it was moved or another radar chosen meanwhile: that is the newer choice, and is kept.
+      if (site && place?.site === site.id && JSON.stringify(placeFor(site)) === put) map.jumpTo({ center: [place.lon, place.lat], zoom: place.zoom + zoomOut() })
+      else keepPlace()
+    }, () => {}), READ_AGAIN_MS)
+  }
   document.body.dataset['ready'] = 'true'
 }
 
