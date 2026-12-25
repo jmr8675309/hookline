@@ -526,7 +526,7 @@ test('in the full view the storms can be shown as a table, sorted by any column,
   const order = () => rows.evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset['key']).join(' '))
   const cells = (id: string) => page.locator(`[data-testid="storm-row"][data-key="${id}"] td`).allInnerTexts()
   const sortBy = (column: string) => page.getByTestId(`sort-${column}`)
-  const from = (s: Storm) => { const { azimuthDeg, rangeKm } = rangeAzimuth(KTLX, s); return [`${Math.round(azimuthDeg) % 360}°`, `${Math.round(rangeKm * 0.621371)} mi`] }
+  const from = (s: Storm) => { const { azimuthDeg, rangeKm } = rangeAzimuth(KTLX, s); return [`${Math.round(azimuthDeg) % 360}°`, `${Math.round(rangeKm / KM_PER_MILE)} mi`] }
 
   // The list is the usual way. The table is one click away, and the panel grows to hold it.
   await page.getByTestId('storms-open').click()
