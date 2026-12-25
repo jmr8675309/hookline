@@ -256,7 +256,7 @@ test('a loop of wind inside storms plays without sentences in between', async ()
     const message = document.querySelector('[data-testid="message-0"]')!
     new MutationObserver(() => { if (!(message as HTMLElement).hidden) said.push(message.textContent!) }).observe(message, { attributes: true, childList: true, characterData: true, subtree: true })
     // A scan is on screen for a sixth of a second. Looking from outside twice a second can miss the same one every time.
-    const shown: Set<string> = ((window as any).shown = new Set())
+    const shown = ((window as any).shown = new Set<string>())
     new MutationObserver(() => shown.add(document.body.dataset['drawn']!)).observe(document.body, { attributes: true, attributeFilter: ['data-drawn'] })
   })
   await page.keyboard.press(' ')
