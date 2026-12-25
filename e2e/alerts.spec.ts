@@ -56,7 +56,29 @@ test('flood outlines are off until asked for, and any kind can be hidden', async
   await expect.poll(() => countOf(app, page, rgb('flood'))).toBeGreaterThan(200)
   await page.getByTestId('kind-severe').uncheck()
   await expect.poll(() => countOf(app, page, rgb('severe'))).toBeLessThan(60)
-  await expect(page.getByTestId('alerts-open')).toHaveText('Warnings 1')
+  await expect(page.getByTestId('alerts-open')).toHaveText('Warnings 1 +1 hidden')
+  await app.close()
+})
+
+test('the bar and the list say how many warnings the switches keep out, in both views', async () => {
+  const floods = [1, 2, 3].map((i) => alert('flood', { id: `flood-${i}`, event: `flood-${i}`, rings: [box(-98.6, 34.2, 0.2 * i)] }))
+  const { app, page } = await open([alert('severe'), ...floods])
+  const [button, hint] = [page.getByTestId('alerts-open'), page.getByTestId('alerts-hidden-count')]
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    await expect(button).toHaveText('Warnings 1 +3 hidden')
+    await expect(hint).toBeVisible()
+    await expect(hint).toHaveCSS('color', 'rgb(152, 156, 160)')
+    expect(await hint.evaluate((e) => parseFloat(getComputedStyle(e).fontSize) < parseFloat(getComputedStyle(e.parentElement!).fontSize))).toBe(true)
+    await button.click()
+    await expect(page.getByTestId('alerts-hidden')).toHaveText('3 more are hidden: river and area flood. Tick a kind above to show them.')
+    await page.getByTestId('kind-flood').check()
+    await expect(button).toHaveText('Warnings 4')
+    await expect(hint).toBeHidden()
+    await expect(page.getByTestId('alerts-hidden')).toHaveCount(0)
+    await page.getByTestId('kind-flood').uncheck()
+    await page.keyboard.press('Escape')
+  }
   await app.close()
 })
 

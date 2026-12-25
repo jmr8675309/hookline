@@ -59,6 +59,10 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let drawn = ''
   let built = ''
   let past = false
+  // Beside the number, small and gray: how many more there are that the switches keep off the map and out of the list.
+  const more = make('small', '', 'alerts-hidden-count')
+  more.hidden = true
+  button.append(' ', more)
 
   const nowMs = () => time?.now() ?? Date.now()
   /** The clocks disagree, for example after the PC's clock was changed. New data settles it. */
@@ -96,6 +100,10 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       changed(outlines, selected)
     }
     button.querySelector('b')!.textContent = agoMs !== null ? String(visible.length) : ''
+    const unseen = agoMs !== null ? known.length - visible.length : 0
+    const hint = unseen > 0 ? `+${unseen} hidden` : ''
+    if (more.textContent !== hint) more.textContent = hint
+    more.hidden = hint === ''
     const worst = visible[0]
     // The bar stays black and white. Only a tornado warning gives the number a color.
     if (worst?.kind === 'tornado') button.style.setProperty('--kind', color('tornado'))
@@ -143,7 +151,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       refill(panel, [head, ...picked.map((p) => describe(p.alert, p.updated))])
     } else {
       head.append(make('h2', 'Warnings'), close, ...news)
-      refill(panel, [head, kindSwitches(known), list(visible)])
+      refill(panel, [head, kindSwitches(known), ...hiddenNote(known), list(visible)])
     }
   }
 
@@ -165,6 +173,15 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     // Always in sight with the switches: an empty list is no all-clear for the kinds that are never asked for.
     box.append(make('small', `Only these kinds are shown. ${NOT_SHOWN}`, 'alerts-not-shown'))
     return box
+  }
+
+  /** At the top of the list, for whoever looks there for a warning that a switch keeps out. */
+  function hiddenNote(known: Alert[]): HTMLElement[] {
+    const unseen = known.filter((a) => hidden.has(a.kind))
+    if (agoMs === null || unseen.length === 0) return []
+    const kinds = ALERT_KINDS.filter(({ kind }) => unseen.some((a) => a.kind === kind)).map((k) => k.name.toLowerCase())
+    const [are, them] = unseen.length === 1 ? ['is', 'it'] : ['are', 'them']
+    return [make('p', `${unseen.length} more ${are} hidden: ${kinds.join(', ')}. Tick a kind above to show ${them}.`, 'alerts-hidden')]
   }
 
   function list(visible: Alert[]): HTMLElement {

@@ -35,8 +35,10 @@ class El {
   }
   setAttribute(name: string, value: string) { this.attributes[name] = value }
   contains(other: El | null): boolean { return other !== null && (other === this || this.contains(other.parentElement)) }
-  append(...nodes: El[]) {
-    for (const node of nodes) {
+  append(...nodes: (El | string)[]) {
+    for (const given of nodes) {
+      const node = typeof given === 'string' ? new El('#text') : given
+      if (typeof given === 'string') node.textContent = given
       node.parentElement = this
       this.children.push(node)
     }
@@ -99,7 +101,12 @@ function open() {
     get(testid).checked = on
     get(testid).fire('change')
   }
-  return { panel, button, notice, made, drawn, find, get, send, tick, toggle: () => button.fire('click'), items: () => panel.querySelectorAll('[data-testid="alert-item"]') }
+  /** What the bar says: the number, and the small text beside it when it is in sight. */
+  const count = () => {
+    const small = button.querySelector('small')!
+    return [button.querySelector('b')!.textContent, ...(small.hidden ? [] : [small.textContent])].join(' ')
+  }
+  return { panel, button, notice, made, drawn, find, get, send, tick, count, toggle: () => button.fire('click'), items: () => panel.querySelectorAll('[data-testid="alert-item"]') }
 }
 
 describe('what the panel leaves out', () => {
@@ -202,5 +209,55 @@ describe('a warning that has not started yet', () => {
     const t = open()
     t.send([alert('severe', { startsMs: null }), alert('flash')])
     expect(t.drawn.at(-1)!.alerts.some((a) => 'waiting' in a)).toBe(false)
+  })
+})
+
+describe('warnings of a kind that is switched off', () => {
+  const floods = (n: number) => Array.from({ length: n }, (_, i) => alert('flood', { id: `flood-${i}`, event: `flood-${i}` }))
+
+  it('are counted beside the number on the bar, which is only about what is shown', () => {
+    const t = open()
+    expect(t.count()).toBe('')
+    t.send([alert('severe'), alert('flash'), ...floods(141)])
+    expect(t.count()).toBe('2 +141 hidden')
+    expect(t.button.textContent).toBe('2 +141 hidden') // With a space, also for a screen reader.
+  })
+
+  it('are named at the top of the list, with the way to show them', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe'), ...floods(3)])
+    expect(t.get('alerts-hidden').textContent).toBe('3 more are hidden: river and area flood. Tick a kind above to show them.')
+    const order = t.panel.children.map((c) => c.dataset['testid'] ?? c.tagName)
+    expect(order.indexOf('alerts-hidden')).toBe(order.indexOf('ul') - 1)
+    t.tick('kind-severe', false)
+    expect(t.get('alerts-hidden').textContent).toBe('4 more are hidden: severe thunderstorm, river and area flood. Tick a kind above to show them.')
+    expect(t.get('alerts-none').textContent).toBe('None of the kinds you chose right now.')
+    expect(t.count()).toBe('0 +4 hidden')
+  })
+
+  it('are no longer counted as hidden once their kind is switched on', () => {
+    const t = open()
+    t.toggle()
+    t.send([alert('severe'), ...floods(1)])
+    expect(t.get('alerts-hidden').textContent).toBe('1 more is hidden: river and area flood. Tick a kind above to show it.')
+    t.tick('kind-flood', true)
+    expect(t.count()).toBe('2')
+    expect(t.find('alerts-hidden')).toBeNull()
+  })
+
+  it('are not made up while the list has not loaded', () => {
+    const t = open()
+    t.toggle()
+    t.send(floods(2), { agoMs: null })
+    expect(t.count()).toBe('')
+    expect(t.find('alerts-hidden')).toBeNull()
+  })
+
+  it('stop counting when their time is up', () => {
+    const t = open()
+    t.send([alert('severe'), ...floods(2)])
+    vi.advanceTimersByTime(26 * MIN)
+    expect(t.count()).toBe('0')
   })
 })

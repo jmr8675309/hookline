@@ -99,6 +99,7 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 #bar b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* In the color of the most urgent warning. */
 #alerts-open b { color: var(--kind, var(--text)); }
+#alerts-open small { color: var(--dim); font-size: 11px; }
 #loop { flex: 1; min-width: 0; display: flex; align-items: center; }
 #loop [data-testid='loop-play'] { width: 60px; color: var(--text); }
 #loop select { appearance: none; background: none; color: var(--dim); border: 0; font: inherit; padding: 6px 8px; cursor: pointer; }
@@ -169,6 +170,7 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .kinds b { margin-left: auto; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .kinds input { accent-color: var(--text); margin: 0; }
 .kinds small { margin-top: 8px; }
+#alerts .kinds + p { padding-top: 10px; }
 .panel ul button { width: 100%; display: grid; gap: 1px; border-left-color: var(--kind); border-bottom: 1px solid var(--line); }
 .panel strong { color: var(--text); font-weight: 600; }
 .panel li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
