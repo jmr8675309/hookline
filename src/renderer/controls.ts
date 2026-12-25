@@ -3,7 +3,7 @@ import { CATALOG, infoOf, SIMPLE, type ProductInfo } from '../core/products/cata
 import type { Product } from '../core/types'
 import type { ScanInfo, ViewSettings } from '../shared/api'
 import { make } from './dom'
-import { buttonFor, canShow, tiltButtons, tiltLabel } from './tilt-choice'
+import { buttonFor, canShow, reasonWords, tiltButtons, tiltLabel } from './tilt-choice'
 import { PANE_COUNTS, type PaneCount } from './view'
 
 const GROUPS = ['Main', 'Storms', 'Rain and snow', 'Fine detail'] as const satisfies readonly ProductInfo['group'][]
@@ -145,7 +145,7 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     for (const { id, button } of buttons) {
       const reason = reasonFor(id)
       button.children[0]!.textContent = infoOf(id)[view.simple ? 'plain' : 'name']
-      button.children[2]!.textContent = reason ?? ''
+      button.children[2]!.textContent = reason ? reasonWords(reason, view.simple) : ''
       allow(button, reason)
       button.setAttribute('aria-pressed', String(products[active] === id))
     }

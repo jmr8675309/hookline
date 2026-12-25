@@ -44,7 +44,7 @@ import { drawSites, isMarked, nearest, onMapPicked } from './sites'
 import { drawStorms } from './storm-layer'
 import { createStormPanel } from './storm-panel'
 import { watchSystem } from './system'
-import { fitTilt, type WantedTilt } from './tilt-choice'
+import { fitTilt, reasonWords, type WantedTilt } from './tilt-choice'
 import { readView, shownProducts, withPanes, withProduct, type PaneCount } from './view'
 
 declare global {
@@ -507,7 +507,7 @@ async function start(): Promise<void> {
     const product = products[i]!
     const why = scan && whyNot(product, scan.site, tilt, scan.tilts)
     if (why) {
-      blank(i, `${nameOf(product)}: ${why.toLowerCase()}.`)
+      blank(i, `${nameOf(product)}: ${reasonWords(why, view.simple).toLowerCase()}.`)
       settled[i] = choiceOf(product)
       return
     }

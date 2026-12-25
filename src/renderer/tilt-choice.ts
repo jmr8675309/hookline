@@ -38,6 +38,12 @@ export function tiltLabel(button: TiltButton | undefined, simple: boolean): stri
   return simple ? `${word}: ${button.text}` : `${word} ${button.text}`
 }
 
+/** The reasons of `whyNot` that name a tilt, in the simple view's word for it. */
+const PLAIN_REASONS: Readonly<Record<string, string>> = { 'Not at this tilt': 'Not at this height', 'Low tilts only': 'Only at low heights' }
+
+/** Why a product cannot be had, in the words of the view: under its name in the menu, and on a map that is left empty. */
+export const reasonWords = (why: string, simple: boolean): string => (simple ? (PLAIN_REASONS[why] ?? why) : why)
+
 /** The button that stands for a tilt. The simple view has none for most angles, so there it is the nearest one. */
 export function buttonFor(buttons: readonly TiltButton[], { tilts }: ScanInfo, tilt: number): number {
   const exact = buttons.findIndex((b) => b.tilt === tilt)

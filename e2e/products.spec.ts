@@ -176,6 +176,34 @@ test('the tilt menu says what a tilt is, and the simple view calls it height', a
   await app.close()
 })
 
+test('a product that a height has nothing for says so in the words of the view, in the menu and on its map', async () => {
+  // The middle tilt has no wind. With two maps it can still be chosen, for the other map.
+  const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 2.4, moments: ['REF'] }, { elevationDeg: 6, moments: ALL }]
+  const { app, page, errors } = await open({ scans: { KTLX: { ...hot, tilts } }, view: { simple: true, panes: 2, products: ['REF', 'CLEAN'] } })
+  const [wind, onMap] = [page.getByTestId('product-CLEAN').locator('small'), page.getByTestId('message-1')]
+  await expect(page.getByTestId('tilt-open')).toHaveText('Height: Low')
+  await expect(onMap).toBeHidden()
+  await tiltTo(page, 1)
+  await drawn(page, 0, 'made-KTLX|REF|1')
+  await expect(page.getByTestId('tilt-open')).toHaveText('Height: Middle')
+  await expect(onMap).toHaveText('Wind: not at this height.')
+  await page.getByTestId('product-open').click()
+  await expect(wind).toHaveText('Not at this height')
+  expect(await page.locator('#product-list').innerText()).not.toMatch(/tilt/i)
+  await page.keyboard.press('Escape')
+  // The full view keeps the radar's word, in both places.
+  await setSimple(page, false)
+  await expect(page.getByTestId('tilt-open')).toHaveText('Tilt 2.4°')
+  await expect(onMap).toHaveText('Velocity: not at this tilt.')
+  await page.getByTestId('product-open').click()
+  await expect(wind).toHaveText('Not at this tilt')
+  await page.keyboard.press('Escape')
+  await setSimple(page, true)
+  await expect(onMap).toHaveText('Wind: not at this height.')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the bar names its keys, the menu numbers the first six products, and maps are counted in words', async () => {
   const { app, page, errors } = await open()
   const count = page.getByTestId('panes-open')

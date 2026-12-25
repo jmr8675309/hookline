@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { whyNot } from '../src/core/products/available'
+import { CATALOG } from '../src/core/products/catalog'
 import type { Moment } from '../src/core/types'
-import { buttonFor, fitTilt, tiltButtons, tiltLabel } from '../src/renderer/tilt-choice'
+import { buttonFor, fitTilt, reasonWords, tiltButtons, tiltLabel } from '../src/renderer/tilt-choice'
 import type { ScanInfo, TiltInfo } from '../src/shared/api'
 
 const ALL: Moment[] = ['REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI']
@@ -51,5 +53,23 @@ describe('tilt buttons', () => {
     // The simple view never says "tilt" or shows an angle.
     for (const b of tiltButtons(many, true)) expect(tiltLabel(b, true)).not.toMatch(/tilt|°/i)
     expect([tiltLabel(undefined, false), tiltLabel(undefined, true)]).toEqual(['Tilt', 'Height'])
+  })
+})
+
+describe('why a product cannot be had', () => {
+  const [low, noWind, high] = [tilt(0.5), tilt(0.9, ['REF', 'RHO']), tilt(6)]
+  const reasons = [whyNot('CLEAN', 'KTLX', 1, [low, noWind]), whyNot('KDP', 'KTLX', 1, [low, high]), whyNot('CLEAN', 'KTLX', 0, [noWind]), whyNot('ZDR', 'TMCO', 0, airport.tilts)] as string[]
+
+  it('is said with the radar\'s word in the full view, and as a height in the simple view', () => {
+    expect(reasons.map((why) => reasonWords(why, false))).toEqual(['Not at this tilt', 'Low tilts only', 'Not in this scan', 'Not from airport radars'])
+    expect(reasons.map((why) => reasonWords(why, true))).toEqual(['Not at this height', 'Only at low heights', 'Not in this scan', 'Not from airport radars'])
+  })
+
+  it('never says "tilt" in the simple view, for any product at any tilt', () => {
+    const scans = [scan([low, noWind, high]), scan([noWind]), airport]
+    const all = scans.flatMap((s) => CATALOG.flatMap((p) => s.tilts.map((_, i) => whyNot(p.id, s.site, i, s.tilts)))).filter((why) => why !== null)
+    expect(new Set(all).size).toBe(4) // Every reason there is.
+    expect(all.some((why) => /tilt/i.test(why))).toBe(true)
+    for (const why of all) expect(reasonWords(why, true)).not.toMatch(/tilt|°/i)
   })
 })
