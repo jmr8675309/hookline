@@ -13,7 +13,7 @@
   <a href="#about">About</a>
 </p>
 
-<p align="center">Version 0.1.0 &nbsp;·&nbsp; Windows and Mac &nbsp;·&nbsp; Free, MIT license &nbsp;·&nbsp; No account, no ads</p>
+<p align="center">Version 0.2.0 &nbsp;·&nbsp; Windows and Mac &nbsp;·&nbsp; Free, MIT license &nbsp;·&nbsp; No account, no ads</p>
 
 ![A loop of live radar over South Florida, with satellite, lightning and warnings](docs/images/loop.gif)
 
@@ -32,6 +32,8 @@
 | **Storms** | Tracks, hail and rotation, as found by the radar's own software. |
 | **Loops** | 10 to 80 scans. Shorter with several maps. |
 | **Two views** | *Simple*, in plain words, for people new to radar. *Full*, with everything. |
+| **Your colors** | Built-in palettes, among them color-blind friendly ones, your own colors, and color table files (`.pal`). |
+| **Your units** | In the full view: mph, knots or m/s, miles, km or nautical miles, and local time or UTC. |
 
 ### Eight maps at once
 
@@ -65,9 +67,9 @@ Open **[Releases](https://github.com/jmr8675309/hookline/releases/latest)** and 
 
 | Computer | File |
 |---|---|
-| **Windows** 10 or 11 | [Hookline-0.1.0-Windows-Setup.exe](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Windows-Setup.exe) |
-| **Mac with an Apple chip** (M1, M2, M3, M4, M5), macOS 13 (Ventura) or newer | [Hookline-0.1.0-Mac-**arm64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-arm64.dmg) |
-| **Older Mac with an Intel processor**, macOS 13 (Ventura) or newer | [Hookline-0.1.0-Mac-**x64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.1.0/Hookline-0.1.0-Mac-x64.dmg) |
+| **Windows** 10 or 11 | [Hookline-0.2.0-Windows-Setup.exe](https://github.com/jmr8675309/hookline/releases/download/v0.2.0/Hookline-0.2.0-Windows-Setup.exe) |
+| **Mac with an Apple chip** (M1, M2, M3, M4, M5), macOS 13 (Ventura) or newer | [Hookline-0.2.0-Mac-**arm64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.2.0/Hookline-0.2.0-Mac-arm64.dmg) |
+| **Older Mac with an Intel processor**, macOS 13 (Ventura) or newer | [Hookline-0.2.0-Mac-**x64**.dmg](https://github.com/jmr8675309/hookline/releases/download/v0.2.0/Hookline-0.2.0-Mac-x64.dmg) |
 
 **On a Mac, check first:** open the Apple menu and choose **About This Mac**. If it says **Chip: Apple M**-something, take **arm64**.
 The x64 file is only for Intel Macs. It may also open on an Apple chip, but it is the wrong one there.
