@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATALOG, describeReading, describeSimply, legendEnds, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
+import { CATALOG, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
 import { PALETTES } from '../src/core/colors'
 import type { Product } from '../src/core/types'
 
@@ -25,17 +25,6 @@ describe('describeReading', () => {
       // The hail maps mark places that no radar covers, so there an empty cell was looked at.
       expect(describeReading(m, { kind: 'none' })).toBe(m === 'MESH' || m === 'MESHMAX' ? 'No hail found' : 'No data')
     }
-  })
-})
-
-describe('legendEnds', () => {
-  it('uses the same leading unit as the readout, and names the velocity directions', () => {
-    expect(legendEnds('VEL')).toEqual(['134 mph toward', '134 mph away'])
-    expect(legendEnds('SW')).toEqual(['0', '67 mph'])
-    expect(legendEnds('REF')).toEqual(['5', '80 dBZ'])
-    expect(legendEnds('ZDR')).toEqual(['-4', '8 dB'])
-    expect(legendEnds('PHI')).toEqual(['0', '360°'])
-    expect(legendEnds('RHO')).toEqual(['0.2', '1.05'])
   })
 })
 

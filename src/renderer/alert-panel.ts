@@ -32,10 +32,12 @@ export interface AlertPanelDeps {
   changed(shown: Alert[], selected: string | null): void
   goTo(alert: Alert): void
   opened(): void
+  /** The outline color of a kind, when it is not the usual one. */
+  color?(kind: AlertKind): string
 }
 
 /** The list of warnings, and the full text of one or of several at one place. */
-export function createAlertPanel({ panel, button, notice, changed, goTo, opened }: AlertPanelDeps) {
+export function createAlertPanel({ panel, button, notice, changed, goTo, opened, color = colorOf }: AlertPanelDeps) {
   const hidden = new Set<AlertKind>(['flood']) // Often over a hundred at once, and lasting for days.
   let all: Alert[] = []
   let time: SteadyTime | null = null
@@ -83,7 +85,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
     button.querySelector('b')!.textContent = agoMs !== null ? String(visible.length) : ''
     const worst = visible[0]
     // The bar stays black and white. Only a tornado warning gives the number a color.
-    if (worst?.kind === 'tornado') button.style.setProperty('--kind', colorOf('tornado'))
+    if (worst?.kind === 'tornado') button.style.setProperty('--kind', color('tornado'))
     else button.style.removeProperty('--kind')
     showNotice()
     // Only what is on show. Most changes are about warnings elsewhere.
@@ -133,7 +135,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
   function kindSwitches(known: Alert[]): HTMLElement {
     const box = make('div')
     box.className = 'kinds'
-    for (const { kind, name, color } of ALERT_KINDS) {
+    for (const { kind, name } of ALERT_KINDS) {
       const count = known.filter((a) => a.kind === kind).length
       const label = make('label')
       const input = make('input', '', `kind-${kind}`)
@@ -141,7 +143,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
       input.checked = !hidden.has(kind)
       input.addEventListener('change', () => { input.checked ? hidden.delete(kind) : hidden.add(kind); update() })
       const swatch = make('i')
-      swatch.style.background = color
+      swatch.style.background = color(kind)
       label.append(input, swatch, make('span', name), make('b', agoMs !== null ? String(count) : ''))
       box.append(label)
     }
@@ -156,7 +158,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
     const items = make('ul')
     for (const a of visible) {
       const item = make('button', '', 'alert-item')
-      item.style.setProperty('--kind', colorOf(a.kind))
+      item.style.setProperty('--kind', color(a.kind))
       item.dataset['key'] = a.event
       item.append(make('strong', a.title), make('span', a.area), make('small', endsText(a)))
       if (a.rings.length === 0) item.append(make('small', NO_OUTLINE))
@@ -170,7 +172,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
 
   function describe(a: Alert, updated: boolean): HTMLElement {
     const box = make('article', '', 'alert')
-    box.style.setProperty('--kind', colorOf(a.kind))
+    box.style.setProperty('--kind', color(a.kind))
     const ends = make('p')
     ends.className = 'ends'
     const line = () => {
@@ -226,6 +228,11 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened 
       update()
     },
     close: () => { if (!panel.hidden) show(false) },
+    /** The colors of the kinds have changed. */
+    recolor(): void {
+      built = ''
+      update()
+    },
     receive(status: AlertStatus): void {
       time = new SteadyTime(status.nowMs)
       sure = new SteadyTime(status.atLeastMs)

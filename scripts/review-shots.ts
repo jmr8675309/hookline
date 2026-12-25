@@ -173,6 +173,46 @@ async function extras(app: ElectronApplication, page: Page): Promise<void> {
   await page.getByTestId('about-close').click()
 }
 
+/** The Colors panel at work on the same live data. Skipped for a version of the app that has none. */
+async function colors(app: ElectronApplication, page: Page): Promise<void> {
+  if ((await page.getByTestId('colors-open').count()) === 0) return
+  const snap = async (file: string, what: string, view: 'simple' | 'full' = 'full') => {
+    await page.waitForTimeout(900)
+    await save(app, page, file)
+    shots.push({ file, view, what, ...(await describe(page)) })
+    console.log(file)
+  }
+  await pick(page, 'REF')
+  await settle(page, 'REF')
+  await page.getByTestId('colors-open').click()
+  await snap('colors-full.jpg', 'The Colors panel in the full view: color points by exact value')
+  for (const [id, name] of [['traditional', 'Traditional'], ['contrast', 'High contrast'], ['colorblind', 'Color-blind friendly']] as const) {
+    await page.getByTestId(`palette-${id}`).click()
+    await snap(`colors-reflectivity-${id}.jpg`, `Reflectivity in the built-in palette "${name}"`)
+  }
+  await page.getByTestId('palette-hookline').click()
+  await page.getByTestId('colors-opacity').fill('50')
+  await snap('colors-opacity.jpg', 'The radar picture half see-through')
+  await page.getByTestId('colors-undo').click()
+  await page.getByTestId('colors-tab-warnings').click()
+  await snap('colors-warnings.jpg', 'Colors of the warning outlines, with a hint where one is hard to see')
+  await page.getByTestId('colors-tab-radar').click()
+  await pick(page, 'CLEAN')
+  await settle(page, 'CLEAN')
+  await page.getByTestId('palette-greenred').click()
+  await snap('colors-velocity-greenred.jpg', 'Velocity in green and red')
+  await page.getByTestId('palette-hookline').click()
+  await pick(page, 'REF')
+  await settle(page, 'REF')
+  await setSimple(page, true)
+  await snap('colors-simple.jpg', 'The Colors panel in the simple view: plain names', 'simple')
+  await page.getByTestId('step-color-3').fill('#ff00ff')
+  await snap('colors-simple-heavy.jpg', 'Heavy rain or snow made pink in the simple view', 'simple')
+  await page.getByTestId('colors-reset-all').click()
+  await page.getByTestId('colors-close').click()
+  await setSimple(page, false)
+}
+
 await mkdir(out, { recursive: true })
 const profile = await mkdtemp(join(tmpdir(), 'hookline-shots-'))
 const all = CATALOG.map((p) => p.id)
@@ -196,6 +236,7 @@ try {
 
   await products(app, page, 'full', all)
   await extras(app, page)
+  await colors(app, page)
   await panes(app, page, 'full')
   await setSimple(page, true)
   await page.getByTestId('product-open').click()

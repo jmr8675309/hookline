@@ -1,5 +1,5 @@
 import type { GeoJSONSource, LayerSpecification, Map as MapView } from 'maplibre-gl'
-import { ALERT_KINDS, colorOf, rankOf, type Alert } from '../core/alerts'
+import { ALERT_KINDS, colorOf, rankOf, type Alert, type AlertKind } from '../core/alerts'
 
 // The name starts with "radar", which marks our own layers. See `map.ts`.
 const LAYER = 'radar-alerts'
@@ -13,8 +13,8 @@ export function underNames(layers: LayerSpecification[]): string | undefined {
   return layers.slice(lastDrawn + 1).find((l) => !l.id.startsWith('radar') || l.id.startsWith('radar-sites'))?.id
 }
 
-/** Draws warning outlines over the radar and under place names. Safe to call at any time. */
-export function drawAlerts(map: MapView, alerts: Alert[], selected: string | null): void {
+/** Draws warning outlines over the radar and under place names, in the colors given. Safe to call at any time. */
+export function drawAlerts(map: MapView, alerts: Alert[], selected: string | null, color: (kind: AlertKind) => string = colorOf): void {
   const style = map.getStyle()
   if (!style) return // Being rebuilt. This runs again when that is done.
   const data = {
@@ -22,7 +22,7 @@ export function drawAlerts(map: MapView, alerts: Alert[], selected: string | nul
     features: alerts.filter((a) => a.rings.length > 0).map((a) => ({
       type: 'Feature' as const,
       geometry: { type: 'MultiPolygon' as const, coordinates: a.rings.map((ring) => [ring]) },
-      properties: { color: colorOf(a.kind), order: ALERT_KINDS.length - rankOf(a.kind), selected: a.id === selected },
+      properties: { color: color(a.kind), order: ALERT_KINDS.length - rankOf(a.kind), selected: a.id === selected },
     })),
   }
   const source = map.getSource<GeoJSONSource>(LAYER)

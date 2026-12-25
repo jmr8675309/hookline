@@ -1,8 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { readFile } from 'node:fs/promises'
-import { extname, join, resolve, sep } from 'node:path'
+import { open, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import icon from '../../resources/icon.png?asset'
 import { availableParallelism } from 'node:os'
+import { MAX_COLOR_FILE_BYTES, colorFileName, decodeColorFile, withEnding } from '../core/color-file'
+import { cleanColors } from '../core/color-settings'
+import { MAX_PAL_BYTES } from '../core/pal-file'
 import { isSiteId } from '../core/sites'
 import { PRODUCTS } from '../core/products/catalog'
 import type { Asked } from '../core/types'
@@ -27,7 +30,7 @@ import { SkyService } from './sky-service'
 import { fetchFlashes, fetchSatellite } from './feeds/goes'
 import { inWorkers } from './feeds/ranges'
 import { RadarService } from './radar-service'
-import { readJson, updateJson, writeJson } from './store'
+import { readJson, readJsonSurely, settled, updateJson, writeJson } from './store'
 import { StormService } from './storm-service'
 import { isBand, parseView } from './view-settings'
 
@@ -51,6 +54,8 @@ const MAX_FRAMES = 80
 const LOOK_BACK_DAYS = 14
 /** A page that crashes again sooner than this is not reloaded, so it cannot loop. */
 const RELOAD_GAP_MS = 60_000
+/** How long a closing window waits for its page to save what was changed a moment ago. */
+const CLOSE_WAIT_MS = 1500
 
 const profile = process.env['HOOKLINE_USER_DATA']
 if (profile && !app.isPackaged) app.setPath('userData', profile)
@@ -226,12 +231,87 @@ handle('view:save', async (settings: unknown) => {
   if (!view) throw new Error('Not view settings')
   await updateJson(dataFile('settings.json'), { view })
 })
+// Rejects when the file is there but cannot be read right now. The page then keeps its hands off, because colors are written back whole.
+handle('colors:load', async () => cleanColors(((await readJsonSurely(dataFile('settings.json'))) as { colors?: unknown } | null)?.colors))
+// Whatever the page sends is cleaned first, so that the file never holds anything else.
+handle('colors:save', async (colors: unknown) => updateJson(dataFile('settings.json'), { colors: cleanColors(colors) }))
+/** What the two dialogs for color table files offer. */
+const COLOR_FILES = [{ name: 'Color tables', extensions: ['pal'] }, { name: 'All files', extensions: ['*'] }]
+// Every failure of these two comes back as a sentence for the user. An error that is thrown would reach them as "Error invoking remote method".
+handle('colors:open', async () => {
+  const large = { error: 'That file is too large to be a color table.' }
+  try {
+    if (!page) return null
+    const { canceled, filePaths: [path] } = await dialog.showOpenDialog(page, { title: 'Import a color table', properties: ['openFile'], filters: COLOR_FILES })
+    if (canceled || !path) return null
+    const about = await stat(path)
+    // Opening a pipe or a device can wait forever, and neither holds a color table.
+    if (!about.isFile()) return { error: 'That is not a file with a color table in it.' }
+    if (about.size > MAX_COLOR_FILE_BYTES) return large
+    const file = await open(path, 'r')
+    try {
+      // One byte more than the limit and never more, whatever size the file says it has.
+      const bytes = new Uint8Array(MAX_COLOR_FILE_BYTES + 1)
+      let held = 0
+      while (held < bytes.length) {
+        const { bytesRead } = await file.read(bytes, held, bytes.length - held)
+        if (bytesRead === 0) break
+        held += bytesRead
+      }
+      if (held > MAX_COLOR_FILE_BYTES) return large
+      const text = decodeColorFile(bytes.subarray(0, held))
+      return text.length > MAX_PAL_BYTES ? large : { name: basename(path), text }
+    } finally {
+      await file.close().catch(() => {})
+    }
+  } catch (error) {
+    console.warn('Color table:', error)
+    return { error: 'That file could not be read.' }
+  }
+})
+handle('colors:export', async (name: unknown, text: unknown) => {
+  try {
+    const window = page
+    if (typeof name !== 'string' || typeof text !== 'string' || text.length > MAX_PAL_BYTES || !window) return { error: 'These colors could not be made into a file.' }
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: 'Export a color table',
+      defaultPath: join(app.getPath('documents'), colorFileName(name)),
+      filters: COLOR_FILES,
+      // Linux asks before it writes over a file only when it is told to. Windows and macOS always ask.
+      properties: ['showOverwriteConfirmation'],
+    })
+    if (canceled || !filePath) return false
+    const typed = basename(filePath)
+    const named = withEnding(typed)
+    if (named === typed) {
+      await writeFile(filePath, text, 'utf8')
+      return true
+    }
+    // The dialog asked about the name as it was typed, not about the one with the ending. So this asks before it writes over a file.
+    const target = join(dirname(filePath), named)
+    try {
+      await writeFile(target, text, { encoding: 'utf8', flag: 'wx' })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      const { response } = await dialog.showMessageBox(window, { type: 'question', message: `"${named}" is already there. Replace it?`, buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 })
+      if (response !== 0) return false
+      await writeFile(target, text, 'utf8')
+    }
+    return true
+  } catch (error) {
+    console.warn('Color table:', error)
+    return { error: 'The file could not be saved there.' }
+  }
+})
 handle('radar:product', async (scanId: unknown, tilt: unknown, product: unknown) => {
   if (typeof scanId !== 'string' || !Number.isInteger(tilt) || !isAsked(product)) throw new Error('Not a radar product')
   const scan = radar.onScreen()
   const at = scan?.id === scanId ? scan.tilts[tilt as number] : undefined
   return scan && at ? products.get(scan, at, product) : null
 })
+/** Set while a window waits for its page to finish saving. */
+let closeNow: (() => void) | null = null
+handle('page:saved', async () => closeNow?.())
 handle('alerts:watch', async () => alerts.start())
 const isWhen = (at: unknown): at is number | null => at === null || Number.isFinite(at)
 /** An answer for the site before must never pass for one of this site. */
@@ -276,6 +356,21 @@ function openWindow(): void {
     chosen = null
     page = null
   })
+  // A color changed a second before closing is still only in the page. The page gets a moment
+  // to hand it over, and the window closes when it says so, or after the wait if it does not.
+  let asked = false
+  win.on('close', (event) => {
+    if (asked || win.webContents.isDestroyed() || win.webContents.isCrashed()) return
+    asked = true
+    event.preventDefault()
+    const limit = setTimeout(() => closeNow?.(), CLOSE_WAIT_MS)
+    closeNow = () => {
+      clearTimeout(limit)
+      closeNow = null
+      if (!win.isDestroyed()) win.destroy()
+    }
+    win.webContents.send('page:closing')
+  })
   if (!isHidden) win.once('ready-to-show', () => win.show())
   let lastCrash = -Infinity
   win.webContents.on('render-process-gone', (_e, { reason }) => {
@@ -313,5 +408,6 @@ void app.whenReady().then(() => {
 })
 app.on('window-all-closed', () => {
   for (const p of [pool, livePool, loopPool]) p.close()
-  app.quit()
+  // What was changed a moment before closing, such as a color, is still on its way to the disk.
+  void settled().finally(() => app.quit())
 })

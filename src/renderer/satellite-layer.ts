@@ -1,6 +1,7 @@
 import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapView } from 'maplibre-gl'
-import type { SatelliteImage } from '../core/satellite'
-import { buildColors, COLOR_STEPS, valueRange } from '../core/satellite-colors'
+import type { Palette } from '../core/colors'
+import type { SatelliteBand, SatelliteImage } from '../core/satellite'
+import { buildColors, COLOR_STEPS, SATELLITE_PALETTES, valueRange } from '../core/satellite-colors'
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -91,7 +92,9 @@ void main() {
   if (weights == 0.0) discard;
   float value = (sum / weights - u_code.y) / u_code.x;
   float share = clamp((value - u_values.x) / u_values.y, 0.0, 1.0);
-  color = vec4(texelFetch(u_colors, ivec2(int(share * float(${COLOR_STEPS - 1}) + 0.5), 0), 0).rgb * u_opacity, u_opacity);
+  // Not multiplied yet: a color of the palette may let the map show through.
+  vec4 shade = texelFetch(u_colors, ivec2(int(share * float(${COLOR_STEPS - 1}) + 0.5), 0), 0);
+  color = vec4(shade.rgb * shade.a, shade.a) * u_opacity;
 }`
 
 const UNIFORMS = ['u_matrix', 'u_reach', 'u_center', 'u_earth', 'u_grid', 'u_code', 'u_values', 'u_opacity', 'u_raw', 'u_colors'] as const
@@ -134,6 +137,15 @@ export class SatelliteLayer implements CustomLayerInterface {
   private image: SatelliteImage | null = null
   private opacity = 1
   private stale = false
+  private paletteOf: (band: SatelliteBand) => Palette = (band) => SATELLITE_PALETTES[band]
+  /** The palette that the colors on the graphics card were made from. */
+  private colored: Palette | null = null
+
+  /** Other colors for the same picture. The picture itself is not sent again. */
+  setColors(paletteOf: (band: SatelliteBand) => Palette): void {
+    this.paletteOf = paletteOf
+    this.map?.triggerRepaint()
+  }
 
   show(image: SatelliteImage): void {
     if (image.view.sweep !== 'x') throw new Error(`Cannot place a picture with sweep ${image.view.sweep}`)
@@ -191,20 +203,24 @@ export class SatelliteLayer implements CustomLayerInterface {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.bindTexture(gl.TEXTURE_2D, textures[0])
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, cols, rows, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, raw)
-    gl.bindTexture(gl.TEXTURE_2D, textures[1])
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, COLOR_STEPS, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildColors(band))
+    if (this.stale) {
+      gl.bindTexture(gl.TEXTURE_2D, textures[0])
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, cols, rows, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, raw)
+    }
+    const palette = this.paletteOf(band)
+    if (this.stale || this.colored !== palette) {
+      gl.bindTexture(gl.TEXTURE_2D, textures[1])
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, COLOR_STEPS, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildColors(band, palette))
+      this.colored = palette
+    }
+    this.stale = false
   }
 
   render(gl: WebGL2RenderingContext, { defaultProjectionData }: CustomRenderMethodInput): void {
     const { map, graphics, image } = this
     if (!map || !graphics || !image || image.cols === 0 || image.rows === 0) return
     gl.activeTexture(gl.TEXTURE0)
-    if (this.stale) {
-      this.upload(gl, graphics, image)
-      this.stale = false
-    }
+    if (this.stale || this.colored !== this.paletteOf(image.band)) this.upload(gl, graphics, image)
 
     // Move the origin to the middle of the screen in double precision, so that deep zoom is steady.
     const { lng, lat } = map.getCenter()

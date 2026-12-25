@@ -1,4 +1,4 @@
-import { colorAt, type Palette } from './colors'
+import { rgbaAt, type Palette } from './colors'
 import type { Reading } from './sample'
 import type { SatelliteBand } from './satellite'
 
@@ -32,42 +32,50 @@ export interface BandInfo {
   /** What a newcomer would call it. */
   plain: string
   help: string
+  /** The same for when someone has picked other colors, since `help` names the colors Hookline starts with. */
+  helpOtherColors: string
 }
 export const BANDS: Record<SatelliteBand, BandInfo> = {
   IR: {
     name: 'Infrared', plain: 'Clouds, day and night',
     help: `How warm the top of what the satellite sees is. Dark gray is warm ground, light gray is cloud, blue and purple are the cold tops of high clouds and storms. A cold top does not always mean rain, and very cold ground can look like cloud. ${SHIFT}`,
+    helpOtherColors: `How warm the top of what the satellite sees is. Warm ground is at one end of the color bar, the cold tops of high clouds and storms at the other. A cold top does not always mean rain, and very cold ground can look like cloud. ${SHIFT}`,
   },
   VAPOR: {
     name: 'Water vapor', plain: 'Moist and dry air high up',
     help: `Moisture high in the air, not at the ground. Pale is moist air or high cloud, brown is dry air. ${SHIFT}`,
+    helpOtherColors: `Moisture high in the air, not at the ground. Moist air and high cloud are at the cold end of the color bar, dry air at the warm end. ${SHIFT}`,
   },
   VISIBLE: {
     name: 'Visible', plain: 'Clouds by daylight',
     help: `Sunlight reflected back to space, like a black and white photo. It is dark at night and dim when the sun is low. Snow looks white too. ${SHIFT}`,
+    helpOtherColors: `Sunlight reflected back to space. It is dark at night and dim when the sun is low. Snow reflects as much as cloud. ${SHIFT}`,
   },
 }
 export const FLASH_HELP = 'Lightning seen by the satellite, inside clouds as well as to the ground. Marks fade as they get older. The sensor sees spots about 5 to 9 miles wide, so a mark is not the exact place of a strike.'
 
 /** For the graphics card: the palette in even steps from its lowest to its highest value. */
 export const COLOR_STEPS = 1024
-export function buildColors(band: SatelliteBand): Uint8Array {
-  const palette = SATELLITE_PALETTES[band]
+export function buildColors(band: SatelliteBand, palette: Palette = SATELLITE_PALETTES[band]): Uint8Array {
   const [low, high] = valueRange(band)
   const table = new Uint8Array(COLOR_STEPS * 4)
-  for (let i = 0; i < COLOR_STEPS; i++) table.set([...colorAt(palette, low + ((high - low) * i) / (COLOR_STEPS - 1)), 255], i * 4)
+  for (let i = 0; i < COLOR_STEPS; i++) {
+    const value = low + ((high - low) * i) / (COLOR_STEPS - 1)
+    // As on the radar: values under the lowest one shown are left clear, and a see-through color stays see-through.
+    if (palette.hideBelow === undefined || value >= palette.hideBelow) table.set(rgbaAt(palette, value), i * 4)
+  }
   return table
 }
 
+/**
+ * The values that the table of colors for a band is spread over. It is the same for every
+ * palette: were it taken from a palette's own first and last point, one far-off point would
+ * leave the whole picture only a handful of the table's steps, while the legend stayed smooth.
+ * Values past either end take the color of that end, as everywhere.
+ */
 export function valueRange(band: SatelliteBand): [low: number, high: number] {
   const { stops } = SATELLITE_PALETTES[band]
   return [stops[0]![0], stops.at(-1)![0]]
-}
-
-/** Text for the two ends of the color bar. */
-export function satelliteEnds(band: SatelliteBand): [low: string, high: string] {
-  const [low, high] = valueRange(band)
-  return band === 'VISIBLE' ? ['0', '100%'] : [`${low}`, `${high} °C`]
 }
 
 export function describeSatellite(band: SatelliteBand, reading: Reading): string {

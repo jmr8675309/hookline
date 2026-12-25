@@ -1,4 +1,4 @@
-import { PALETTES } from '../colors'
+import { CLASSES, slotInfo, stepAt } from '../palettes'
 import type { Reading } from '../sample'
 import type { Product } from '../types'
 
@@ -10,6 +10,8 @@ export interface ProductInfo {
   plain: string
   /** One or two short sentences for someone who has never read a radar. */
   help: string
+  /** The same for when someone has picked other colors, where `help` names the colors Hookline starts with. */
+  helpOtherColors?: string
   group: 'Main' | 'Storms' | 'Rain and snow' | 'Fine detail'
   /** One picture per beam angle, one for the whole scan, or a cut from the national map. */
   per: 'tilt' | 'scan' | 'grid'
@@ -24,8 +26,8 @@ export const MAKERS: Record<ProductInfo['by'], string> = {
 }
 
 export const CATALOG: readonly ProductInfo[] = [
-  { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Yellow is heavy, red and purple are very heavy or hail.' },
-  { id: 'CLEAN', name: 'Velocity', plain: 'Wind', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind along the beam. Blue blows toward the radar, orange blows away from it. Bright blue right beside bright orange can mean rotation.' },
+  { id: 'REF', name: 'Reflectivity', plain: 'Rain and snow', group: 'Main', per: 'tilt', by: 'measured', help: 'How strongly rain, snow or hail echoes back. Yellow is heavy, red and purple are very heavy or hail.', helpOtherColors: 'How strongly rain, snow or hail echoes back. The colors are your own choice: the bar at the bottom of the map shows which is which.' },
+  { id: 'CLEAN', name: 'Velocity', plain: 'Wind', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind along the beam. Blue blows toward the radar, orange blows away from it. Bright blue right beside bright orange can mean rotation.', helpOtherColors: 'Wind along the beam, toward the radar or away from it. The colors are your own choice: the bar at the bottom of the map shows which is which. Strong wind toward the radar right beside strong wind away from it can mean rotation.' },
   { id: 'SRV', name: 'Storm-relative velocity', plain: 'Wind inside storms', group: 'Main', per: 'tilt', by: 'hookline', help: 'Wind with the average movement of the storms taken out, so that rotation stands out. For a past scan, that is their movement at that time.' },
   { id: 'RHO', name: 'Correlation (CC)', plain: 'Same or mixed', group: 'Main', per: 'tilt', by: 'measured', help: 'How alike the things in the air are. Plain rain or snow is near 1. Low spots inside a storm can be hail, melting snow or debris.' },
   { id: 'ZDR', name: 'Differential reflectivity (ZDR)', plain: 'Drop shape', group: 'Main', per: 'tilt', by: 'measured', help: 'How flat the drops are. Big raindrops are flat and read high. Hail tumbles and reads near 0.' },
@@ -34,7 +36,7 @@ export const CATALOG: readonly ProductInfo[] = [
   { id: 'VIL', name: 'VIL', plain: 'Water in the storm', group: 'Storms', per: 'scan', by: 'radar', help: 'All the water in the column above each spot. High values often come with hail.' },
   { id: 'MESH', name: 'Hail size now (MESH)', plain: 'Hail', group: 'Storms', per: 'grid', by: 'mrms', help: 'The largest hail expected, estimated from many radars. It can fall short of or go past the real size.' },
   { id: 'MESHMAX', name: 'Hail swath, last hour', plain: 'Hail, last hour', group: 'Storms', per: 'grid', by: 'mrms', help: 'The largest hail estimated at each spot over the last hour.' },
-  { id: 'SHEAR', name: 'Azimuthal shear', plain: 'Spin', group: 'Storms', per: 'tilt', by: 'hookline', help: 'How quickly the wind changes from one beam to the next. Yellow to pink turns counterclockwise, like most tornadic storms. Only shown inside rain or stronger echo.' },
+  { id: 'SHEAR', name: 'Azimuthal shear', plain: 'Spin', group: 'Storms', per: 'tilt', by: 'hookline', help: 'How quickly the wind changes from one beam to the next. Yellow to pink turns counterclockwise, like most tornadic storms. Only shown inside rain or stronger echo.', helpOtherColors: 'How quickly the wind changes from one beam to the next. Most tornadic storms turn counterclockwise. The colors are your own choice: the bar at the bottom of the map shows which way each one turns. Only shown inside rain or stronger echo.' },
   { id: 'ROTATION', name: 'Rotation tracks, last hour', plain: 'Spin, last hour', group: 'Storms', per: 'grid', by: 'mrms', help: 'Where the air has been turning over the last hour. A long narrow streak is the path of a rotating storm. Places that no radar covers also look empty.' },
   { id: 'DEBRIS', name: 'Possible debris', plain: 'Possible debris', group: 'Storms', per: 'tilt', by: 'hookline', help: 'Spots that look like debris lofted by a tornado. A hint only. It can be wrong, and most tornadoes never show it. At the lowest angles it works between 3 and 80 miles from the radar. Higher angles reach less far.' },
   { id: 'CLASS', name: 'Precipitation type', plain: 'What is falling', group: 'Rain and snow', per: 'scan', by: 'radar', help: 'The radar\'s best guess: rain, snow, hail and more. It sees the air above the ground, so rain at your house can still show as snow.' },
@@ -51,11 +53,7 @@ export const infoOf = (id: Product): ProductInfo => CATALOG.find((p) => p.id ===
 /** What the simple view offers. */
 export const SIMPLE: readonly Product[] = ['REF', 'CLASS', 'CLEAN', 'ROTATION', 'MESHMAX', 'RAINT']
 
-/** Kinds of precipitation, numbered as in the radar's own files, divided by ten. */
-export const CLASSES: Record<number, string> = {
-  1: 'Birds or insects', 2: 'Ground or false echo', 3: 'Ice crystals', 4: 'Dry snow', 5: 'Wet snow', 6: 'Rain', 7: 'Heavy rain',
-  8: 'Big drops', 9: 'Graupel (soft hail)', 10: 'Hail with rain', 11: 'Large hail', 12: 'Giant hail', 14: 'Unknown',
-}
+export { CLASSES }
 
 /** Exact by definition: NIST Special Publication 811 (2008), appendix B. */
 const MPH = 2.236936
@@ -97,32 +95,16 @@ export function describeSimply(product: Product, reading: Reading): string {
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT
   if (reading.kind !== 'value') return 'Nothing here'
   const { value: v } = reading
-  const pick = (steps: [number, string][], low: string) => steps.findLast(([from]) => v >= from)?.[1] ?? low
+  // The same steps that the Colors panel names, so that a color and a reading mean one thing.
+  const step = (slot: 'reflectivity' | 'rotation' | 'hail') => stepAt(slotInfo(slot).steps!, v).name
   switch (product) {
     case 'REF': case 'CREF':
-      // The steps are Hookline's own choice. The echo alone does not tell rain from snow.
-      return pick([[20, 'Light rain or snow'], [35, 'Steady rain or snow'], [45, 'Heavy rain or snow'], [55, 'Very heavy rain, maybe hail'], [65, 'Hail likely']], 'Very light, may not reach the ground')
+      return step('reflectivity')
     case 'VEL': case 'CLEAN': case 'SRV': return `Wind ${Math.abs(v * MPH).toFixed(0)} mph ${v < 0 ? 'toward' : 'away from'} the radar`
-    case 'ROTATION': case 'SHEAR': return pick([[6, 'Some spin'], [10, 'Clear spin'], [16, 'Strong spin']], 'Little or no spin')
-    case 'MESH': case 'MESHMAX': return pick([[6, 'Pea-size hail possible'], [19, 'Penny-size hail possible'], [25, 'Quarter-size hail possible'], [44, 'Golf-ball-size hail possible'], [70, 'Baseball-size hail possible']], 'Tiny hail at most')
+    case 'ROTATION': case 'SHEAR': return step('rotation')
+    case 'MESH': case 'MESHMAX': return step('hail')
     case 'RAINT': case 'RAIN1': return `${v.toFixed(2)} inches of water (rain or melted snow)`
     default: return describeReading(product, reading)
   }
 }
 
-/** Text for the two ends of a product's color bar, in the unit the readout leads with. */
-export function legendEnds(product: Product): [low: string, high: string] {
-  const { stops, unit } = PALETTES[product]
-  const [low, high] = [stops[0]![0], stops.at(-1)![0]]
-  const mph = (v: number) => Math.abs(v * MPH).toFixed(0)
-  switch (product) {
-    case 'VEL': case 'CLEAN': case 'SRV': return [`${mph(low)} mph toward`, `${mph(high)} mph away`]
-    case 'SW': return [mph(low), `${mph(high)} mph`]
-    case 'PHI': return [String(low), `${high}°`]
-    case 'MESH': case 'MESHMAX': return [(low / MM_PER_INCH).toFixed(1), `${(high / MM_PER_INCH).toFixed(0)} in`]
-    case 'TOPS': return ['1,000', `${high},000 ft`]
-    case 'SHEAR': return ['clockwise', 'counterclockwise']
-    case 'ROTATION': return ['weak', 'strong spin']
-    default: return [String(low), `${high} ${unit}`.trim()]
-  }
-}

@@ -1,4 +1,5 @@
 import type { Alert } from '../core/alerts'
+import type { ColorSettings } from '../core/color-settings'
 import type { Motion } from '../core/products/motion'
 import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
 import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
@@ -109,6 +110,9 @@ export interface StormStatus {
   problem: string | null
 }
 
+/** A color table file: its name without the folder, and what is in it. */
+export interface ColorFile { name: string; text: string }
+
 /** Everything the page is allowed to ask the main process for. */
 export interface HooklineApi {
   listSites(): Promise<Site[]>
@@ -120,6 +124,13 @@ export interface HooklineApi {
   /** What was saved last. Null when nothing was, or when it is damaged. */
   loadView(): Promise<ViewSettings | null>
   saveView(view: ViewSettings): Promise<void>
+  /** The colors that were saved last, with anything damaged left out. Those of a first start when nothing was saved. */
+  loadColors(): Promise<ColorSettings>
+  saveColors(colors: ColorSettings): Promise<void>
+  /** Lets the user pick a color table file. Null when they picked none. `error` is a sentence for the user. */
+  openColorFile(): Promise<ColorFile | { error: string } | null>
+  /** Lets the user choose where to save a color table file. False when they chose nowhere. */
+  saveColorFile(name: string, text: string): Promise<boolean | { error: string }>
   /** Null when that scan is no longer held. Rejects when trying again may help. */
   getProduct(scanId: string, tilt: number, product: Asked): Promise<Answer | null>
   /** The last scans of the chosen site, oldest first. Empty until its newest scan has loaded. */
@@ -137,4 +148,7 @@ export interface HooklineApi {
   onAlerts(listener: (status: AlertStatus) => void): () => void
   onStorms(listener: (status: StormStatus) => void): () => void
   onStatus(listener: (status: RadarStatus) => void): () => void
+  /** The window is about to close. The page saves what it has not saved yet and then calls `savedForClosing`. */
+  onClosing(listener: () => void): () => void
+  savedForClosing(): Promise<void>
 }

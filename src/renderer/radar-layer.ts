@@ -1,5 +1,5 @@
 import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapView } from 'maplibre-gl'
-import { buildLookup } from '../core/colors'
+import { buildLookup, PALETTES, type Palette } from '../core/colors'
 import { groundRangeKm } from '../core/geometry'
 import { AZIMUTH_BINS, buildAzimuthIndex } from '../core/sweep-texture'
 import type { Grid, MomentSweep, Product } from '../core/types'
@@ -26,6 +26,7 @@ const TOP = 'radar-panes'
 const MOST_TABLES = 16
 
 const pictureOf = (shown: Shown): MomentSweep | Grid => ('grid' in shown ? shown.grid : shown.sweep)
+const productOf = (picture: MomentSweep | Grid): Product => ('moment' in picture ? picture.moment : picture.product)
 
 function texture(gl: WebGL2RenderingContext): WebGLTexture {
   const t = gl.createTexture()
@@ -55,7 +56,14 @@ export class RadarLayer implements CustomLayerInterface {
   private canvases: HTMLCanvasElement[] = []
   /** What lies under the radar has been kept in this frame. */
   private apart = false
-  private readonly tables = new Map<string, Uint8Array>()
+  private readonly tables = new Map<string, { palette: Palette; table: Uint8Array }>()
+  /** The palette that each picture on the graphics card was colored with, and the highest code that each one holds. */
+  private readonly colored = new WeakMap<MomentSweep | Grid, Palette>()
+  private readonly tops = new WeakMap<MomentSweep | Grid, number>()
+  private paletteOf: (product: Product) => Palette = (product) => PALETTES[product]
+  private opacity = 1
+  /** The pictures on the graphics card still have the colors from before. */
+  private recolor = false
 
   private readonly top: CustomLayerInterface = {
     id: TOP, type: 'custom', renderingMode: '2d', render: (gl, input) => this.compose(gl as WebGL2RenderingContext, input),
@@ -68,6 +76,18 @@ export class RadarLayer implements CustomLayerInterface {
 
   clear(): void {
     this.shown = []
+    this.map?.triggerRepaint()
+  }
+
+  /**
+   * Other colors for the same pictures, and how solid they are, from 0 to 1. The data itself
+   * is not touched. Only pictures whose palette is another one than before are colored anew,
+   * so a palette has to stay the same object for as long as it is not changed.
+   */
+  setColors(paletteOf: (product: Product) => Palette, opacity: number): void {
+    this.paletteOf = paletteOf
+    this.opacity = opacity
+    this.recolor = true
     this.map?.triggerRepaint()
   }
 
@@ -182,6 +202,19 @@ export class RadarLayer implements CustomLayerInterface {
       held.delete(picture)
       spare.push(textures)
     }
+    if (this.recolor) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      gl.activeTexture(gl.TEXTURE0)
+      for (const [picture, textures] of held) {
+        if (this.colored.get(picture) === this.paletteOf(productOf(picture))) continue
+        const colors = this.table(picture)
+        gl.bindTexture(gl.TEXTURE_2D, textures[1]!)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, colors.length / 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, colors)
+      }
+      this.recolor = false
+    }
     for (const picture of wanted) {
       const size = 'moment' in picture ? [picture.gateCount, picture.azimuthsDeg.length] as const : [picture.cols, picture.rows] as const
       if (held.has(picture) || size[0] === 0 || size[1] === 0) continue
@@ -205,18 +238,26 @@ export class RadarLayer implements CustomLayerInterface {
 
   /** The color of every code in the picture, in rows of 256. Codes have 16 bits, so that is 256 rows at most. */
   private table(picture: MomentSweep | Grid): Uint8Array {
-    let top = 0
-    for (const code of picture.raw) if (code > top) top = code
+    let top = this.tops.get(picture)
+    if (top === undefined) {
+      // A plain loop: over a million codes it is about ten times as fast as for-of.
+      const { raw } = picture
+      top = 0
+      for (let i = 0; i < raw.length; i++) if (raw[i]! > top) top = raw[i]!
+      this.tops.set(picture, top)
+    }
     const codes = ((top >> 8) + 1) * 256
-    const product: Product = 'moment' in picture ? picture.moment : picture.product
+    const product = productOf(picture)
+    const palette = this.paletteOf(product)
     const bit = 'moment' in picture ? (picture.atLeastBit ?? 0) : 0
     const name = `${product}|${picture.scale}|${picture.offset}|${bit}`
-    let table = this.tables.get(name)
+    let made = this.tables.get(name)
     this.tables.delete(name) // Put back at the end, as the one used last.
-    if (!table || table.length < codes * 4) table = buildLookup(product, picture.scale, picture.offset, codes, bit)
-    this.tables.set(name, table)
+    if (!made || made.palette !== palette || made.table.length < codes * 4) made = { palette, table: buildLookup(palette, picture.scale, picture.offset, codes, bit) }
+    this.tables.set(name, made)
     if (this.tables.size > MOST_TABLES) this.tables.delete(this.tables.keys().next().value!)
-    return table
+    this.colored.set(picture, palette)
+    return made.table
   }
 
   private draw(gl: WebGL2RenderingContext, graphics: Graphics, shown: Shown | null | undefined, { defaultProjectionData }: CustomRenderMethodInput): void {
@@ -238,6 +279,7 @@ export class RadarLayer implements CustomLayerInterface {
       gl.bindTexture(gl.TEXTURE_2D, textures[unit]!)
       gl.uniform1i(program.at(name), unit)
     }
+    gl.uniform1f(program.at('u_opacity'), this.opacity)
     this.blend(gl)
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)

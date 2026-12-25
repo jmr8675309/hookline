@@ -1,7 +1,12 @@
 import { BELOW_THRESHOLD, RANGE_FOLDED, type Product } from './types'
 
-/** Physical value, then the color at that value. Colors between stops are blended. */
-export type Stop = readonly [value: number, hex: string]
+/**
+ * Physical value, then the color at that value. Colors between stops are blended. A third
+ * entry is the color reached just below the next stop, where the blend should not run into
+ * that stop's own color: the same color twice makes a flat band. Colors are #rrggbb, or
+ * #rrggbbaa for one that lets the map show through.
+ */
+export type Stop = readonly [value: number, hex: string, end?: string]
 
 export interface Palette {
   unit: string
@@ -10,10 +15,14 @@ export interface Palette {
   hideBelow?: number
   /** The values are kinds, not amounts, so colors are never blended. */
   kinds?: true
+  /** Every stop's color holds up to the next stop, with no blending. */
+  stepped?: true
+  /** The color of range-folded gates, when it is not the usual one. */
+  folded?: string
 }
 
-/** Away from every palette, so a folded gate never looks like a value. */
-const FOLDED = '#8a6f86'
+/** Away from every built-in palette, so a folded gate never looks like a value. */
+export const FOLDED = '#8a6f86'
 
 const REFLECTIVITY: Palette = {
   unit: 'dBZ',
@@ -40,7 +49,12 @@ const RAIN: Palette = {
   ],
 }
 
-/** Original palettes for this app. Lightness rises with intensity. */
+/**
+ * Original palettes for this app, and what it shows until someone picks another one (see
+ * built-in-palettes.ts). Hue carries the intensity here. Lightness does not rise all the way: in
+ * reflectivity it climbs to 42 dBZ, falls until 64 dBZ and climbs again. The color-blind
+ * friendly palettes in built-in-palettes.ts are the ones whose lightness only rises.
+ */
 export const PALETTES: Record<Product, Palette> = {
   CREF: REFLECTIVITY,
   CLEAN: WIND,
@@ -129,42 +143,50 @@ function HAIL(): Palette {
   }
 }
 
-type Rgb = readonly [number, number, number]
+export type Rgb = readonly [number, number, number]
+export type Rgba = readonly [number, number, number, number]
 
-const parse = (hex: string): Rgb => {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return [n >> 16, (n >> 8) & 255, n & 255]
+/** With how solid it is, from 0 to 255. */
+export function parseColor(hex: string): Rgba {
+  const n = Number.parseInt(hex.slice(1, 7), 16)
+  return [n >> 16, (n >> 8) & 255, n & 255, hex.length > 7 ? Number.parseInt(hex.slice(7, 9), 16) : 255]
 }
 
-export const FOLDED_RGB = parse(FOLDED)
+export const FOLDED_RGB: Rgb = [parseColor(FOLDED)[0], parseColor(FOLDED)[1], parseColor(FOLDED)[2]]
+
+/** The color of a value, with how solid it is. Past either end it is the color of that end. */
+export function rgbaAt(palette: Palette, value: number): Rgba {
+  const { stops } = palette
+  if (palette.kinds) return parseColor((stops.find(([v]) => v === Math.round(value)) ?? stops.at(-1)!)[1])
+  // The last stop at or below the value, so that of two stops at one value the later one counts.
+  const at = stops.findLastIndex(([v]) => v <= value)
+  if (at < 0) return parseColor(stops[0]![1])
+  const [v0, c0, end] = stops[at]!
+  const next = stops[at + 1]
+  if (!next) return parseColor(c0)
+  const a = parseColor(c0)
+  if (palette.stepped) return a
+  const b = parseColor(end ?? next[1])
+  const t = (value - v0) / (next[0] - v0)
+  const mix = (i: 0 | 1 | 2 | 3) => Math.round(a[i] + (b[i] - a[i]) * t)
+  return [mix(0), mix(1), mix(2), mix(3)]
+}
 
 export function colorAt(palette: Palette, value: number): Rgb {
-  const { stops } = palette
-  if (palette.kinds) return parse((stops.find(([v]) => v === Math.round(value)) ?? stops.at(-1)!)[1])
-  const first = stops[0]!
-  const last = stops[stops.length - 1]!
-  if (value <= first[0]) return parse(first[1])
-  if (value >= last[0]) return parse(last[1])
-  const hi = stops.findIndex(([v]) => v >= value)
-  const [v0, c0] = stops[hi - 1]!
-  const [v1, c1] = stops[hi]!
-  const t = (value - v0) / (v1 - v0)
-  const a = parse(c0)
-  const b = parse(c1)
-  const mix = (i: 0 | 1 | 2) => Math.round(a[i] + (b[i] - a[i]) * t)
-  return [mix(0), mix(1), mix(2)]
+  const [r, g, b] = rgbaAt(palette, value)
+  return [r, g, b]
 }
 
 /** RGBA for every raw gate code, so the GPU can color a gate with one lookup. */
-export function buildLookup(product: Product, scale: number, offset: number, codes = 256, atLeastBit = 0): Uint8Array {
-  const palette = PALETTES[product]
+export function buildLookup(of: Product | Palette, scale: number, offset: number, codes = 256, atLeastBit = 0): Uint8Array {
+  const palette = typeof of === 'string' ? PALETTES[of] : of
   const lut = new Uint8Array(codes * 4)
   lut.set([0, 0, 0, 0], BELOW_THRESHOLD * 4)
-  lut.set([...FOLDED_RGB, 255], RANGE_FOLDED * 4)
+  lut.set(parseColor(palette.folded ?? FOLDED), RANGE_FOLDED * 4)
   for (let code = 2; code < codes; code++) {
     const value = ((atLeastBit ? code & ~atLeastBit : code) - offset) / scale
     if (palette.hideBelow !== undefined && value < palette.hideBelow) continue
-    lut.set([...colorAt(palette, value), 255], code * 4)
+    lut.set(rgbaAt(palette, value), code * 4)
   }
   return lut
 }

@@ -68,3 +68,27 @@ it('treats a file that holds a list or a word as damaged, and a missing one as e
   await updateJson(fresh, { lastSite: 'KBOX' })
   expect(JSON.parse(await readFile(fresh, 'utf8'))).toEqual({ lastSite: 'KBOX' })
 })
+
+it('says that the file cannot be read, where taking it for empty would lose what is in it', async () => {
+  const { readJson, readJsonSurely } = await import('../src/main/store')
+  busy.left = 100
+  expect(await readJson(path)).toBeNull()
+  await expect(readJsonSurely(path)).rejects.toThrow(/EBUSY/)
+  busy.left = 2
+  expect(await readJsonSurely(path)).toEqual(all)
+  await writeFile(path, '{"colors":')
+  expect(await readJsonSurely(path)).toBeNull()
+  expect(await readJsonSurely(join(dir, 'none.json'))).toBeNull()
+})
+
+it('tells when every write has reached the disk', async () => {
+  const { settled, updateJson, writeJson } = await import('../src/main/store')
+  const other = join(dir, 'other.json')
+  void updateJson(path, { lastSite: 'KBOX' })
+  void writeJson(other, { a: 1 })
+  void updateJson(path, { lastSite: 'KOKX' })
+  await settled()
+  expect(JSON.parse(await readFile(path, 'utf8')).lastSite).toBe('KOKX')
+  expect(JSON.parse(await readFile(other, 'utf8'))).toEqual({ a: 1 })
+  await settled() // Nothing is waiting: it returns at once.
+})

@@ -1,18 +1,22 @@
-import { colorAt } from '../core/colors'
+import type { Palette } from '../core/colors'
+import { slotInfo } from '../core/palettes'
 import { FLASH_MINUTES, type SatelliteBand } from '../core/satellite'
-import { BANDS, FLASH_HELP, SATELLITE_PALETTES, satelliteEnds, valueRange } from '../core/satellite-colors'
+import { BANDS, FLASH_HELP, SATELLITE_PALETTES } from '../core/satellite-colors'
 import type { ViewSettings } from '../shared/api'
 import { make } from './dom'
+import { drawScale, makeScale } from './legend'
 
 const CHOICES = [null, 'IR', 'VAPOR', 'VISIBLE'] as const satisfies readonly (SatelliteBand | null)[]
 
 export interface LayersDeps {
   satellite(band: SatelliteBand | null): void
   lightning(on: boolean): void
+  /** The colors that a satellite picture has now. Left out: the ones Hookline starts with. */
+  palette?: (band: SatelliteBand) => Palette
 }
 
-/** What lies beneath the radar on every map, and what goes on top. */
-export function createLayersMenu({ satellite, lightning }: LayersDeps): (view: ViewSettings) => void {
+/** What lies beneath the radar on every map, and what goes on top. Call the result again when the satellite colors change. */
+export function createLayersMenu({ satellite, lightning, palette = (band) => SATELLITE_PALETTES[band] }: LayersDeps): (view: ViewSettings) => void {
   const menu = document.querySelector<HTMLElement>('#layers')!
   const group = (title: string, ...buttons: HTMLElement[]) => {
     const box = make('div')
@@ -26,12 +30,8 @@ export function createLayersMenu({ satellite, lightning }: LayersDeps): (view: V
     button.addEventListener('click', () => satellite(band))
     return { band, button }
   })
-  const bar = make('canvas')
-  Object.assign(bar, { width: 160, height: 5 })
-  const [low, high] = [make('span'), make('span')]
-  const scale = make('div')
-  scale.className = 'scale'
-  scale.append(low, bar, high)
+  // The same bar as on a map, so that both always show a palette the same way.
+  const scale = makeScale('satellite')
   const help = make('p', '', 'satellite-help')
   const flashes = make('button', 'Lightning', 'lightning')
   const flashHelp = make('p', `${FLASH_HELP} Each mark stays for ${FLASH_MINUTES} minutes.`)
@@ -50,13 +50,11 @@ export function createLayersMenu({ satellite, lightning }: LayersDeps): (view: V
     flashHelp.hidden = !isOn
     scale.hidden = help.hidden = !view.satellite
     if (!view.satellite) return
-    help.textContent = `${BANDS[view.satellite].help} Picture: NOAA GOES. The colors are Hookline's own.`
-    ;[low.textContent, high.textContent] = satelliteEnds(view.satellite)
-    const [from, to] = valueRange(view.satellite)
-    const ctx = bar.getContext('2d')!
-    for (let x = 0; x < bar.width; x++) {
-      ctx.fillStyle = `rgb(${colorAt(SATELLITE_PALETTES[view.satellite], from + ((to - from) * x) / (bar.width - 1)).join(' ')})`
-      ctx.fillRect(x, 0, 1, bar.height)
-    }
+    const shown = palette(view.satellite)
+    // The usual help names the colors Hookline starts with. With other colors it must not.
+    const usual = shown === SATELLITE_PALETTES[view.satellite]
+    const { help: words, helpOtherColors } = BANDS[view.satellite]
+    help.textContent = `${usual ? words : helpOtherColors} Picture: NOAA GOES. The colors are ${usual ? "Hookline's own" : 'your own choice'}.`
+    drawScale(scale, slotInfo(`sat-${view.satellite}`), shown, view.simple)
   }
 }

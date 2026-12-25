@@ -14,11 +14,12 @@ float smallAsin(float x) { float q = x * x; return x * (1.0 + q * (1.0 / 6.0 + q
 float smallAtan(float x) { float q = x * x; return x * (1.0 - q * (1.0 / 3.0 - q * (1.0 / 5.0 - q * (1.0 / 7.0 - q / 9.0)))); }
 uniform usampler2D u_raw;
 uniform sampler2D u_colors;
+uniform float u_opacity;  // how solid the whole picture is, from 0 to 1
 out vec4 color;
 vec4 colorOf(uint raw) {
   int code = int(raw);
   vec4 c = texelFetch(u_colors, ivec2(code & 255, code >> 8), 0);
-  return vec4(c.rgb * c.a, c.a);
+  return vec4(c.rgb * c.a, c.a) * u_opacity;
 }
 `
 

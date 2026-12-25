@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { colorAt } from '../src/core/colors'
 import type { SatelliteBand } from '../src/core/satellite'
-import { BANDS, buildColors, COLOR_STEPS, describeSatellite, satelliteEnds, SATELLITE_PALETTES } from '../src/core/satellite-colors'
+import { BANDS, buildColors, COLOR_STEPS, describeSatellite, SATELLITE_PALETTES } from '../src/core/satellite-colors'
 
 const spread = (rgb: readonly number[]) => Math.max(...rgb) - Math.min(...rgb)
 const value = (v: number) => ({ kind: 'value', value: v }) as const
@@ -40,9 +40,21 @@ describe('satellite texts', () => {
     expect(describeSatellite('VAPOR', value(-41))).toBe('Water vapor layer -41 °C')
     expect(describeSatellite('VISIBLE', value(0.624))).toBe('Sunlight reflected 62%')
   })
-  test('name both ends of the color bar', () => {
-    expect(satelliteEnds('IR')).toEqual(['-90', '40 °C'])
-    expect(satelliteEnds('VISIBLE')).toEqual(['0', '100%'])
+  test('leave clear what a palette does not draw, and keep a see-through color', () => {
+    const faint = { unit: '°C', hideBelow: -40, stops: [[-90, '#ffffff'], [40, '#00000080']] as const }
+    const table = buildColors('IR', faint)
+    expect(table[3]).toBe(0) // -90 °C is under the lowest value shown.
+    expect(table.at(-1)).toBe(128)
+    expect(buildColors('IR')[3]).toBe(255)
+  })
+  test('spread the table over the same values whatever the palette, so that one far-off point cannot coarsen the picture', () => {
+    const far = { unit: '°C', stops: [[-90, '#ffffff'], [40, '#000000'], [100_000, '#ff0000']] as const }
+    const [usual, stretched] = [buildColors('IR'), buildColors('IR', far)]
+    expect(stretched).toHaveLength(usual.length)
+    // From white at -90 to black at 40, in as many steps as ever.
+    const shades = new Set(Array.from({ length: COLOR_STEPS }, (_, i) => stretched[i * 4]))
+    expect(shades.size).toBe(256)
+    expect([stretched[0], stretched.at(-4)]).toEqual([255, 0])
   })
   test('say when there is nothing', () => {
     expect(describeSatellite('IR', { kind: 'none' })).toBe('No satellite data')

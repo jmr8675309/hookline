@@ -1,11 +1,181 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { PALETTES, rgbaAt, type Palette } from '../src/core/colors'
+import { nativeTicks, shareOf, SLOTS, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
 import type { MomentSweep } from '../src/core/types'
-import { kindsIn } from '../src/renderer/legend'
+import { kindsIn, legendColorAt, legendLabels, legendMarks, type LegendLabel } from '../src/renderer/legend'
+
+const sweep = (raw: number[], scale: number, offset: number) => ({ sweep: { raw: Uint16Array.from(raw), scale, offset } as unknown as MomentSweep })
 
 it('names only the kinds that are in the picture, and calls the rest unknown', () => {
-  const sweep = (raw: number[], scale: number, offset: number) => ({ sweep: { raw: Uint16Array.from(raw), scale, offset } as unknown as MomentSweep })
   expect(kindsIn(sweep([0, 1, 60, 40, 60, 0], 10, 0), 'CLASS')).toEqual([4, 6])
   expect(kindsIn(sweep([130, 140], 10, 0), 'CLASS')).toEqual([14])
   expect(kindsIn(sweep([0, 0], 10, 0), 'CLASS')).toEqual([])
   expect(kindsIn(sweep([3, 4], 1, 2), 'DEBRIS')).toEqual([1, 2])
+})
+
+it('takes the kinds from the palette that is on the map', () => {
+  const fewer: Palette = { unit: '', kinds: true, stops: [[6, '#ff00ff'], [4, '#00ffff'], [14, '#808080']] }
+  expect(kindsIn(sweep([60, 40, 70], 10, 0), 'CLASS', fewer)).toEqual([6, 4, 14]) // In the palette's order, and 7 is not in it.
+})
+
+/** Seven pixels a letter, as wide as text gets in the legend. */
+const measure = (text: string) => text.length * 7
+const WIDTHS = [44, 70, 170, 300]
+const BARS = SLOTS.filter((s) => s.ticks.length > 1)
+
+/** Where the window puts a label: centred on its place, or against an end of the bar. */
+function span(label: LegendLabel, width: number): [left: number, right: number] {
+  const wide = measure(label.text)
+  const left = label.edge === 'start' ? 0 : label.edge === 'end' ? width - wide : label.share * width - wide / 2
+  return [left, left + wide]
+}
+const texts = (info: SlotInfo, simple: boolean, width: number) => legendLabels(info, simple, width, measure).map((l) => l.text)
+
+describe('the color of the bar', () => {
+  // Made up, to try every case: clear at the low end, see-through, a flat band, and uneven steps.
+  const custom: Palette = { unit: 'dBZ', hideBelow: 22, stops: [[0, '#102030'], [20, '#ff00ff80'], [40, '#00ff00', '#00ff00'], [50, '#ffffff'], [80, '#000000']] }
+
+  it('is the color the map gives that value, and nothing where the map draws nothing', () => {
+    const ticks = nativeTicks(slotInfo('reflectivity'))
+    for (let i = 0; i <= 600; i++) {
+      const value = valueAtShare(ticks, i / 600)
+      expect(legendColorAt(custom, ticks, i / 600), `${value} dBZ`).toEqual(value < 22 ? null : rgbaAt(custom, value))
+    }
+    expect(legendColorAt(custom, ticks, shareOf(ticks, 21.9))).toBeNull()
+    expect(legendColorAt(custom, ticks, shareOf(ticks, 22))).toEqual(rgbaAt(custom, 22))
+    expect(legendColorAt(custom, ticks, shareOf(ticks, 22))![3]).toBeLessThan(255) // Still partly see-through there.
+    expect(legendColorAt(custom, ticks, shareOf(ticks, 45))).toEqual([0, 255, 0, 255])
+    expect(legendColorAt({ ...custom, stepped: true }, ticks, shareOf(ticks, 49))).toEqual([0, 255, 0, 255])
+  })
+
+  it('gives every legend value the same room, however far apart the values are', () => {
+    const info = slotInfo('rain')
+    const ticks = nativeTicks(info)
+    ticks.forEach((value, i) => expect(legendColorAt(PALETTES.RAIN1, ticks, i / (ticks.length - 1))).toEqual(rgbaAt(PALETTES.RAIN1, value)))
+    // Hail is kept in millimetres and shown in inches.
+    const hail = nativeTicks(slotInfo('hail'))
+    expect(legendColorAt(PALETTES.MESH, hail, 0)).toBeNull()
+    expect(legendColorAt(PALETTES.MESH, hail, 1)).toEqual(rgbaAt(PALETTES.MESH, 4 * 25.4))
+  })
+
+  it('ends at the colors of the first and the last legend value', () => {
+    for (const info of BARS.filter((s) => !s.slot.startsWith('sat-'))) {
+      const palette = Object.values(PALETTES).find((p) => p.unit === info.units[0]!.name && !p.kinds) ?? PALETTES.REF
+      const ticks = nativeTicks(info)
+      expect(legendColorAt({ ...palette, hideBelow: -Infinity }, ticks, 1), info.slot).toEqual(rgbaAt(palette, ticks.at(-1)!))
+      expect(legendColorAt({ ...palette, hideBelow: -Infinity }, ticks, 0), info.slot).toEqual(rgbaAt(palette, ticks[0]!))
+    }
+  })
+})
+
+describe('the labels of the bar', () => {
+  it('are the values of the slot in the unit it shows, each at its own place', () => {
+    for (const info of BARS) {
+      const ticks = nativeTicks(info)
+      const labels = legendLabels(info, false, 2000, measure)
+      expect(labels.map((l) => l.text), info.slot).toEqual(info.ticks.map((t) => tidy(t)))
+      labels.forEach((l, i) => expect(l.share, `${info.slot} ${l.text}`).toBe(shareOf(ticks, ticks[i]!)))
+    }
+    expect(texts(slotInfo('reflectivity'), false, 300)).toEqual(['0', '10', '20', '30', '40', '50', '60', '70', '80'])
+  })
+
+  it('never overlap and are never cut off, at any width and in both views', () => {
+    for (const info of BARS) for (const simple of [false, true]) for (const width of [...WIDTHS, 10, 139, 199, 247]) {
+      const labels = legendLabels(info, simple, width, measure)
+      for (const row of [undefined, 2] as const) {
+        const spans = labels.filter((l) => l.row === row).map((l) => span(l, width))
+        spans.forEach(([left, right], i) => {
+          const what = `${info.slot} ${simple ? 'simple' : 'full'} at ${width}: ${labels[i]!.text}`
+          expect(left, what).toBeGreaterThanOrEqual(0)
+          expect(right, what).toBeLessThanOrEqual(width)
+          if (i > 0) expect(left - spans[i - 1]![1], what).toBeGreaterThanOrEqual(6)
+        })
+      }
+      expect(labels.map((l) => l.share), `${info.slot} at ${width}`).toEqual(labels.map((l) => l.share).toSorted((a, b) => a - b))
+    }
+  })
+
+  it('keep the first and the last wherever the two fit', () => {
+    for (const info of BARS) for (const width of WIDTHS) {
+      const [first, last] = [tidy(info.ticks[0]!), tidy(info.ticks.at(-1)!)]
+      const got = texts(info, false, width)
+      const what = `${info.slot} at ${width}`
+      if (measure(first) + 6 + measure(last) <= width) expect([got[0], got.at(-1)], what).toEqual([first, last])
+      else expect(got, what).toEqual(measure(last) <= width ? [last] : [])
+    }
+    // With these letters the two ends of every bar fit from 70 pixels on, and of reflectivity at 44 too.
+    for (const info of BARS) for (const width of [70, 170, 300]) expect(texts(info, false, width).length, `${info.slot} at ${width}`).toBeGreaterThanOrEqual(2)
+    expect(texts(slotInfo('reflectivity'), false, 44)).toEqual(['0', '80'])
+    expect(texts(slotInfo('reflectivity'), true, 300).at(0)).toBe('Very light')
+    expect(texts(slotInfo('reflectivity'), true, 300).at(-1)).toBe('Hail likely')
+  })
+
+  it('leave out inner ones evenly when there is little room', () => {
+    const info = slotInfo('reflectivity')
+    expect(texts(info, false, 170)).toEqual(['0', '20', '40', '60', '80'])
+    expect(texts(info, false, 70)).toEqual(['0', '40', '80'])
+    expect(texts(info, false, 44)).toEqual(['0', '80'])
+    expect(legendLabels(info, false, 170, measure).map((l) => l.edge)).toEqual(['start', undefined, undefined, undefined, 'end'])
+  })
+
+  it('keep zero on a bar that runs both ways, rather than the two values beside it', () => {
+    const wind = slotInfo('velocity')
+    const [first, last] = [tidy(wind.ticks[0]!), tidy(wind.ticks.at(-1)!)]
+    expect(wind.ticks).toHaveLength(7)
+    expect(wind.ticks[3]).toBe(0)
+    expect(texts(wind, false, 170)).toEqual([first, '0', last]) // Every second one would leave zero out.
+    expect(legendLabels(wind, false, 170, measure)[1]!.share).toBe(0.5)
+    for (const info of [wind, slotInfo('zdr')]) {
+      for (const width of [139, 170, 199, 247, 300]) expect(texts(info, false, width), `${info.slot} at ${width}`).toContain('0')
+    }
+  })
+
+  it('are the short names of the reading steps in the simple view, each under the middle of its stretch', () => {
+    for (const slot of ['reflectivity', 'shear', 'rotation', 'hail'] as const) {
+      const info = slotInfo(slot)
+      const ticks = nativeTicks(info)
+      const labels = legendLabels(info, true, 2000, measure)
+      const inside = info.steps!.filter((s, i) => (info.steps![i + 1]?.from ?? Infinity) > ticks[0]! && s.from < ticks.at(-1)!)
+      expect(labels.map((l) => l.text), slot).toEqual(inside.map((s) => s.short))
+      labels.forEach((l, i) => {
+        const [from, to] = [shareOf(ticks, inside[i]!.from), shareOf(ticks, inside[i + 1]?.from ?? Infinity)]
+        expect(l.share, `${slot} ${l.text}`).toBeCloseTo((from + to) / 2, 12)
+      })
+    }
+    expect(texts(slotInfo('reflectivity'), true, 2000)).toEqual(['Very light', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
+    // The echo alone does not tell rain from snow, so no name says either.
+    expect(texts(slotInfo('reflectivity'), true, 2000).join(' ')).not.toMatch(/rain|snow/i)
+  })
+
+  it('stay numbers in the simple view where the reading has no named steps', () => {
+    for (const info of BARS.filter((s) => !s.named)) {
+      for (const width of WIDTHS) expect(legendLabels(info, true, width, measure), `${info.slot} at ${width}`).toEqual(legendLabels(info, false, width, measure))
+    }
+    expect(texts(slotInfo('velocity'), true, 300)).toEqual(slotInfo('velocity').ticks.map((t) => tidy(t)))
+    expect(texts(slotInfo('rain'), true, 2000)).toEqual(['0.01', '0.1', '0.25', '0.5', '1', '2', '3', '5', '8', '12'])
+  })
+
+  it('put names on two lines by turns before leaving any out', () => {
+    const info = slotInfo('reflectivity')
+    const labels = legendLabels(info, true, 300, measure)
+    expect(labels.map((l) => l.text)).toEqual(['Very light', 'Light', 'Steady', 'Heavy', 'Very heavy', 'Hail likely'])
+    expect(labels.map((l) => l.row)).toEqual([undefined, 2, undefined, 2, undefined, 2])
+    expect(legendLabels(info, true, 2000, measure).every((l) => l.row === undefined)).toBe(true)
+    expect(legendLabels(info, false, 44, measure).every((l) => l.row === undefined)).toBe(true) // Numbers stay on one line.
+    expect(texts(info, true, 170)).toEqual(['Very light', 'Heavy', 'Hail likely'])
+  })
+})
+
+describe('the marks under the bar', () => {
+  it('are at every value, or between two named steps in the simple view', () => {
+    const info = slotInfo('reflectivity')
+    const ticks = nativeTicks(info)
+    expect(legendMarks(info, false)).toEqual(ticks.map((t) => shareOf(ticks, t)))
+    expect(legendMarks(info, true)).toEqual([20, 35, 45, 55, 65].map((v) => shareOf(ticks, v)))
+    expect(legendMarks(slotInfo('velocity'), true)).toEqual(legendMarks(slotInfo('velocity'), false))
+    // Hail steps are in millimetres, the bar is in inches.
+    const hail = nativeTicks(slotInfo('hail'))
+    expect(legendMarks(slotInfo('hail'), true)).toEqual([6, 19, 25, 44, 70].map((v) => shareOf(hail, v)))
+    for (const s of BARS) for (const simple of [false, true]) for (const m of legendMarks(s, simple)) expect(m >= 0 && m <= 1, s.slot).toBe(true)
+  })
 })

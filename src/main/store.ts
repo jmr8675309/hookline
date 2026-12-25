@@ -25,31 +25,62 @@ export const writeJson = (path: string, value: unknown): Promise<void> => inTurn
 const READ_TRIES = 4
 const READ_WAIT_MS = 60
 
+/** The text of a file, or null when there is no such file. Tries again when another program holds it, then rejects. */
+async function readText(path: string): Promise<string | null> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await readFile(path, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      if (attempt >= READ_TRIES) throw error
+      await new Promise((done) => setTimeout(done, READ_WAIT_MS))
+    }
+  }
+}
+
+const asObject = (text: string): object | null => {
+  try {
+    const held: unknown = JSON.parse(text)
+    return typeof held === 'object' && held !== null && !Array.isArray(held) ? held : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads a saved object for something that will be written back whole, such as the colors.
+ * Null when the file is missing or damaged. Unlike readJson it rejects when the file is
+ * there but cannot be read right now: taking that for "nothing saved" would let the next
+ * save wipe what is in it.
+ */
+export async function readJsonSurely(path: string): Promise<object | null> {
+  const text = await readText(path)
+  return text === null ? null : asObject(text)
+}
+
 /**
  * What a file holds now, for changing part of it. A file that cannot be read right now must
  * never pass for an empty one: writing one entry would then wipe all the others. Only a
  * missing file is empty. A damaged one is kept beside as `.bad` before starting over.
  */
 async function readForUpdate(path: string): Promise<object> {
-  let text: string
-  for (let attempt = 1; ; attempt++) {
-    try {
-      text = await readFile(path, 'utf8')
-      break
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
-      if (attempt >= READ_TRIES) throw error
-      await new Promise((done) => setTimeout(done, READ_WAIT_MS))
-    }
-  }
-  try {
-    const held: unknown = JSON.parse(text)
-    if (typeof held === 'object' && held !== null && !Array.isArray(held)) return held
-  } catch {
-    // Damaged. Handled below.
-  }
+  const text = await readText(path)
+  if (text === null) return {}
+  const held = asObject(text)
+  if (held) return held
   await copyFile(path, `${path}.bad`).catch(() => {})
   return {}
+}
+
+/** Resolves once every write that was asked for has finished, so that quitting does not cut one off. */
+export async function settled(): Promise<void> {
+  for (;;) {
+    const waiting = [...queues.values()]
+    await Promise.all(waiting)
+    // Another write may have been asked for in the meantime.
+    const now = [...queues.values()]
+    if (now.length === waiting.length && now.every((write, i) => write === waiting[i])) return
+  }
 }
 
 /** Changes some entries of a saved object and keeps the others. Rejects, and writes nothing, when the file is there but cannot be read. */

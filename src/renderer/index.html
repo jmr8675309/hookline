@@ -17,6 +17,7 @@
     </div>
     <aside id="storms" class="panel" aria-label="Storms" data-testid="storms" hidden></aside>
     <aside id="alerts" class="panel" aria-label="Warnings" data-testid="alerts" hidden></aside>
+    <aside id="colors" class="panel" aria-label="Colors" data-testid="colors" hidden></aside>
     <nav id="bar" aria-label="Controls">
       <button id="product-open" data-testid="product-open" popovertarget="product-pop"><span></span></button>
       <button id="tilt-open" data-testid="tilt-open" popovertarget="tilts"><span></span></button>
@@ -31,6 +32,7 @@
       <button id="storms-open" data-testid="storms-open" aria-expanded="false" aria-controls="storms">Storms <b></b></button>
       <button id="alerts-open" data-testid="alerts-open" aria-expanded="false" aria-controls="alerts">Warnings <b></b></button>
       <button id="layers-open" data-testid="layers-open" popovertarget="layers"><span>Layers</span></button>
+      <button id="colors-open" data-testid="colors-open" aria-expanded="false" aria-controls="colors">Colors</button>
       <button id="panes-open" data-testid="panes-open" popovertarget="panes" aria-label="Number of maps"><span></span></button>
       <button id="about-open" data-testid="about-open">About</button>
     </nav>
@@ -50,7 +52,11 @@
     </footer>
     <template id="legend">
       <div class="legend" hidden>
-        <span data-testid="legend-low"></span><canvas data-testid="legend-bar" width="200" height="6"></canvas><span data-testid="legend-high"></span>
+        <div class="scale">
+          <span data-testid="legend-low" hidden></span><span data-testid="legend-high" hidden></span>
+          <canvas data-testid="legend-bar" width="300" height="9"></canvas>
+          <div data-testid="legend-labels"></div><small data-testid="legend-unit" hidden></small>
+        </div>
         <ul data-testid="legend-kinds" hidden></ul>
         <span data-testid="legend-folded" hidden><i></i>Range folded</span>
       </div>
@@ -75,6 +81,8 @@
       </dl>
       <p>With several maps, click one first. The product buttons then change that map. All maps move together.</p>
       <p>Airport radars have small marks that show up when you zoom in. They see fine detail close by.</p>
+      <h2>Colors</h2>
+      <p data-testid="about-colors">Under Colors you can change the colors of every picture, of the warning outlines and of the satellite pictures, and how solid the radar picture is. Colors never change the data or the reading under the pointer. The palettes that come with Hookline are its own, and it can read and write the .pal color table files that other radar programs use.</p>
       <h2>Where the data comes from</h2>
       <p>Radar: NOAA National Weather Service, through Unidata's public feed. Each circle of the radar appears soon after it is made. Storm tracks, storm height, rain amounts and what is falling come from the radar's own software.</p>
       <p>Hail and rotation maps: NOAA/NSSL MRMS. They are estimates from many radars, and a few minutes old.</p>

@@ -15,6 +15,10 @@ const api: HooklineApi = {
   selectSite: (id) => ipcRenderer.invoke('site:select', id),
   loadView: () => ipcRenderer.invoke('view:load'),
   saveView: (view) => ipcRenderer.invoke('view:save', view),
+  loadColors: () => ipcRenderer.invoke('colors:load'),
+  saveColors: (colors) => ipcRenderer.invoke('colors:save', colors),
+  openColorFile: () => ipcRenderer.invoke('colors:open'),
+  saveColorFile: (name, text) => ipcRenderer.invoke('colors:export', name, text),
   getProduct: (scanId, tilt, product) => ipcRenderer.invoke('radar:product', scanId, tilt, product),
   listFrames: (count) => ipcRenderer.invoke('loop:list', count),
   getFrame: (id, product, elevationDeg, far) => ipcRenderer.invoke('loop:frame', id, product, elevationDeg, far),
@@ -25,5 +29,7 @@ const api: HooklineApi = {
   onAlerts: listen<AlertStatus>('alerts:status'),
   onStorms: listen<StormStatus>('storms:status'),
   onStatus: listen<RadarStatus>('radar:status'),
+  onClosing: listen<void>('page:closing'),
+  savedForClosing: () => ipcRenderer.invoke('page:saved'),
 }
 contextBridge.exposeInMainWorld('hookline', api)

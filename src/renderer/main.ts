@@ -1,7 +1,9 @@
 import { GPUInitializationError, type Map as MapView } from 'maplibre-gl'
 import { alertsAt, type Alert } from '../core/alerts'
 import { ageLevel, formatAge } from '../core/age'
+import { cleanColors, isUsual, paletteFor, paletteOf, warningColorOf } from '../core/color-settings'
 import { rangeAzimuth } from '../core/geometry'
+import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
 import { describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
 import { stormRelative } from '../core/products/derive'
@@ -17,6 +19,8 @@ import { drawAlerts } from './alert-layer'
 import { createAlertPanel } from './alert-panel'
 import { createCard } from './card'
 import { drawCoast } from './coast-layer'
+import { createColorStore } from './color-store'
+import { createColorsPanel } from './colors-panel'
 import { createControls } from './controls'
 import { showDisclaimer } from './disclaimer'
 import { drawFlashes } from './flash-layer'
@@ -49,6 +53,8 @@ const PATIENCE_MS = 500
 const SITE_ZOOM = 7
 const FADE_MS = 30_000
 const FIRST_RETRY_MS = 5000
+/** How often saved colors that could not be read are asked for again. */
+const READ_AGAIN_MS = 5000
 const MAX_RETRY_MS = 60_000
 
 const el = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)!
@@ -114,7 +120,12 @@ const clockTime = (ms: number, nowMs: number) => new Date(ms).toLocaleString([],
 /** Nothing at all in it, as on a day without hail. Code 1 of a grid means that no radar covers the place. */
 const isEmpty = (picture: Picture) => ('grid' in picture ? !picture.grid.raw.some((code) => code > 1) : !picture.sweep.raw.some((code) => code !== 0))
 
+/** Saves what the page has not saved yet. The window waits for it before it closes. */
+let unsaved: () => Promise<void> = async () => {}
+
 async function start(): Promise<void> {
+  // From the very start, so that a window that is closed early does not wait for an answer in vain.
+  window.hookline.onClosing(() => void unsaved().catch(() => {}).finally(() => window.hookline.savedForClosing()))
   await showDisclaimer(window.hookline)
   const about = document.querySelector<HTMLDialogElement>('#about')!
   el('about-open').addEventListener('click', () => {
@@ -126,6 +137,24 @@ async function start(): Promise<void> {
     console.warn('The saved view could not be read:', error)
     return null
   }))
+  // Colors that cannot be read must never keep the radar from showing. They must not be written
+  // over either: colors are saved whole, so a save made now would wipe the palettes in the file.
+  const readColors = () => window.hookline.loadColors().then(cleanColors)
+  const savedColors = await readColors().catch((error) => {
+    console.warn('The saved colors could not be read:', error)
+    return null
+  })
+  const colors = createColorStore(savedColors ?? cleanColors(null), (settings) => window.hookline.saveColors(settings), (error) => console.warn('The colors could not be saved:', error))
+  if (!savedColors) {
+    colors.hold('Your saved colors could not be read yet. Colors changed now will not be kept.')
+    const again = setInterval(() => void readColors().then((read) => {
+      clearInterval(again)
+      colors.adopt(read)
+      colors.hold(null)
+    }, () => {}), READ_AGAIN_MS)
+  }
+  unsaved = () => colors.flush()
+  const warningColor = (kind: Alert['kind']) => warningColorOf(colors.get(), kind)
   let sites: Site[] = []
   let site: Site | null = null
   let scan: ScanInfo | null = null
@@ -179,7 +208,7 @@ async function start(): Promise<void> {
   let flashesOf = ''
   const install = (map: MapView) => {
     if (sites.length > 0) drawSites(map, sites, site?.id ?? null)
-    drawAlerts(map, outlines.alerts, outlines.selected)
+    drawAlerts(map, outlines.alerts, outlines.selected, warningColor)
     redrawStorms()
     radar.addTo(map)
     addSatellite(map, satellite)
@@ -200,14 +229,15 @@ async function start(): Promise<void> {
     },
     // Moved aside, so that the panel does not cover it. Several maps have no room for that.
     goTo: ({ lon, lat }) => void map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 8 + zoomOut()), offset: [view.panes === 1 ? -PANEL_WIDTH / 2 : 0, 0] }),
-    opened: () => warnings.close(),
+    opened: () => { warnings.close(); colorsPanel.close() },
   })
   const warnings = createAlertPanel({
-    opened: () => storms.close(),
+    opened: () => { storms.close(); colorsPanel.close() },
+    color: warningColor,
     panel: el('alerts'), button: el('alerts-open'), notice: el('alert-notice'),
     changed: (alerts, selected) => {
       outlines = { alerts, selected }
-      drawAlerts(map, alerts, selected)
+      drawAlerts(map, alerts, selected, warningColor)
       radar.addTo(map)
     },
     goTo: ({ rings }) => {
@@ -232,6 +262,7 @@ async function start(): Promise<void> {
       refresh()
     },
     simple: (simple) => {
+      legendOf = [] // The simple view words its color bar differently.
       view = { ...view, simple }
       products = shownProducts(view)
       changeView()
@@ -240,6 +271,7 @@ async function start(): Promise<void> {
   })
 
   const showLayers = createLayersMenu({
+    palette: (band) => paletteOf(colors.get(), `sat-${band}`),
     satellite: (band) => {
       view = { ...view, satellite: band }
       changeView()
@@ -300,6 +332,40 @@ async function start(): Promise<void> {
     },
   })
   const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player)
+  const colorsPanel = createColorsPanel({
+    panel: el('colors'), button: el('colors-open'), store: colors,
+    look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite }),
+    openFile: async () => {
+      const file = await window.hookline.openColorFile()
+      if (file && 'error' in file) throw new Error(file.error)
+      return file
+    },
+    saveFile: async (name, text) => {
+      const saved = await window.hookline.saveColorFile(name, text)
+      if (typeof saved === 'object') throw new Error(saved.error)
+      return saved
+    },
+    opened: () => { storms.close(); warnings.close() },
+  })
+  // Every color on screen follows the store: the map, the bar that explains it, the outlines and the lists.
+  // Only what changed is done again, because a drag in a color picker changes the colors many times a second.
+  let colorsBefore: ReturnType<typeof colors.get> | null = null
+  colors.watch(() => {
+    const [was, now] = [colorsBefore, colors.get()]
+    colorsBefore = now
+    if (was === now) return
+    const palettes = !was || was.slots !== now.slots || was.saved !== now.saved
+    if (palettes || was?.opacity !== now.opacity) radar.setColors((product) => paletteFor(now, product), now.opacity)
+    if (!was || was.warnings !== now.warnings) {
+      drawAlerts(map, outlines.alerts, outlines.selected, warningColor)
+      warnings.recolor()
+    }
+    if (!palettes) return
+    satellite.setColors((band) => paletteOf(now, `sat-${band}`))
+    legendOf = []
+    showLayers(view)
+    describe()
+  })
   refresh()
 
   window.hookline.onStorms((status) => {
@@ -379,6 +445,7 @@ async function start(): Promise<void> {
     document.body.dataset['simple'] = String(view.simple)
     showControls({ view, products, active, scan, tilt })
     showLayers(view)
+    colorsPanel.refresh()
     if (scan && tilt >= 0) {
       const { site: id, tilts } = scan
       const { elevationDeg, far = false } = tilts[tilt]!
@@ -535,11 +602,13 @@ async function start(): Promise<void> {
       const moved = s?.motion ? `storm movement taken out: ${describeMotion(s.motion)}` : null
       panes.head(i, { name: nameOf(product), late, note: [when, SHORT_MAKERS[infoOf(product).by], over, moved].filter(Boolean).join(' · ') }, i === active)
       const picture = s?.picture ?? null
-      if (legendOf[i] !== picture) drawLegend(panes.legend(i), picture, s?.product ?? product)
+      const of = s?.product ?? product
+      if (legendOf[i] !== picture) drawLegend(panes.legend(i), picture, of, paletteFor(colors.get(), of), view.simple)
       legendOf[i] = picture
     })
-    const { help, by } = infoOf(products[active]!)
-    showCard(help, MAKERS[by], by)
+    // The usual help names the colors Hookline starts with.
+    const { help, helpOtherColors, by } = infoOf(products[active]!)
+    showCard(isUsual(colors.get(), SLOT_OF[products[active]!]) ? help : (helpOtherColors ?? help), MAKERS[by], by)
   }
 
   /** The pointer is kept as a place on screen, because the map can move beneath it. */

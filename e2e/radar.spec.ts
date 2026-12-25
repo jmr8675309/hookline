@@ -60,8 +60,11 @@ test('readout, stale warning, beam height, and quick product switching', async (
   await expect(page.getByTestId('readout')).toContainText(/beam 1[78],\d00 ft MSL/)
   await pick(page, 'CLEAN')
   await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
-  await expect(page.getByTestId('legend-low')).toHaveText('134 mph toward')
-  await expect(page.getByTestId('legend-high')).toHaveText('134 mph away')
+  // Values along the bar, in the unit of the reading, with the words for its two ends.
+  await expect(page.getByTestId('legend-low')).toHaveText('toward')
+  await expect(page.getByTestId('legend-high')).toHaveText('away')
+  await expect(page.getByTestId('legend-labels').locator('span')).toHaveText(['-135', '-90', '-45', '0', '45', '90', '135'])
+  await expect(page.getByTestId('legend-unit')).toHaveText('mph')
   await expect(page.getByTestId('legend-folded')).toBeHidden()
   await page.keyboard.press(']')
   await page.locator('body[data-drawn="made-KTLX|CLEAN|1"]').waitFor()

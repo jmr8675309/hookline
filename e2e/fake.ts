@@ -67,8 +67,8 @@ export interface FakeFeed {
  * Opens the app on made-up data. It first starts with no site chosen, so the live
  * feed never runs, then swaps the feed and reloads the page.
  */
-export async function openFake(feed: FakeFeed, options: { waitFor?: string } = {}) {
-  const opened = await launch(await freshProfile())
+export async function openFake(feed: FakeFeed, options: { waitFor?: string; profile?: string } = {}) {
+  const opened = await launch(options.profile ?? await freshProfile())
   await opened.app.evaluate(({ ipcMain, BrowserWindow }, feed) => {
     const g = globalThis as unknown as { feed: typeof feed; asked: string[]; saved: unknown[]; chosen: string | null; sendAlerts(status: object): void }
     // The real warnings feed is already running. Keep what it sends away from the page.
@@ -252,8 +252,8 @@ async function scanMap(app: ElectronApplication, page: Page, color: readonly num
   const png = (await page.screenshot({ scale: 'css' })).toString('base64')
   const [left, top] = [Math.round(box.x), Math.round(box.y)]
   const cut = { x: left, y: top, width: Math.round(box.x + box.width) - left, height: Math.round(box.y + box.height) - top }
-  // The legend shows the same colors, and some text has colors of its own.
-  const over = (await Promise.all((await page.locator('.legend, .heading').all()).map((e) => e.boundingBox()))).filter((b) => b !== null)
+  // The legend shows the same colors, some text has colors of its own, and the Colors panel shows every palette.
+  const over = (await Promise.all((await page.locator('.legend, .heading, #colors').all()).map((e) => e.boundingBox()))).filter((b) => b !== null)
   const skip = over.map((b) => ({ left: b.x - box.x, top: b.y - box.y, right: b.x - box.x + b.width, bottom: b.y - box.y + b.height }))
   const found = await app.evaluate(({ nativeImage }, { png, color, places, skip, cut, shift }) => {
     const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64')).crop(cut)

@@ -2,17 +2,26 @@
 
 export type AlertKind = 'tornado' | 'wind' | 'severe' | 'flash' | 'snow' | 'dust' | 'marine' | 'statement' | 'flood'
 
-/** Most urgent first. This is also the order in lists, and what is drawn on top. */
+/**
+ * Most urgent first. This is also the order in lists, and what is drawn on top.
+ *
+ * The colors are the ones an outline has until someone picks another. Each was measured
+ * against every palette that Hookline starts with, and stays far enough from all of their
+ * colors that the line can be told from what lies under it (see `clashes` in contrast.ts,
+ * and tests/warning-sets.test.ts). That is why flash flood is not green, as rain is in two
+ * products. The red, yellow and green that many programs use are the "Traditional" set in
+ * warning-sets.ts.
+ */
 export const ALERT_KINDS: { kind: AlertKind; name: string; color: string; events: string[] }[] = [
-  { kind: 'tornado', name: 'Tornado', color: '#ff3347', events: ['Tornado Warning'] },
-  { kind: 'wind', name: 'Extreme wind', color: '#ff7ad9', events: ['Extreme Wind Warning'] },
-  { kind: 'severe', name: 'Severe thunderstorm', color: '#ffd429', events: ['Severe Thunderstorm Warning'] },
-  { kind: 'flash', name: 'Flash flood', color: '#35e05a', events: ['Flash Flood Warning'] },
-  { kind: 'snow', name: 'Snow squall', color: '#8fd3ff', events: ['Snow Squall Warning'] },
-  { kind: 'dust', name: 'Dust storm', color: '#d9a066', events: ['Dust Storm Warning', 'Dust Advisory'] },
-  { kind: 'marine', name: 'Marine', color: '#ff9b3d', events: ['Special Marine Warning'] },
-  { kind: 'statement', name: 'Special statement', color: '#c9d4da', events: ['Special Weather Statement'] },
-  { kind: 'flood', name: 'River and area flood', color: '#4f9e7f', events: ['Flood Warning', 'Flood Advisory'] },
+  { kind: 'tornado', name: 'Tornado', color: '#ff2a1f', events: ['Tornado Warning'] },
+  { kind: 'wind', name: 'Extreme wind', color: '#ff4dff', events: ['Extreme Wind Warning'] },
+  { kind: 'severe', name: 'Severe thunderstorm', color: '#ffe600', events: ['Severe Thunderstorm Warning'] },
+  { kind: 'flash', name: 'Flash flood', color: '#00e1ff', events: ['Flash Flood Warning'] },
+  { kind: 'snow', name: 'Snow squall', color: '#afbefd', events: ['Snow Squall Warning'] },
+  { kind: 'dust', name: 'Dust storm', color: '#b0996d', events: ['Dust Storm Warning', 'Dust Advisory'] },
+  { kind: 'marine', name: 'Marine', color: '#8f94ff', events: ['Special Marine Warning'] },
+  { kind: 'statement', name: 'Special statement', color: '#b1a0b1', events: ['Special Weather Statement'] },
+  { kind: 'flood', name: 'River and area flood', color: '#86a8bd', events: ['Flood Warning', 'Flood Advisory'] },
 ]
 export const ALERT_EVENTS = ALERT_KINDS.flatMap((k) => k.events)
 export const rankOf = (kind: AlertKind): number => ALERT_KINDS.findIndex((k) => k.kind === kind)
