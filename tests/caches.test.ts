@@ -46,6 +46,16 @@ describe('SizedCache', () => {
     expect(c.size).toBe(0)
     expect(c.get('c')).toBeUndefined()
   })
+  it('gives up only what it is told may go, the oldest of that first', () => {
+    const c = cache()
+    for (const [name, value] of [['a', 'new'], ['b', 'old'], ['c', 'old']] as const) c.set(name, value)
+    c.trim(7, (value) => value === 'old')
+    expect(c.size).toBe(6)
+    expect(['a', 'b', 'c'].map((n) => c.get(n))).toEqual(['new', undefined, 'old'])
+    c.trim(0, (value) => value === 'old')
+    expect(c.size).toBe(3) // Not down to the size asked for: the rest may not go.
+    expect(c.get('a')).toBe('new')
+  })
 })
 
 describe('limiter', () => {

@@ -18,9 +18,10 @@ const CACHE_BYTES = 500_000_000
 /**
  * What was asked for may fill all but this share. The other measurements of a tilt come out of
  * the same records at no cost, and they stay for as long as there is room: a loop of up to about
- * 44 scans fits with all six, so that it can change its product without reading a scan again.
- * When room runs short they go first, the ones that came longest ago before the others,
- * so they can never push out a picture that was asked for. This share is the least they get.
+ * 44 scans fits with all six of one tilt, so that it can change its product without reading a
+ * scan again. When room runs short, the pictures of a tilt that the page has left go first, then
+ * the ones that came along unasked, those that came longest ago before the others. So they can
+ * never push out a picture that was asked for of the tilt on screen. This share is the least they get.
  */
 const SPARE_SHARE = 0.1
 /** A few kilobytes each. Enough for the longest loops of several radars. */
@@ -46,6 +47,8 @@ interface Held {
   /** Null when the scan has no such picture. */
   sweep: MomentSweep | null
   antennaM?: number
+  /** The tilt it is of: see `tiltOf`. Null when it is made of the whole scan. */
+  tilt: string | null
 }
 interface Session {
   site: string
@@ -61,6 +64,8 @@ interface Session {
   unusable: Set<string>
   /** What the page has asked for lately. A scan is read once for all of it. */
   wanted: Set<FromScan>
+  /** The tilt that the page asked for last. All its maps show the same one. */
+  tilt: string | null
   working: Map<string, Promise<Map<string, Held> | null>>
 }
 
@@ -84,7 +89,7 @@ export class LoopService {
     if (this.session?.site === site) return
     this.stop()
     this.session = {
-      site, abort: new AbortController(), files: new Set(), unfiled: new Map(), lists: 0, known: null, unusable: new Set(), wanted: new Set(), working: new Map(),
+      site, abort: new AbortController(), files: new Set(), unfiled: new Map(), lists: 0, known: null, unusable: new Set(), wanted: new Set(), tilt: null, working: new Map(),
     }
   }
 
@@ -141,12 +146,13 @@ export class LoopService {
       const found = await this.deps.fromFeed(s.site, product, scanTimeMs(id), elevationDeg)
       return { ...answerOf(found), final: found.final }
     }
+    s.tilt = tiltOf(elevationDeg, far)
     const name = nameOf(id, product, elevationDeg, far)
     let held = this.held(name)
     while (!held) {
       if (s.unusable.has(id)) return NONE
       s.wanted.add(product)
-      const view = `${id}|${elevationDeg.toFixed(2)}|${far}`
+      const view = `${id}|${tiltOf(elevationDeg, far)}`
       let work = s.working.get(view)
       if (!work) {
         work = this.load(s, id, elevationDeg, far).finally(() => s.working.delete(view))
@@ -169,8 +175,15 @@ export class LoopService {
     return along
   }
 
-  /** Keeps both kinds together within the limit, at the cost of what nobody asked for. */
-  private fit(): void {
+  /**
+   * Keeps both kinds together within the limit. The pictures of a tilt that the page has left go
+   * first, those that nobody asked for before the others, and then what nobody asked for of the
+   * tilt it shows now.
+   */
+  private fit(s: Session): void {
+    const left = ({ tilt }: Held) => tilt !== null && tilt !== s.tilt
+    this.spare.trim(this.maxBytes - this.cache.size, left)
+    this.cache.trim(this.maxBytes - this.spare.size, left)
     this.spare.trim(this.maxBytes - this.cache.size)
   }
 
@@ -200,12 +213,12 @@ export class LoopService {
       const made = new Map<string, Held>()
       for (const product of products) {
         const name = nameOf(id, product, elevationDeg, far)
-        const held = { sweep: sweeps[product] ?? null, ...(antennaM === undefined ? {} : { antennaM }) }
+        const held = { sweep: sweeps[product] ?? null, ...(antennaM === undefined ? {} : { antennaM }), tilt: isWholeScan(product) ? null : tiltOf(elevationDeg, far) }
         made.set(name, held)
         const into = along.has(product) ? this.spare : this.cache
         into.set(name, held)
       }
-      this.fit()
+      this.fit(s)
       return made
     } catch (error) {
       if (!(error instanceof BadScanError)) throw error
@@ -216,7 +229,9 @@ export class LoopService {
   }
 }
 
-const nameOf = (id: string, product: FromScan, elevationDeg: number, far: boolean) => (isWholeScan(product) ? `${id}|${product}` : `${id}|${product}|${elevationDeg.toFixed(2)}|${far}`)
+/** A name for one tilt of a scan. An airport radar has a near and a far one at the lowest angle. */
+const tiltOf = (elevationDeg: number, far: boolean) => `${elevationDeg.toFixed(2)}|${far}`
+const nameOf = (id: string, product: FromScan, elevationDeg: number, far: boolean) => (isWholeScan(product) ? `${id}|${product}` : `${id}|${product}|${tiltOf(elevationDeg, far)}`)
 /** That scan has no such picture, and never will. */
 const NONE: FrameAnswer = { picture: null, final: true }
 const answerOf = (found: Found | null) => (!found ? { picture: null } : 'none' in found.answer ? { picture: null, none: found.answer.none } : { picture: found.answer.picture })

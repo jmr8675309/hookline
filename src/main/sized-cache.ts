@@ -37,11 +37,11 @@ export class SizedCache<T> {
     return this.bytes
   }
 
-  /** Drops what was used longest ago until no more than `maxBytes` are left. Nothing is spared. */
-  trim(maxBytes: number): void {
-    for (const old of this.held.keys()) {
+  /** Drops what was used longest ago until no more than `maxBytes` are left. Nothing is spared, unless `only` says which may go. */
+  trim(maxBytes: number, only?: (value: T) => boolean): void {
+    for (const [old, { value }] of this.held) {
       if (this.bytes <= maxBytes) break
-      this.drop(old)
+      if (!only || only(value)) this.drop(old)
     }
   }
 

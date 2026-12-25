@@ -264,7 +264,7 @@ describe('LoopService', () => {
       decode: async (_site, _file, products) => ({ sweeps: Object.fromEntries(products.map((p) => [p, sweepOf(p, gates(p))])) }),
     }, 500_000)
     await loop.list(count + 1)
-    const sweepOfScan = async (id: string, product: 'REF' | 'VEL') => ((await loop.frame(id, product, 0.5, false)).picture as { sweep: MomentSweep }).sweep
+    const sweepOfScan = async (id: string, product: 'REF' | 'VEL', tilt = 0.5) => ((await loop.frame(id, product, tilt, false)).picture as { sweep: MomentSweep }).sweep
     return { scans, calls, sweepOfScan }
   }
 
@@ -290,6 +290,19 @@ describe('LoopService', () => {
     for (const id of newestFirst) await sweepOfScan(id, 'REF') // And back.
     for (const [n, id] of newestFirst.entries()) expect(await sweepOfScan(id, 'VEL')).toBe(wind[n])
     expect(calls.decode).toBe(40)
+  })
+
+  it('changes the product of a 40-scan loop without reading a scan again, also after another tilt was looked at', async () => {
+    const { scans, calls, sweepOfScan } = await longLoop(40)
+    const newestFirst = [...scans].reverse()
+    for (const id of newestFirst) await sweepOfScan(id, 'REF', 0.5)
+    for (const id of newestFirst) await sweepOfScan(id, 'REF', 0.9)
+    expect(calls.decode).toBe(80)
+    for (const id of newestFirst) expect((await sweepOfScan(id, 'VEL', 0.9)).moment).toBe('VEL')
+    expect(calls.decode).toBe(80)
+    // Of the tilt before, only as many went as had to: 40 scans with all six are 449 kB of the 500.
+    for (const id of newestFirst) await sweepOfScan(id, 'REF', 0.5)
+    expect(calls.decode).toBe(101)
   })
 
   it('never lets what came along unasked push out a picture that was asked for', async () => {
