@@ -271,7 +271,7 @@ describe('LoopService', () => {
       await loop.list(count + 1)
       return scans.at(-1)!
     }
-    return { scans, calls, sweepOfScan, moveOn }
+    return { loop, scans, calls, sweepOfScan, moveOn }
   }
 
   it('keeps every scan of an 80-scan loop of one product, and reads none of them again', async () => {
@@ -319,6 +319,18 @@ describe('LoopService', () => {
     const now = scans.slice(-40).reverse()
     for (const id of now) expect((await sweepOfScan(id, 'VEL')).moment).toBe('VEL')
     expect(calls.decode).toBe(45)
+  })
+
+  it('holds only a tenth of unasked pictures for a loop too long to fit whole, where they save no reading', async () => {
+    const { loop, scans, sweepOfScan } = await longLoop(80)
+    expect(loop.bytes).toBe(0)
+    for (const id of [...scans].reverse()) await sweepOfScan(id, 'REF')
+    const asked = 80 * 1319 * 2
+    expect(loop.bytes).toBeGreaterThanOrEqual(asked)
+    expect(loop.bytes).toBeLessThanOrEqual(asked + 50_000) // 261 kB, not the 500 that are allowed.
+    const { loop: short, scans: few, sweepOfScan: ofFew } = await longLoop(40)
+    for (const id of [...few].reverse()) await ofFew(id, 'REF')
+    expect(short.bytes).toBe(40 * (1319 + 5 * 858) * 2) // All six of every scan: here they do save it.
   })
 
   it('never lets what came along unasked push out a picture that was asked for', async () => {

@@ -22,7 +22,8 @@ const CACHE_BYTES = 500_000_000
  * scan again. When room runs short, the pictures of a scan that has left the loop and of a tilt
  * that the page has left go first, then the ones that came along unasked, those that came longest
  * ago before the others. So they can never push out a picture that was asked for of the loop and
- * the tilt on screen. This share is the least they get.
+ * the tilt on screen. This share is the least they get, and all they get for a loop too long to
+ * fit with all six: there they would fill the memory and still not save one reading.
  */
 const SPARE_SHARE = 0.1
 /** A few kilobytes each. Enough for the longest loops of several radars. */
@@ -69,6 +70,8 @@ interface Session {
   wanted: Set<FromScan>
   /** The tilt that the page asked for last. All its maps show the same one. */
   tilt: string | null
+  /** What the pictures made of the scan read last take together. Zero before the first one. */
+  scanBytes: number
   working: Map<string, Promise<Map<string, Held> | null>>
 }
 
@@ -83,17 +86,21 @@ export class LoopService {
   private readonly indexes = new Map<string, ScanIndex>()
 
   constructor(private readonly deps: LoopDeps, private readonly maxBytes = CACHE_BYTES) {
-    const sizeOf = ({ sweep }: Held) => sweep?.raw.byteLength ?? 0
-    this.cache = new SizedCache(maxBytes * (1 - SPARE_SHARE), sizeOf)
-    this.spare = new SizedCache(maxBytes, sizeOf)
+    this.cache = new SizedCache(maxBytes * (1 - SPARE_SHARE), bytesOf)
+    this.spare = new SizedCache(maxBytes, bytesOf)
   }
 
   select(site: string): void {
     if (this.session?.site === site) return
     this.stop()
     this.session = {
-      site, abort: new AbortController(), files: new Set(), unfiled: new Map(), lists: 0, known: null, unusable: new Set(), wanted: new Set(), tilt: null, working: new Map(),
+      site, abort: new AbortController(), files: new Set(), unfiled: new Map(), lists: 0, known: null, unusable: new Set(), wanted: new Set(), tilt: null, scanBytes: 0, working: new Map(),
     }
+  }
+
+  /** What all the pictures held take together. */
+  get bytes(): number {
+    return this.cache.size + this.spare.size
   }
 
   stop(): void {
@@ -185,9 +192,13 @@ export class LoopService {
    */
   private fit(s: Session): void {
     const left = ({ id, tilt }: Held) => !s.files.has(id) || (tilt !== null && tilt !== s.tilt)
-    this.spare.trim(this.maxBytes - this.cache.size, left)
-    this.cache.trim(this.maxBytes - this.spare.size, left)
-    this.spare.trim(this.maxBytes - this.cache.size)
+    // A loop too long to fit with all its measurements reads every scan again for another product
+    // whatever came along, so there it gets its share and no more.
+    const whole = s.files.size * s.scanBytes <= this.maxBytes
+    const room = () => (whole ? this.maxBytes - this.cache.size : this.maxBytes * SPARE_SHARE)
+    this.spare.trim(room(), left)
+    if (whole) this.cache.trim(this.maxBytes - this.spare.size, left)
+    this.spare.trim(room())
   }
 
   private remember(id: string, index: ScanIndex): void {
@@ -221,6 +232,7 @@ export class LoopService {
         const into = along.has(product) ? this.spare : this.cache
         into.set(name, held)
       }
+      s.scanBytes = [...made.values()].reduce((sum, held) => sum + bytesOf(held), 0)
       this.fit(s)
       return made
     } catch (error) {
@@ -232,6 +244,7 @@ export class LoopService {
   }
 }
 
+const bytesOf = ({ sweep }: Held) => sweep?.raw.byteLength ?? 0
 /** A name for one tilt of a scan. An airport radar has a near and a far one at the lowest angle. */
 const tiltOf = (elevationDeg: number, far: boolean) => `${elevationDeg.toFixed(2)}|${far}`
 const nameOf = (id: string, product: FromScan, elevationDeg: number, far: boolean) => (isWholeScan(product) ? `${id}|${product}` : `${id}|${product}|${tiltOf(elevationDeg, far)}`)
