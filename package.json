@@ -1,5 +1,6 @@
 {
   "name": "hookline",
+  "productName": "Hookline",
   "version": "0.1.0",
   "private": true,
   "description": "Personal desktop weather radar viewer",

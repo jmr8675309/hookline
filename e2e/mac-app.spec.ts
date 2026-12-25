@@ -139,3 +139,9 @@ test('a settings write that never ends cannot keep the app from quitting', async
   // The window gives the page a moment, and quitting gives the writes a few seconds. Then it is over.
   expect(Date.now() - started).toBeLessThan(12_000)
 })
+
+test('the running app is called Hookline, as the menu bar of a Mac and the settings folder show it', async () => {
+  const { app } = await launch(await freshProfile())
+  expect(await app.evaluate(({ app }) => app.name)).toBe('Hookline')
+  await app.close()
+})
