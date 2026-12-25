@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ageLevel, formatAge } from '../src/core/age'
-import { destination, groundRangeKm } from '../src/core/geometry'
+import { destination, groundRangeKm, rangeAzimuth } from '../src/core/geometry'
 import { sampleSweep } from '../src/core/sample'
 import { buildAzimuthIndex } from '../src/core/sweep-texture'
 import type { MomentSweep } from '../src/core/types'
@@ -22,8 +22,23 @@ describe('sampleSweep', () => {
     const s = over(200)
     expect(s.reading).toEqual({ kind: 'value', value: 20 })
     expect(s.rangeKm).toBeCloseTo(52.125, 3)
+    expect(s.groundKm).toBeCloseTo(groundRangeKm(52.125, 0.5, 0.37), 3)
     expect(s.azimuthDeg).toBeCloseTo(90.5, 3)
     expect(s.heightKm).toBeCloseTo(0.985, 2)
+  })
+  it('gives the distance over the ground beside the length along the beam, which at 19.5° is miles longer', () => {
+    const steep = { ...sweep, elevationDeg: 19.5 }
+    const groundKm = groundRangeKm(2.125 + 200 * 0.25, 19.5, 0.37)
+    const point = destination(site.lat, site.lon, 90.5, groundKm)
+    const s = sampleSweep(site, steep, beams, point)
+    // The same gate, found along the beam.
+    expect(s.reading).toEqual({ kind: 'value', value: 20 })
+    expect(s.rangeKm).toBeCloseTo(52.125, 3)
+    // The ground distance is what a map of many radars shows for this place, and about 3 km less.
+    expect(s.groundKm).toBeCloseTo(rangeAzimuth(site, point).rangeKm, 9)
+    expect(s.groundKm).toBeCloseTo(groundKm, 3)
+    expect(s.rangeKm - s.groundKm).toBeGreaterThan(2.9)
+    expect(s.rangeKm - s.groundKm).toBeLessThan(3.2)
   })
   it('never reports a number for folded or empty gates', () => {
     expect(over(201).reading).toEqual({ kind: 'folded' })

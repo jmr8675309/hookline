@@ -628,7 +628,8 @@ async function start(): Promise<void> {
       const text = (view.simple ? describeSimply : describeReading)(product, reading, paletteFor(colors.get(), product).hideBelow)
       panes.read(i, text)
       if (i !== active) return
-      const miles = ((sample?.rangeKm ?? rangeAzimuth(s.site, place).rangeKm) * MILES_PER_KM).toFixed(view.simple ? 0 : 1)
+      // Over the ground, as a map of many radars measures it, so that two maps side by side agree.
+      const miles = ((sample?.groundKm ?? rangeAzimuth(s.site, place).rangeKm) * MILES_PER_KM).toFixed(view.simple ? 0 : 1)
       // A picture of the whole scan, or from many radars, has no beam of its own.
       if (view.simple || !sample || infoOf(product).per !== 'tilt') line = `${text}    ${miles} mi from the radar`
       else {

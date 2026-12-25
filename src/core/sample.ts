@@ -6,8 +6,10 @@ export type Reading = { kind: 'value'; value: number; atLeast?: true } | { kind:
 
 export interface Sample {
   reading: Reading
-  /** Along the beam. */
+  /** Along the beam, which is longer than the way over the ground: by miles at a steep angle. */
   rangeKm: number
+  /** Over the ground, as measured on the map. This is the distance to show. */
+  groundKm: number
   azimuthDeg: number
   /** Beam center above sea level. */
   heightKm: number
@@ -28,7 +30,7 @@ export function sampleSweep(site: LatLon & { elevM: number }, sweep: MomentSweep
     const bit = sweep.atLeastBit ?? 0
     return { kind: 'value', value: ((code & ~bit) - sweep.offset) / sweep.scale, ...(code & bit ? { atLeast: true as const } : {}) }
   }
-  return { reading: read(), rangeKm, azimuthDeg, heightKm: beamHeightKm(rangeKm, sweep.elevationDeg, siteKm) }
+  return { reading: read(), rangeKm, groundKm, azimuthDeg, heightKm: beamHeightKm(rangeKm, sweep.elevationDeg, siteKm) }
 }
 
 /** The cell of a grid under a point. */

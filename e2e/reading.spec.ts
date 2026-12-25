@@ -28,13 +28,32 @@ test('distance, bearing and scan time are right', async () => {
   const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
   const true_ = rangeAzimuth(KTLX, { lat, lon })
   const said = place(await readout(page))
-  expect(Math.abs(said.miles - slantRangeKm(true_.rangeKm, 0.5, KTLX.elevM / 1000) / 1.609344)).toBeLessThan(0.6)
+  expect(Math.abs(said.miles - true_.rangeKm / 1.609344)).toBeLessThan(0.6)
   expect(Math.abs(said.deg - true_.azimuthDeg)).toBeLessThan(1.5)
   // The clock on the bar is local time, and it is the scan's time, not the time now.
   const shown = await page.getByTestId('scan-time').innerText()
   const expected = await page.evaluate(() => [0, 1].map((s) => new Date(Date.now() - 25 * 60_000 - s * 60_000)
     .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
   expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.replace(/:\d\d [AP]M$/, ''))
+  await app.close()
+})
+
+test('the distance is the one over the ground, at a steep angle too', async () => {
+  const { app, page } = await openFake(at(KTLX, { ...hot, elevationDeg: 19.5 }), ready)
+  const box = (await page.locator('#map').boundingBox())!
+  const [dx, dy] = [80, -50]
+  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+  const world = 512 * 2 ** 7
+  const lon = KTLX.lon + (dx / world) * 360
+  const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
+  const ground = rangeAzimuth(KTLX, { lat, lon }).rangeKm
+  // Along the beam it is more than a mile longer, which the reading must not show.
+  expect((slantRangeKm(ground, 19.5, KTLX.elevM / 1000) - ground) / 1.609344).toBeGreaterThan(1.5)
+  expect(Math.abs(place(await readout(page)).miles - ground / 1.609344)).toBeLessThan(0.4)
+  // The simple view rounds the same distance.
+  await setSimple(page, true)
+  await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
+  await expect(page.getByTestId('readout')).toHaveText(new RegExp(` ${(ground / 1.609344).toFixed(0)} mi from the radar$`))
   await app.close()
 })
 
