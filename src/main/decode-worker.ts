@@ -1,17 +1,18 @@
 import { parentPort } from 'node:worker_threads'
 import { decodeInflated } from '../core/level2/messages'
-import { inflateRecord, splitRecords } from '../core/level2/records'
+import { inflateRecord } from '../core/level2/records'
 import { decodeDigital, type DigitalProduct } from '../core/level3/digital'
 import { completeTilts, newLiveCache, type LiveTilts } from '../core/live-scan'
-import { make, pictures, type FromScan, type Recipe, type ScanParts } from '../core/products/make'
+import { readPast, type PastAsk, type PastPictures } from '../core/past-scan'
+import { make, type Recipe, type ScanParts } from '../core/products/make'
 import { assertUsable, buildTilts, velocitiesOf } from '../core/tilts'
 import type { MomentSweep, Volume } from '../core/types'
 
 export type Job =
   | { kind: 'inflate'; records: Uint8Array[] }
   | { kind: 'assemble'; site: string; startMs: number; inflated: Uint8Array[] }
-  /** Pictures of a past scan, near one angle. `elevM` is the height of the site, for scans that do not give one. */
-  | { kind: 'past'; file: Uint8Array; products: FromScan[]; elevationDeg: number; far: boolean; elevM: number }
+  /** Pictures of a past scan, near one angle. */
+  | ({ kind: 'past'; file: Uint8Array } & PastAsk)
   | { kind: 'make'; recipe: Recipe }
   | { kind: 'digital'; file: Uint8Array }
   /** `known`: what the last answer about this scan was. */
@@ -22,11 +23,7 @@ export interface DecodedScan extends ScanParts {
   startMs: number
   antennaM?: number
 }
-export interface PastPictures {
-  /** Null where the scan has no such picture. */
-  sweeps: Partial<Record<FromScan, MomentSweep | null>>
-  antennaM?: number
-}
+export type { PastPictures }
 export interface Results {
   inflate: Uint8Array[]
   assemble: DecodedScan
@@ -61,10 +58,8 @@ function run(job: Job): { value: unknown; buffers: ArrayBuffer[] } {
       return { value, buffers: buffersOf(sweepsOf(value)) }
     }
     case 'past': {
-      const { icao, startMs, records } = splitRecords(job.file)
-      const scan = usable(decodeInflated(icao, startMs, records.map(inflateRecord)))
-      const sweeps = pictures(job.products, scan, job.elevationDeg, job.far, (scan.antennaM ?? job.elevM) / 1000)
-      return { value: { sweeps, ...heightOf(scan) }, buffers: buffersOf(Object.values(sweeps)) }
+      const value = readPast(job.file, job)
+      return { value, buffers: buffersOf(Object.values(value.sweeps)) }
     }
     case 'make': {
       const value = make(job.recipe)

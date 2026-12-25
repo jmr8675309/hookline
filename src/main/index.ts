@@ -196,8 +196,8 @@ const loop = new LoopService({
   },
   keysUpTo: (newest, count, signal) => keysUpTo(newest, count, { signal }),
   fetchScan: (key, signal) => fetchScan(key, { signal, cacheDir: scansFolder() }),
-  decode: async (site, file, products, elevationDeg, far, signal) =>
-    loopPool.work<'past'>({ kind: 'past', file, products, elevationDeg, far, elevM: (await siteOf(site)).elevM }, signal),
+  decode: async (site, file, products, elevationDeg, far, signal, index) =>
+    loopPool.work<'past'>({ kind: 'past', file, products, elevationDeg, far, elevM: (await siteOf(site)).elevM, ...(index ? { index } : {}) }, signal),
   fromFeed: (site, product, scanMs, elevationDeg) => (isGrid(product) ? products.grid(site, product, scanMs) : products.official(site, scanMs, product, elevationDeg, true)),
 })
 const motions = new MotionService({

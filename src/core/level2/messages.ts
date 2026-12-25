@@ -53,6 +53,25 @@ interface Radial {
   nyquistMs: number | null
   endsScan: boolean
   blocks: MomentBlock[]
+  /** Which record of the file it was read from. */
+  record: number
+}
+
+/** One turn of the dish: the radials that share an elevation number, as sweeps. */
+export interface Cut {
+  number: number
+  /** The first and the last record that hold its radials. */
+  from: number
+  to: number
+  sweeps: MomentSweep[]
+}
+
+/** For reading a part of a scan whose whole was read before. */
+export interface KnownScan {
+  /** The planned angles, as the whole scan gave them. The part may not hold them. */
+  plan: readonly number[]
+  /** Make sweeps of these elevation numbers alone. */
+  only: ReadonlySet<number>
 }
 
 /** Decodes a whole file on the calling thread. */
@@ -67,8 +86,18 @@ export function decodeVolume(file: Uint8Array): Volume {
  * file order.
  */
 export function decodeInflated(site: string, startMs: number, inflated: Uint8Array[]): Volume {
-  const plan: number[] = []
-  const radials = inflated.flatMap((record) => readRadials(record, plan))
+  return decodeCuts(site, startMs, inflated).volume
+}
+
+/**
+ * The same, and also which turn of the dish each sweep came from, and which records hold it.
+ * Given only some records of a scan and what is `known` of it, the sweeps of the wanted cuts
+ * come out as they do from the whole scan, as long as all records of those cuts are given.
+ * The volume and the record numbers then describe the part, not the scan.
+ */
+export function decodeCuts(site: string, startMs: number, inflated: Uint8Array[], known?: KnownScan): { volume: Volume; cuts: Cut[]; plan: number[] } {
+  const plan: number[] = [...(known?.plan ?? [])]
+  const radials = inflated.flatMap((record, at) => readRadials(record, plan, at))
   if (radials.length === 0) throw new Error(`No radials in the ${site} scan`)
 
   // Group by elevation number, not angle: one scan can visit the same low
@@ -77,13 +106,17 @@ export function decodeInflated(site: string, startMs: number, inflated: Uint8Arr
   // The header sits outside the checksums that protect the radials.
   const antennaM = radials.find((r) => r.antennaM !== null)?.antennaM
   const firstMs = radials.reduce((min, r) => Math.min(min, r.timeMs), Infinity)
-  return {
+  const cuts = [...byElevation]
+    .filter(([number]) => !known || known.only.has(number))
+    .map(([number, group]): Cut => ({ number, from: group[0]!.record, to: group.at(-1)!.record, sweeps: buildSweeps(group, plan[number - 1]) }))
+  const volume = {
     site,
     ...(typeof antennaM === 'number' ? { antennaM } : {}),
     startMs: Math.abs(startMs - firstMs) > HEADER_TOLERANCE_MS ? firstMs : startMs,
     finished: isOneWholeScan(radials),
-    sweeps: [...byElevation].flatMap(([number, group]) => buildSweeps(group, plan[number - 1])),
+    sweeps: cuts.flatMap((cut) => cut.sweeps),
   }
+  return { volume, cuts, plan }
 }
 
 /**
@@ -98,8 +131,8 @@ function isOneWholeScan(radials: Radial[]): boolean {
   return unbroken && radials.at(-1)!.endsScan
 }
 
-/** Fills `plan` from the first scan plan it meets: one angle per elevation number. */
-function readRadials(record: Uint8Array, plan: number[]): Radial[] {
+/** Fills `plan` from the first scan plan it meets: one angle per elevation number. `at` is the place of the record in the file. */
+function readRadials(record: Uint8Array, plan: number[], at: number): Radial[] {
   const view = new DataView(record.buffer, record.byteOffset, record.byteLength)
   const radials: Radial[] = []
   let pos = 0
@@ -119,7 +152,7 @@ function readRadials(record: Uint8Array, plan: number[]): Radial[] {
     if (end > record.length || end < body + RADIAL_HEADER_BYTES) {
       throw new TruncatedFileError('A radial is cut off')
     }
-    radials.push(readRadial(record.subarray(body, end)))
+    radials.push(readRadial(record.subarray(body, end), at))
     pos = end
   }
   return radials
@@ -135,7 +168,7 @@ function readPlan(view: DataView, body: number): number[] {
 }
 
 /** `body` is one type 31 message without its header. Block pointers count from its start. */
-function readRadial(body: Uint8Array): Radial {
+function readRadial(body: Uint8Array, record: number): Radial {
   const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
   if (view.getUint8(16) !== 0) throw new Error('Compressed radials are not supported')
 
@@ -165,6 +198,7 @@ function readRadial(body: Uint8Array): Radial {
     nyquistMs,
     endsScan: view.getUint8(21) === END_OF_SCAN,
     blocks,
+    record,
   }
 }
 

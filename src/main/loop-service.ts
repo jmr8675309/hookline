@@ -1,5 +1,6 @@
 import { MOMENTS, isMoment } from '../core/moments'
 import { isWholeScan, type FromScan } from '../core/products/make'
+import type { ScanIndex } from '../core/past-scan'
 import type { Asked, GridProduct, MomentSweep, Official } from '../core/types'
 import type { FrameAnswer, FrameInfo } from '../shared/api'
 import { DecoderStoppedError } from './decode-pool'
@@ -17,6 +18,8 @@ const CACHE_BYTES = 500_000_000
  * room for what was asked for, so that they can never push such a picture out.
  */
 const SPARE_SHARE = 0.1
+/** A few kilobytes each. Enough for the longest loops of several radars. */
+const INDEXES = 400
 
 export interface LoopDeps {
   /** The newest scan file that the app has loaded. */
@@ -28,7 +31,8 @@ export interface LoopDeps {
   /** The last `count` scans up to and including `newest`, oldest first. */
   keysUpTo(newest: string, count: number, signal: AbortSignal): Promise<string[]>
   fetchScan(key: string, signal: AbortSignal): Promise<Uint8Array>
-  decode(site: string, file: Uint8Array, products: FromScan[], elevationDeg: number, far: boolean, signal: AbortSignal): Promise<PastPictures>
+  /** `index`: what an earlier reading of the same scan found, so that this one need not unpack all of it. */
+  decode(site: string, file: Uint8Array, products: FromScan[], elevationDeg: number, far: boolean, signal: AbortSignal, index?: ScanIndex): Promise<PastPictures>
   /** What does not come out of the scan file. */
   fromFeed(site: string, product: Official | GridProduct, scanMs: number, elevationDeg: number): Promise<Found>
 }
@@ -62,6 +66,8 @@ export class LoopService {
   private readonly cache: SizedCache<Held>
   /** What came along with it. */
   private readonly spare: SizedCache<Held>
+  /** Where the tilts are in each scan file that was read whole. Files never change, so this outlasts a change of radar. */
+  private readonly indexes = new Map<string, ScanIndex>()
 
   constructor(private readonly deps: LoopDeps, maxBytes = CACHE_BYTES) {
     const sizeOf = ({ sweep }: Held) => sweep?.raw.byteLength ?? 0
@@ -158,6 +164,15 @@ export class LoopService {
     return along
   }
 
+  private remember(id: string, index: ScanIndex): void {
+    this.indexes.delete(id)
+    this.indexes.set(id, index)
+    for (const oldest of this.indexes.keys()) {
+      if (this.indexes.size <= INDEXES) break
+      this.indexes.delete(oldest)
+    }
+  }
+
   private async load(s: Session, id: string, elevationDeg: number, far: boolean): Promise<Map<string, Held> | null> {
     const { signal } = s.abort
     try {
@@ -167,10 +182,11 @@ export class LoopService {
       // The other measurements of a tilt cost nothing more to read.
       const along = new Set<FromScan>(wanted.some(isMoment) ? MOMENTS.filter((m) => !s.wanted.has(m)) : [])
       const products = [...wanted, ...along]
-      const { sweeps, antennaM } = await this.deps.decode(s.site, file, products, elevationDeg, far, signal).catch((error: unknown) => {
+      const { sweeps, antennaM, index } = await this.deps.decode(s.site, file, products, elevationDeg, far, signal, this.indexes.get(id)).catch((error: unknown) => {
         throw error instanceof DecoderStoppedError || signal.aborted ? error : new BadScanError(String(error), { cause: error })
       })
       signal.throwIfAborted()
+      if (index) this.remember(id, index)
       const made = new Map<string, Held>()
       for (const product of products) {
         const name = nameOf(id, product, elevationDeg, far)

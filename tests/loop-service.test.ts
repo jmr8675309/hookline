@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ScanIndex } from '../src/core/past-scan'
 import type { MomentSweep, Product } from '../src/core/types'
 import { DecoderStoppedError } from '../src/main/decode-pool'
 import { BadScanError } from '../src/main/feeds/level2'
@@ -289,5 +290,24 @@ describe('LoopService', () => {
     await loop.frame(key(2), 'REF', 0.5, false) // Its velocity comes along, where there is room for one.
     await loop.frame(key(1), 'VEL', 0.5, false)
     expect(calls.decode).toBe(2)
+  })
+
+  it('hands what a whole reading found of a scan to every later reading of it, also after another radar', async () => {
+    const found = (records: number): ScanIndex => ({ bytes: 1, records, plan: [], tilts: [], cuts: [] })
+    const given: (ScanIndex | undefined)[] = []
+    // Only a whole reading gives an index.
+    const decode: LoopDeps['decode'] = async (...asked) => { given.push(asked[6]); return { ...(await reads()(...asked)), ...(asked[6] ? {} : { index: found(given.length) }) } }
+    const { loop } = setup({ decode })
+    await loop.list(5)
+    await loop.frame(key(3), 'REF', 0.5, false)
+    await loop.frame(key(3), 'REF', 1.5, false)
+    await loop.frame(key(4), 'REF', 1.5, false)
+    expect(given).toEqual([undefined, found(1), undefined])
+    loop.select('KMHX')
+    loop.select('KTLX')
+    await loop.list(5)
+    await loop.frame(key(3), 'REF', 0.5, false)
+    await loop.frame(key(4), 'REF', 0.5, false)
+    expect(given.slice(3)).toEqual([found(1), found(3)])
   })
 })

@@ -1,88 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { decodeInflated, decodeVolume } from '../src/core/level2/messages'
+import { decodeCuts, decodeInflated, decodeVolume } from '../src/core/level2/messages'
 import { TruncatedFileError } from '../src/core/level2/records'
-
-interface Block {
-  name: string
-  gates: number[]
-  wordSize?: 8 | 16
-  scale?: number
-  offset?: number
-  firstGateM?: number
-  gateM?: number
-}
-interface Radial {
-  azimuth?: number
-  elevation?: number
-  elevationNumber?: number
-  /** 1 = 0.5 degree, 2 = 1 degree. */
-  spacing?: 1 | 2
-  day?: number
-  ms?: number
-  /** 4 marks the last radial of a finished scan. */
-  status?: number
-  blocks?: Block[]
-}
-
-const ascii = (text: string): Uint8Array => new TextEncoder().encode(text)
-const join = (...parts: Uint8Array[]): Uint8Array => new Uint8Array(Buffer.concat(parts))
-
-function momentBlock(b: Block): Uint8Array {
-  const wordSize = b.wordSize ?? 8
-  const out = new Uint8Array(28 + (b.gates.length * wordSize) / 8)
-  const v = new DataView(out.buffer)
-  out.set(ascii('D' + b.name.padEnd(3)), 0)
-  v.setUint16(8, b.gates.length)
-  v.setUint16(10, b.firstGateM ?? 2125)
-  v.setUint16(12, b.gateM ?? 250)
-  v.setUint8(19, wordSize)
-  v.setFloat32(20, b.scale ?? 2)
-  v.setFloat32(24, b.offset ?? 66)
-  b.gates.forEach((g, i) => (wordSize === 16 ? v.setUint16(28 + 2 * i, g) : v.setUint8(28 + i, g)))
-  return out
-}
-
-/** A 12-byte prefix, 16-byte message header, then the type 31 body. */
-function radial(r: Radial = {}): Uint8Array {
-  // A volume block always comes first and is not a moment.
-  const volume = new Uint8Array(44)
-  volume.set(ascii('RVOL'), 0)
-  const blocks = [volume, ...(r.blocks ?? []).map(momentBlock)]
-
-  const bodyHeader = new Uint8Array(32 + 4 * blocks.length)
-  const v = new DataView(bodyHeader.buffer)
-  bodyHeader.set(ascii('KTLX'), 0)
-  v.setUint32(4, r.ms ?? 71_422_375)
-  v.setUint16(8, r.day ?? 20_812)
-  v.setFloat32(12, r.azimuth ?? 0)
-  v.setUint8(20, r.spacing ?? 1)
-  v.setUint8(21, r.status ?? 1)
-  v.setUint8(22, r.elevationNumber ?? 1)
-  v.setFloat32(24, r.elevation ?? 0.5)
-  v.setUint16(30, blocks.length)
-  let pointer = bodyHeader.length
-  blocks.forEach((b, i) => {
-    v.setUint32(32 + 4 * i, pointer)
-    pointer += b.length
-  })
-
-  let body = join(bodyHeader, ...blocks)
-  if (body.length % 2) body = join(body, new Uint8Array(1))
-  const head = new Uint8Array(28)
-  const h = new DataView(head.buffer)
-  h.setUint16(12, (16 + body.length) / 2) // halfwords, without the 12-byte prefix
-  h.setUint8(15, 31)
-  return join(head, body)
-}
-
-/** Any other message sits in a fixed 2432-byte frame, whatever its size says. */
-function otherFrame(type: number, halfwords: number): Uint8Array {
-  const out = new Uint8Array(2432).fill(0xee)
-  const v = new DataView(out.buffer)
-  v.setUint16(12, halfwords)
-  v.setUint8(15, type)
-  return out
-}
+import { ascii, join, otherFrame, planFrame, radial, type Block, type Radial } from './level2-made'
 
 const ref = (gates: number[], more: Partial<Block> = {}): Block => ({ name: 'REF', gates, ...more })
 const decode = (...messages: Uint8Array[]) => decodeInflated('KTLX', 0, [join(...messages)])
@@ -239,14 +158,6 @@ describe('decodeVolume', () => {
   })
 })
 
-/** Message 5: the scan's planned angles, one per elevation number. */
-function planFrame(anglesDeg: number[], count = anglesDeg.length): Uint8Array {
-  const out = otherFrame(5, 287)
-  const v = new DataView(out.buffer)
-  v.setUint16(28 + 6, count)
-  anglesDeg.forEach((a, i) => v.setInt16(28 + 22 + 46 * i, Math.round((a * 65536) / 360)))
-  return out
-}
 const patched = (message: Uint8Array, change: (body: DataView) => void) => {
   const out = Uint8Array.from(message)
   change(new DataView(out.buffer, 28))
@@ -362,5 +273,27 @@ describe('one file with parts of different scans', () => {
   it('allows the short pauses of a normal scan, also across midnight', () => {
     expect(decode(beam({ ms: 1_000 }), beam({ ms: 11_000, elevationNumber: 2, status: 4 })).finished).toBe(true)
     expect(decode(beam({ day: 20_812, ms: 86_399_900 }), beam({ day: 20_813, ms: 100, azimuth: 1, status: 4 })).finished).toBe(true)
+  })
+})
+
+describe('the turns of the dish', () => {
+  const beam = (elevationNumber: number, gate: number, more: Radial = {}) => radial({ elevationNumber, elevation: elevationNumber / 2, blocks: [ref([gate]), { name: 'VEL', gates: [gate + 1] }], ...more })
+  // Three records. The second holds the end of the first turn and the start of the next.
+  const records = [join(planFrame([0.5, 1, 1.5]), beam(1, 10)), join(beam(1, 11, { azimuth: 1 }), beam(2, 20)), join(beam(3, 30), beam(3, 31, { azimuth: 1 }))]
+
+  it('are told with the records that hold them, and make up the scan', () => {
+    const { volume, cuts, plan } = decodeCuts('KTLX', 0, records)
+    expect(cuts.map((c) => [c.number, c.from, c.to, c.sweeps.map((s) => s.moment).join()])).toEqual([[1, 0, 1, 'REF,VEL'], [2, 1, 1, 'REF,VEL'], [3, 2, 2, 'REF,VEL']])
+    expect(volume.sweeps).toEqual(cuts.flatMap((c) => c.sweeps))
+    expect(volume).toEqual(decodeInflated('KTLX', 0, records))
+    expect(plan.map((deg) => deg.toFixed(1))).toEqual(['0.5', '1.0', '1.5'])
+  })
+
+  it('come out of a part of the scan as they do out of all of it', () => {
+    const whole = decodeCuts('KTLX', 0, records)
+    const part = decodeCuts('KTLX', 0, records.slice(1), { plan: whole.plan, only: new Set([2, 3]) })
+    expect(part.cuts.map((c) => c.sweeps)).toEqual(whole.cuts.slice(1).map((c) => c.sweeps))
+    expect(part.cuts[0]!.sweeps[0]!.plannedDeg).toBeCloseTo(1, 2) // The plan was in the record that was left out.
+    expect(decodeCuts('KTLX', 0, records.slice(1)).cuts[1]!.sweeps[0]).not.toHaveProperty('plannedDeg')
   })
 })

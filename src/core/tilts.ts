@@ -11,7 +11,7 @@ const FULL_RANGE_SHARE = 0.9
 /** A sweep covering less than this share of the widest one was cut off partway. */
 const FULL_CIRCLE_SHARE = 0.98
 /** Scans in one loop may use different patterns. Their tilts match when this close. */
-const SAME_VIEW_DEG = 0.3
+export const SAME_VIEW_DEG = 0.3
 /** Airport radars have finer gates than this, except in their far-reaching sweep. */
 const FINE_GATE_KM = 0.2
 /** A lowest tilt with more missing than this is not worth showing. */
