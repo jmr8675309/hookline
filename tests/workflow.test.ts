@@ -18,6 +18,17 @@ it('reads the steps of the workflow', () => {
   expect(having('npm run installer')).toHaveLength(1)
 })
 
+it('a tag without its version or its notes fails in the first step, not after an hour of building', () => {
+  const first = having('github.ref_type == \'tag\'')[0]!
+  // Before anything is installed or built.
+  expect(steps.indexOf(first)).toBeLessThan(steps.indexOf(having('npm ci')[0]!))
+  expect(cannotStopARelease(first)).toBe(false)
+  expect(first).toContain('test "$GITHUB_REF_NAME" = "v$(node -p "require(\'./package.json\').version")"')
+  // The release is the last thing that happens, and it reads this file from the tag's own commit.
+  expect(first).toContain('test -f "docs/releases/${GITHUB_REF_NAME#v}.md"')
+  expect(read('.github', 'workflows', 'downloads.yml')).toContain('--notes-file "docs/releases/${GITHUB_REF_NAME#v}.md"')
+})
+
 it('a test window is shown only on GitHub\'s Macs, in a step that cannot stop a release', () => {
   const shown = having('HOOKLINE_SHOWN')
   expect(shown).toHaveLength(1)
