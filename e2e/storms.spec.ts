@@ -22,6 +22,9 @@ const at = async (page: Page, lon: number, lat: number) => {
   return [b.x + p.x, b.y + p.y] as const
 }
 const WHITE = [255, 255, 255]
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 mile = 1609.344 m, 1 nautical mile = 1852 m.
+const KM_PER_MILE = 1.609344
+const KM_PER_NAUTICAL_MILE = 1.852
 /** The radar picture these tests draw: 32 dBZ everywhere. */
 const RAIN = colorAt(PALETTES.REF, (130 - 66) / 2)
 
@@ -766,7 +769,7 @@ test('the table and a typed movement are in the units that were chosen, and a ch
 
   await page.getByTestId('storms-open').click()
   await page.getByTestId('storms-as-table').click()
-  expect(await said()).toEqual(expected(1.609344, 'mi', ['225° 46 mph', '270° 9 mph', '200° 121 mph']))
+  expect(await said()).toEqual(expected(KM_PER_MILE, 'mi', ['225° 46 mph', '270° 9 mph', '200° 121 mph']))
   await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in miles per hour. Sorted by speed.')
   await page.getByTestId('sort-movement').click()
   await expect(caption).toHaveText('Sorted by speed, fastest first.')
@@ -775,7 +778,7 @@ test('the table and a typed movement are in the units that were chosen, and a ch
   // Knots: the same storms in the same order, each with the knots that the radar gave.
   await setUnit(page, 'speed-kt')
   await expect(page.locator('[data-testid="storm-row"][data-key="A1"] td').nth(9)).toHaveText('225° 40 kt')
-  expect(await said()).toEqual(expected(1.609344, 'mi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
+  expect(await said()).toEqual(expected(KM_PER_MILE, 'mi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
   expect(await order()).toBe('C3 A1 B2')
   await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in knots. Sorted by speed.')
   await page.getByTestId('sort-movement').click()
@@ -790,11 +793,11 @@ test('the table and a typed movement are in the units that were chosen, and a ch
   expect(await order()).toBe(near)
   await setUnit(page, 'distance-nmi')
   await expect(page.getByTestId('sort-distance')).toHaveAttribute('title', 'From the radar, over the ground, in nautical miles')
-  expect(await said()).toEqual(expected(1.852, 'nmi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
+  expect(await said()).toEqual(expected(KM_PER_NAUTICAL_MILE, 'nmi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
   expect(await order()).toBe(near)
   await setUnit(page, 'speed-m/s')
   await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in meters per second. Sorted by speed.')
-  expect(await said()).toEqual(expected(1.852, 'nmi', ['225° 20.6 m/s', '270° 4.1 m/s', '200° 54.0 m/s']))
+  expect(await said()).toEqual(expected(KM_PER_NAUTICAL_MILE, 'nmi', ['225° 20.6 m/s', '270° 4.1 m/s', '200° 54.0 m/s']))
   expect((await saved(app)).at(-1)).toMatchObject({ units: { speed: 'm/s', distance: 'nmi' } })
 
   // A typed movement is typed in the unit of speeds, which stands behind its box.

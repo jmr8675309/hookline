@@ -4,6 +4,9 @@ import { stormRelative } from '../src/core/products/derive'
 import type { Movement } from '../src/core/level3/storms'
 import type { MomentSweep } from '../src/core/types'
 
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 mile = 1609.344 m. A knot is a nautical mile, 1852 m, per hour.
+const M_PER_MILE = 1609.344
+
 /** Three storms that move alike, and one that turns right of them and is slower: the one an expert looks at. */
 const LEFT: Movement = { fromDeg: 225, knots: 40 }
 const RIGHT: Movement = { fromDeg: 260, knots: 25 }
@@ -187,9 +190,8 @@ describe('a typed movement', () => {
 
   it('reads the speed in the unit it was typed in', () => {
     const ms = (read: ReturnType<typeof readTyped>) => (read as { ms: number }).ms
-    // Exact by definition, NIST SP 811 appendix B.8: a mile is 1609.344 m and a nautical mile 1852 m.
     expect(ms(readTyped('225', '40', 'kt'))).toBe(motionOf({ fromDeg: 225, knots: 40 }).ms)
-    expect(ms(readTyped('225', '40', 'mph'))).toBeCloseTo((40 * 1609.344) / 3600, 12)
+    expect(ms(readTyped('225', '40', 'mph'))).toBeCloseTo((40 * M_PER_MILE) / 3600, 12)
     expect(ms(readTyped('225', '17.5', 'm/s'))).toBe(17.5)
     // The same 40 is another movement in each unit, and each is said back as it was typed.
     expect(describeTaken({ by: 'typed', motion: readTyped('180', '40', 'mph') as never }, readTyped('180', '40', 'mph') as never, null, false, 'mph')).toBe('typed by you, from 180° at 40 mph')
@@ -227,6 +229,6 @@ describe('a typed movement', () => {
     for (const text of ['', 'fast', '-1', '1e2']) expect(typedIn(text, 'kt', 'mph')).toBe(text)
     // What the box shows in the other unit is the same speed, to a tenth of that unit.
     const [typed, shown] = [readTyped('250', '35', 'kt'), readTyped('250', typedIn('35', 'kt', 'mph'), 'mph')] as { ms: number }[]
-    expect(Math.abs(typed!.ms - shown!.ms)).toBeLessThan(0.05 * (1609.344 / 3600))
+    expect(Math.abs(typed!.ms - shown!.ms)).toBeLessThan(0.05 * (M_PER_MILE / 3600))
   })
 })

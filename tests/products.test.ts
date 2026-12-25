@@ -61,7 +61,7 @@ it('remembers the first of repeated reflectivity sweeps, but not a short or part
 it('averages storm movements as arrows, also across north', () => {
   const near = averageMotion([{ fromDeg: 350, knots: 20 }, null, { fromDeg: 10, knots: 20 }])!
   expect(Math.min(near.fromDeg, 360 - near.fromDeg)).toBeLessThan(0.01)
-  expect(near.ms).toBeCloseTo(20 * Math.cos(Math.PI / 18) * 0.514444, 3)
+  expect(near.ms).toBeCloseTo(20 * Math.cos(Math.PI / 18) * (M_PER_NAUTICAL_MILE / 3600), 3)
   expect(averageMotion([null])).toBeNull()
 })
 
@@ -73,7 +73,7 @@ it('says where the storms go, in words', () => {
 
 it('says where the storms come from in degrees, in the unit of the full view', () => {
   // 35 knots, which is 18.006 m/s.
-  const motion = { fromDeg: 250, ms: (35 * 1852) / 3600 }
+  const motion = { fromDeg: 250, ms: (35 * M_PER_NAUTICAL_MILE) / 3600 }
   expect(describeMotion(motion, 'kt')).toBe('from 250° at 35 kt')
   expect(describeMotion(motion, 'mph')).toBe('from 250° at 40 mph')
   expect(describeMotion(motion, 'm/s')).toBe('from 250° at 18.0 m/s')

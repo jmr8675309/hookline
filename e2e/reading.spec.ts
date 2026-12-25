@@ -7,6 +7,10 @@ import { infoOf } from '../src/core/products/catalog'
 import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, setUnit, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
 
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 mile = 1609.344 m, 1 nautical mile = 1852 m.
+const KM_PER_MILE = 1.609344
+const KM_PER_NAUTICAL_MILE = 1.852
+
 const HOT = colorAt(PALETTES.REF, 72)
 const hot: FakeScan = { code: 210 }
 const MILD = colorAt(PALETTES.REF, 25)
@@ -31,7 +35,7 @@ test('distance, bearing and scan time are right', async () => {
   const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
   const true_ = rangeAzimuth(KTLX, { lat, lon })
   const said = place(await readout(page))
-  expect(Math.abs(said.miles - true_.rangeKm / 1.609344)).toBeLessThan(0.6)
+  expect(Math.abs(said.miles - true_.rangeKm / KM_PER_MILE)).toBeLessThan(0.6)
   expect(Math.abs(said.deg - true_.azimuthDeg)).toBeLessThan(1.5)
   // The clock on the bar is local time and says which zone that is. It is the scan's time, not the time now.
   const shown = await page.getByTestId('scan-time').innerText()
@@ -195,10 +199,10 @@ test('the full view has speeds and distances in the units that were chosen, the 
   // Nautical miles, then kilometers: the same place, in another unit.
   await choose('distance-nmi')
   await expect(readout).toContainText(' nmi at 90°')
-  expect(Math.abs(Number(/([\d.]+) nmi at /.exec(await readout.innerText())![1]) - (miles * 1.609344) / 1.852)).toBeLessThan(0.15)
+  expect(Math.abs(Number(/([\d.]+) nmi at /.exec(await readout.innerText())![1]) - (miles * KM_PER_MILE) / KM_PER_NAUTICAL_MILE)).toBeLessThan(0.15)
   await choose('distance-km')
   await expect(readout).toContainText(' km at 90°')
-  expect(Math.abs(Number(/([\d.]+) km at /.exec(await readout.innerText())![1]) - miles * 1.609344)).toBeLessThan(0.2)
+  expect(Math.abs(Number(/([\d.]+) km at /.exec(await readout.innerText())![1]) - miles * KM_PER_MILE)).toBeLessThan(0.2)
   expect((await saved(app)).at(-1)).toMatchObject({ units: { speed: 'kt', distance: 'km' } })
 
   // Meters per second are what the radar measures, so nothing stands in brackets behind them.
@@ -313,12 +317,12 @@ test('the distance is the one over the ground, at a steep angle too', async () =
   const lat = (Math.atan(Math.sinh(Math.asinh(Math.tan((KTLX.lat * Math.PI) / 180)) - (dy / world) * 2 * Math.PI)) * 180) / Math.PI
   const ground = rangeAzimuth(KTLX, { lat, lon }).rangeKm
   // Along the beam it is more than a mile longer, which the reading must not show.
-  expect((slantRangeKm(ground, 19.5, KTLX.elevM / 1000) - ground) / 1.609344).toBeGreaterThan(1.5)
-  expect(Math.abs(place(await readout(page)).miles - ground / 1.609344)).toBeLessThan(0.4)
+  expect((slantRangeKm(ground, 19.5, KTLX.elevM / 1000) - ground) / KM_PER_MILE).toBeGreaterThan(1.5)
+  expect(Math.abs(place(await readout(page)).miles - ground / KM_PER_MILE)).toBeLessThan(0.4)
   // The simple view rounds the same distance.
   await setSimple(page, true)
   await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy)
-  await expect(page.getByTestId('readout')).toHaveText(new RegExp(` ${(ground / 1.609344).toFixed(0)} mi from the radar$`))
+  await expect(page.getByTestId('readout')).toHaveText(new RegExp(` ${(ground / KM_PER_MILE).toFixed(0)} mi from the radar$`))
   await app.close()
 })
 
