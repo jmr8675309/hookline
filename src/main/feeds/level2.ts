@@ -279,8 +279,10 @@ async function saveNow(
 ): Promise<void> {
   const { clock = Date.now, maxCacheBytes = MAX_CACHE_BYTES } = options
   const savedMs = Math.round(clock())
-  const marker = Buffer.from(`${MARKER} 1 ${savedMs} ${scan.length} ${sha256(scan)} ${key}\n`, 'latin1')
-  const bytes = marker.length + scan.length
+  const scanBytes = scan.length
+  const marker = (hash: string) => Buffer.from(`${MARKER} 1 ${savedMs} ${scanBytes} ${hash} ${key}\n`, 'latin1')
+  // The checksum is as long whatever the scan holds. It is worked out only for a scan that will be saved.
+  const bytes = marker('0'.repeat(64)).length + scanBytes
   if (bytes > maxCacheBytes) return
 
   await mkdir(dir, { recursive: true })
@@ -294,10 +296,12 @@ async function saveNow(
   // Make room first, so the folder is never over the limit.
   if (!(await tidy(owned, savedMs, options, report, { path, bytes, scanMs: scanTimeMs(key) }))) return
 
+  // Its memory can also have been given away while room was made.
+  if (scan.length !== scanBytes) throw new Error('the scan is no longer held')
   // Write aside and rename, so a crash never leaves a half scan under a real name.
   const temporary = `${path}.${randomUUID()}.tmp`
   try {
-    await writeFile(temporary, Buffer.concat([marker, scan]), { flag: 'wx' })
+    await writeFile(temporary, Buffer.concat([marker(sha256(scan)), scan]), { flag: 'wx' })
     await rename(temporary, path)
   } catch (error) {
     await unlink(temporary).catch(() => {}) // The first error is the one to report.

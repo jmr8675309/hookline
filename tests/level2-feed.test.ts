@@ -293,6 +293,17 @@ describe('fetchScan', () => {
     expect(problems[0]).toMatch(/113700.*no longer held/)
   })
 
+  it('keeps nothing of a scan whose memory was given away while room was made for it', async () => {
+    const key = keyAt('113700')
+    const scan = await fetchScanNow(key, options(server().fetch))
+    await new Promise((go) => setImmediate(go)) // The save has begun, and is making its folder.
+    structuredClone(scan, { transfer: [scan.buffer as ArrayBuffer] })
+    await cacheSaved(cacheDir)
+    expect(await readdir(cacheDir)).toEqual([]) // The folder is there, so the save had begun.
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/113700.*no longer held/)
+  })
+
   it.each([
     ['cut short', (file: string) => truncate(file, 600)],
     [
