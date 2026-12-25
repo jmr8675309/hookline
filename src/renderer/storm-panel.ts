@@ -1,5 +1,5 @@
 import { SteadyTime } from '../core/steady-time'
-import { STORM_PARTS, countParts, describeHail, describeMovement, describeRotation, hasTvs, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
+import { STORM_PARTS, countParts, describeGone, hasTvs, partName, stormFacts, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
 import { make, refill } from './dom'
 
@@ -8,14 +8,12 @@ const OVER_MS = 27 * 60_000
 /** Short trouble is common and solves itself, so it is only shown in the panel. */
 const NOTICE_AFTER_MS = 45_000
 
-/** Rotation outside any storm already has a full name. */
-const nameOf = (id: string) => (id.length > 2 ? id : `Storm ${id}`)
-
 export interface StormPanelDeps {
   panel: HTMLElement
   button: HTMLButtonElement
   notice: HTMLElement
-  changed(view: StormView, shown: ReadonlySet<StormPart>, selected: string | null): void
+  /** `simple`: the map names storms in plain words, as the list does. */
+  changed(view: StormView, shown: ReadonlySet<StormPart>, selected: string | null, simple: boolean): void
   goTo(storm: Storm): void
   opened(): void
 }
@@ -29,6 +27,8 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
   /** The storm that was open when it disappeared. */
   let gone: string | null = null
   let looping = false
+  /** The simple view: plain words, and none of the radar's codes and numbers. */
+  let simple = false
   let troubleSince: number | null = null
   let drawn = ''
   let built = ''
@@ -48,10 +48,10 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
     const now = view()
     button.querySelector('b')!.textContent = status?.timeMs != null ? String(now.storms.length) : ''
     showNotice()
-    const key = JSON.stringify([now, [...shown], picked, looping])
+    const key = JSON.stringify([now, [...shown], picked, looping, simple])
     if (key !== drawn) {
       drawn = key
-      changed(looping ? { storms: [], rotations: [] } : now, shown, picked)
+      changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
     const content = JSON.stringify([key, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status)])
     if (!panel.hidden && content !== built) {
@@ -84,7 +84,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
       refill(panel, [head, describe(storm)])
     } else {
       head.append(make('h2', 'Storms'), close)
-      if (gone) head.append(make('p', `${nameOf(gone)} is not in the newest scan.`, 'storm-gone'))
+      if (gone) head.append(make('p', describeGone(gone, simple), 'storm-gone'))
       refill(panel, [head, switches(), ...notes(now), list(now)])
     }
   }
@@ -93,13 +93,13 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
     const counts = status && countParts(status)
     const box = make('div')
     box.className = 'kinds'
-    for (const { part, name } of STORM_PARTS) {
+    for (const { part } of STORM_PARTS) {
       const label = make('label')
       const input = make('input', '', `part-${part}`)
       input.type = 'checkbox'
       input.checked = shown.has(part)
       input.addEventListener('change', () => { input.checked ? shown.add(part) : shown.delete(part); update() })
-      label.append(input, make('span', name), make('b', status?.timeMs != null ? String(counts![part]) : ''))
+      label.append(input, make('span', partName(part, simple)), make('b', status?.timeMs != null ? String(counts![part]) : ''))
       box.append(label)
     }
     return box
@@ -123,10 +123,9 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
       const tvs = hasTvs(s, rotations)
       const item = make('button', '', 'storm-item')
       item.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
-      const strongest = Math.max(0, ...rotations.filter((r) => r.storm === s.id).map((r) => r.rank))
-      const extra = [tvs ? 'Tornado signature' : '', strongest ? `Rotation strength ${strongest}` : '', s.details?.hail?.chance ? `Hail ${s.details.hail.chance}%` : ''].filter(Boolean)
+      const { title, movement, extra } = stormRow(s, status!, simple)
       item.dataset['key'] = s.id
-      item.append(make('strong', s.details ? `${s.id}, ${s.details.maxDbz} dBZ` : s.id), make('span', s.alone ? 'Not part of a tracked storm' : describeMovement(s)))
+      item.append(make('strong', title), make('span', movement))
       if (extra.length > 0) item.append(make('small', extra.join(', ')))
       item.addEventListener('click', () => { pick(s); goTo(s) })
       const row = make('li')
@@ -141,13 +140,10 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
     const box = make('article', '', 'storm')
     const tvs = hasTvs(s, all)
     box.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'var(--line)')
-    box.append(make('h3', nameOf(s.id)))
-    if (tvs) box.append(make('p', 'Tornado signature (TVS): the radar sees tight rotation. This is not proof of a tornado, and tornadoes also happen without it.', 'storm-tvs'))
+    box.append(make('h3', stormName(s, status!, simple)))
+    if (tvs) box.append(make('p', tvsCaution(simple), 'storm-tvs'))
     const facts = make('ul')
-    facts.append(make('li', s.alone ? 'Not part of a storm that the radar tracks' : describeMovement(s)))
-    if (s.details) facts.append(make('li', `Strongest echo: ${s.details.maxDbz} dBZ`), make('li', `Top: ${s.details.topAtLeast ? 'at least ' : ''}${Math.round(s.details.topKft * 1000).toLocaleString('en-US')} ft`), make('li', `Water in the storm (VIL): ${s.details.vil} kg/m²`))
-    if (!s.alone) facts.append(make('li', describeHail(s, status!.detailed)))
-    facts.append(...all.filter((r) => r.storm === s.id).map((r) => make('li', describeRotation(r))))
+    facts.append(...stormFacts(s, status!, simple).map((fact) => make('li', fact)))
     box.append(facts, make('small', 'Found by the radar\'s own software, which can miss things or be wrong.'))
     return box
   }
@@ -188,6 +184,12 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened 
     setLooping(on: boolean): void {
       if (on === looping) return
       looping = on
+      update()
+    },
+    /** The list, the details and the names on the map follow the view. */
+    setSimple(on: boolean): void {
+      if (on === simple) return
+      simple = on
       update()
     },
   }

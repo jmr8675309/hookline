@@ -1,14 +1,26 @@
 import type { Rotation, Storm, StormStatus } from '../shared/api'
 
-/** What the user can show or hide. The weaker ones start hidden, or steady rain fills the map with tracks. */
+/**
+ * What the user can show or hide. The weaker ones start hidden, or steady rain fills the map with tracks.
+ * `plain` is the name in the simple view, which uses no radar terms.
+ */
 export const STORM_PARTS = [
-  { part: 'tracks', name: 'Storm tracks', on: true },
-  { part: 'weak', name: 'Weaker storms, under 45 dBZ', on: false },
-  { part: 'hail', name: 'Hail, 50% chance or more', on: true },
-  { part: 'rotation', name: 'Rotation, strength 5 or more, and TVS', on: true },
-  { part: 'weakRotation', name: 'Weaker rotation', on: false },
+  { part: 'tracks', name: 'Storm tracks', plain: 'Storms and their paths', on: true },
+  { part: 'weak', name: 'Weaker storms, under 45 dBZ', plain: 'Weaker storms', on: false },
+  { part: 'hail', name: 'Hail, 50% chance or more', plain: 'Hail, 50% chance or more', on: true },
+  { part: 'rotation', name: 'Rotation, strength 5 or more, and TVS', plain: 'Strong rotation, and possible tornado rotation', on: true },
+  { part: 'weakRotation', name: 'Weaker rotation', plain: 'Weaker rotation', on: false },
 ] as const
 export type StormPart = (typeof STORM_PARTS)[number]['part']
+
+/**
+ * The simple view's words for the radar's tornado signature (TVS). They say whose finding it is,
+ * so that it is not taken for a tornado warning or for something that Hookline worked out.
+ */
+export const PLAIN_TVS = 'Possible tornado rotation, as flagged by the radar\'s software'
+const PLAIN_ROTATION = 'Rotation seen by the radar'
+/** The same caution in both views, after their own words for the signature. */
+const NOT_PROOF = 'This is not proof of a tornado, and tornadoes also happen without it.'
 
 /** A knot and a mile per hour, both in meters per second: NIST Special Publication 811 (2008), appendix B. */
 const MPH_PER_KNOT = 1.15078
@@ -57,14 +69,83 @@ export function describeMovement(s: Storm): string {
 /** The largest hail of a storm, as the radar gave it. Often it says no more than "under half an inch", and that must not turn into a size. */
 export const hailSize = (hail: { maxInches: number; under: boolean }): string => `${hail.under ? 'under ' : ''}${hail.maxInches.toFixed(2)} in`
 
-export function describeHail(s: Storm, detailed: boolean): string {
+/** The simple view leaves out the chance of "severe" hail, a term of the radar's software that the size already covers. */
+export function describeHail(s: Storm, detailed: boolean, simple = false): string {
   const hail = s.details?.hail
   if (s.details === null) return detailed ? 'No more details, because it is one of the weakest storms here' : 'Hail: no data for this scan'
   if (!hail) return 'Hail: storm is too far away to tell'
   if (hail.chance === 0) return 'Hail: not expected'
-  return `Hail: ${hail.chance}% chance, ${hail.under ? '' : 'up to '}${hailSize(hail)}. Severe hail: ${hail.severeChance}%`
+  const size = `Hail: ${hail.chance}% chance, ${hail.under ? '' : 'up to '}${hailSize(hail)}`
+  return simple ? size : `${size}. Severe hail: ${hail.severeChance}%`
 }
 
-export function describeRotation(r: Rotation): string {
-  return `Rotation: strength ${r.rank} of 25${r.lowLevel ? ', near the ground' : ''}, up to ${Math.round(r.maxKnots * MPH_PER_KNOT)} mph, base ${r.baseUnder ? 'under ' : ''}${(r.baseKft * 1000).toLocaleString('en-US')} ft`
+/** The simple view leaves out the radar's rank from 1 to 25 and the height of the base. */
+export function describeRotation(r: Rotation, simple = false): string {
+  const [near, mph] = [r.lowLevel ? ', near the ground' : '', Math.round(r.maxKnots * MPH_PER_KNOT)]
+  if (simple) return `${PLAIN_ROTATION}${near}, spinning at up to ${mph} mph`
+  return `Rotation: strength ${r.rank} of 25${near}, up to ${mph} mph, base ${r.baseUnder ? 'under ' : ''}${(r.baseKft * 1000).toLocaleString('en-US')} ft`
+}
+
+// What the list, the details and the map say about one storm. The full view names it by the radar's
+// code and gives the radar's numbers. The simple view uses plain words, and leaves out the code,
+// dBZ, VIL and the rank of a rotation.
+
+export const partName = (part: StormPart, simple: boolean): string => STORM_PARTS.find((p) => p.part === part)![simple ? 'plain' : 'name']
+
+/** Rotation outside any storm already has a full name, and a code of two characters is a storm's. */
+const isCode = (id: string): boolean => id.length <= 2
+
+/** The heading of a storm. In the simple view, how strong it is by the same limit that hides the weaker ones. */
+export function stormName(s: Storm, status: StormStatus, simple: boolean): string {
+  if (!simple) return isCode(s.id) ? `Storm ${s.id}` : s.id
+  if (s.alone) return 'Rotation'
+  if (isWeak(s, status)) return 'Weaker storm'
+  // Without details nothing says how strong it is, unless hail or rotation does.
+  const known = s.details !== null || hasHail(s) || hasTvs(s, status.rotations) || status.rotations.some((r) => r.storm === s.id && isStrongRotation(r))
+  return known ? 'Strong storm' : 'Storm'
+}
+
+/** A storm that was open and is no longer reported. Only its name is left to go by. */
+export function describeGone(id: string, simple: boolean): string {
+  if (!simple) return `${isCode(id) ? `Storm ${id}` : id} is not in the newest scan.`
+  return `That ${isCode(id) ? 'storm' : 'rotation'} is not in the newest scan.`
+}
+
+/** One line of the list: what it is, where it is going, and what stands out about it. */
+export function stormRow(s: Storm, status: StormStatus, simple: boolean): { title: string; movement: string; extra: string[] } {
+  const tvs = hasTvs(s, status.rotations)
+  const strongest = Math.max(0, ...status.rotations.filter((r) => r.storm === s.id).map((r) => r.rank))
+  const chance = s.details?.hail?.chance ?? 0
+  const movement = s.alone ? 'Not part of a tracked storm' : describeMovement(s)
+  if (simple) {
+    // A tornado signature is rotation too, so it is named once.
+    const extra = [tvs ? PLAIN_TVS : strongest ? PLAIN_ROTATION : '', chance ? `Hail ${chance}% chance` : '']
+    return { title: stormName(s, status, true), movement, extra: extra.filter(Boolean) }
+  }
+  const extra = [tvs ? 'Tornado signature' : '', strongest ? `Rotation strength ${strongest}` : '', chance ? `Hail ${chance}%` : '']
+  return { title: s.details ? `${s.id}, ${s.details.maxDbz} dBZ` : s.id, movement, extra: extra.filter(Boolean) }
+}
+
+/** Said above the details of a storm with a tornado signature. */
+export const tvsCaution = (simple: boolean): string =>
+  `${simple ? `${PLAIN_TVS}.` : 'Tornado signature (TVS): the radar sees tight rotation.'} ${NOT_PROOF}`
+
+/** The details of one storm, a line each. */
+export function stormFacts(s: Storm, status: StormStatus, simple: boolean): string[] {
+  const facts = [s.alone ? 'Not part of a storm that the radar tracks' : describeMovement(s)]
+  if (s.details) {
+    const top = `Top: ${s.details.topAtLeast ? 'at least ' : ''}${Math.round(s.details.topKft * 1000).toLocaleString('en-US')} ft`
+    facts.push(...(simple ? [top] : [`Strongest echo: ${s.details.maxDbz} dBZ`, top, `Water in the storm (VIL): ${s.details.vil} kg/m²`]))
+  }
+  if (!s.alone) facts.push(describeHail(s, status.detailed, simple))
+  return [...facts, ...status.rotations.filter((r) => r.storm === s.id).map((r) => describeRotation(r, simple))]
+}
+
+/**
+ * What the map writes beside a storm, a line each. The radar's code for it says nothing to a
+ * newcomer, so the simple view leaves it out and keeps what matters: hail and a tornado signature.
+ */
+export function stormLabel(s: Storm, marks: { tvs: boolean; hail: boolean }, simple: boolean): string {
+  const lines = [simple ? '' : s.id, marks.tvs ? (simple ? 'Possible tornado rotation' : 'TVS') : '', marks.hail ? `Hail ${hailSize(s.details!.hail!)}` : '']
+  return lines.filter(Boolean).join('\n')
 }

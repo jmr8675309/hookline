@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapView } from 'maplibre-gl'
 import type { StormPart, StormView } from '../core/storm-view'
-import { hailSize, hasHail, hasTvs } from '../core/storm-view'
+import { hasHail, hasTvs, stormLabel } from '../core/storm-view'
 import { underNames } from './alert-layer'
 
 // The name starts with "radar", which marks our own layers. See `map.ts`.
@@ -14,8 +14,8 @@ type Feature = { type: 'Feature'; geometry: { type: 'Point'; coordinates: number
 const point = (p: { lon: number; lat: number }, properties: Record<string, unknown>): Feature =>
   ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties })
 
-/** Draws storms with their paths ahead, one mark for every 15 minutes. Safe to call at any time. */
-export function drawStorms(map: MapView, { storms, rotations }: StormView, shown: ReadonlySet<StormPart>, selected: string | null): void {
+/** Draws storms with their paths ahead, one mark for every 15 minutes. Safe to call at any time. `simple`: names in plain words, and no codes. */
+export function drawStorms(map: MapView, { storms, rotations }: StormView, shown: ReadonlySet<StormPart>, selected: string | null, simple = false): void {
   const style = map.getStyle()
   if (!style) return // Being rebuilt. This runs again when that is done.
   const features: Feature[] = rotations.map((r) => point(r, { kind: 'rotation', tvs: r.tvs }))
@@ -26,8 +26,7 @@ export function drawStorms(map: MapView, { storms, rotations }: StormView, shown
       features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [s, ...s.forecast].map((p) => [p.lon, p.lat]) }, properties: { kind: 'track' } })
     }
     features.push(...s.forecast.map((f) => point(f, { kind: 'mark' })))
-    const label = [s.id, tvs ? 'TVS' : '', hail ? `Hail ${hailSize(s.details!.hail!)}` : ''].filter(Boolean).join('\n')
-    features.push(point(s, { kind: 'storm', label, notable: tvs || hail, tvs, selected: s.id === selected }))
+    features.push(point(s, { kind: 'storm', label: stormLabel(s, { tvs, hail }, simple), notable: tvs || hail, tvs, selected: s.id === selected }))
   }
   const data = (some: Feature[]) => ({ type: 'FeatureCollection', features: some }) as Parameters<GeoJSONSource['setData']>[0]
   const [marks, names] = [data(features), data(features.filter((f) => f.properties['kind'] === 'storm'))]

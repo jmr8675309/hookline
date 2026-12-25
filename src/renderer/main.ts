@@ -227,8 +227,8 @@ async function start(): Promise<void> {
   watchSystem(map, { info: () => window.hookline.systemInfo(), notice: el('system-notice'), line: el('about-system'), opener: el('about-open') })
   const storms = createStormPanel({
     panel: el('storms'), button: el('storms-open'), notice: el('storm-notice'),
-    changed: (some, parts, selected) => {
-      redrawStorms = () => drawStorms(map, some, parts, selected)
+    changed: (some, parts, selected, simple) => {
+      redrawStorms = () => drawStorms(map, some, parts, selected, simple)
       redrawStorms()
       radar.addTo(map)
     },
@@ -450,6 +450,7 @@ async function start(): Promise<void> {
     document.body.dataset['simple'] = String(view.simple)
     showControls({ view, products, active, scan, tilt })
     showLayers(view)
+    storms.setSimple(view.simple)
     colorsPanel.refresh()
     if (scan && tilt >= 0) {
       const { site: id, tilts } = scan

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { colorOf, type Alert } from '../src/core/alerts'
+import { colorAt, PALETTES } from '../src/core/colors'
 import type { Rotation, Storm } from '../src/shared/api'
-import { countOf, KTLX, KVNX, openFake, sendStatus, sendStorms, type FakeFeed, pixelsOf } from './fake'
+import { countOf, KTLX, KVNX, openFake, sendStatus, sendStorms, setSimple, type FakeFeed, pixelsOf } from './fake'
 import { clearCache, host } from './hosts'
 import { pixelOf } from './launch'
 
@@ -18,6 +19,22 @@ const at = async (page: Page, lon: number, lat: number) => {
   return [b.x + p.x, b.y + p.y] as const
 }
 const WHITE = [255, 255, 255]
+/** The radar picture these tests draw: 32 dBZ everywhere. */
+const RAIN = colorAt(PALETTES.REF, (130 - 66) / 2)
+
+/** How much is written beside a storm on the map: the pixels just left of its mark that are not the radar picture's color. */
+async function written(app: ElectronApplication, page: Page, lon: number, lat: number): Promise<number> {
+  const [x, y] = await at(page, lon, lat)
+  // The whole window, cut afterwards. See `scanMap`.
+  const png = (await page.screenshot({ scale: 'css' })).toString('base64')
+  const cut = { x: Math.round(x) - 60, y: Math.round(y) - 18, width: 51, height: 36 }
+  return app.evaluate(({ nativeImage }, { png, cut, color }) => {
+    const b = nativeImage.createFromBuffer(Buffer.from(png, 'base64')).crop(cut).toBitmap()
+    let count = 0
+    for (let i = 0; i < b.length; i += 4) if (Math.abs(b[i + 2]! - color[0]!) > 12 || Math.abs(b[i + 1]! - color[1]!) > 12 || Math.abs(b[i]! - color[2]!) > 12) count++
+    return count
+  }, { png, cut, color: [...RAIN] })
+}
 const ROTATION = [255, 79, 216]
 const TVS = [255, 47, 47]
 
@@ -34,6 +51,76 @@ test('storms are drawn over the radar, and a click opens the details', async () 
   await expect(page.getByTestId('storm')).toContainText('strength 7 of 25')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('storms')).toBeHidden()
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the simple view speaks of storms in plain words, in the list, in the details and on the map', async () => {
+  const { app, page, errors } = await open()
+  const hail = { chance: 80, severeChance: 30, maxInches: 1.25, under: false }
+  // Each where the map has no name of its own, which a storm's code would give way to.
+  const plain = [storm('A1', -98.87, 36.05, 52), storm('B2', -96.29, 34.48, 60), storm('C3', -95.74, 35.69, 48)]
+  const [panel, items, one] = [page.getByTestId('storms'), page.getByTestId('storm-item'), page.getByTestId('storm')]
+  // Radar terms that the simple view must not use, and the radar's codes for storms.
+  const terms = /dBZ|VIL|TVS|kg\/m|strength|of 25|\b[A-Z]\d\b|[Ss]evere/
+  await sendStorms(app, { site: 'KTLX', storms: plain })
+  await expect(page.getByTestId('storms-open')).toHaveText('Storms 3')
+  // Each storm has its code beside it on the map. The simple view leaves the codes out.
+  const beside = () => Promise.all(plain.map((s) => written(app, page, s.lon, s.lat)))
+  await expect.poll(async () => Math.min(...(await beside()))).toBeGreaterThan(40)
+  await page.waitForTimeout(600)
+  const coded = await beside()
+  await setSimple(page, true)
+  await expect.poll(async () => Math.max(...(await beside()).map((n, i) => n - coded[i]!))).toBeLessThan(-40)
+  await page.waitForTimeout(600)
+  const bare = await beside()
+  // Hail size and a tornado signature stay on the map, in plain words. The third storm has neither, and stays bare.
+  const marked = [{ ...plain[0]!, details: { ...plain[0]!.details!, hail, vil: 45 } }, { ...plain[1]!, details: { ...plain[1]!.details!, tvs: true } }, plain[2]!]
+  const turning = [{ ...spin('A1', -98.87, 36.05, 7), lowLevel: true }]
+  await sendStorms(app, { site: 'KTLX', storms: marked })
+  await expect.poll(async () => Math.min(...(await beside()).slice(0, 2).map((n, i) => n - bare[i]!))).toBeGreaterThan(80)
+  const named = await beside()
+  console.log(`pixels written beside three storms: with codes ${coded}, without ${bare}, with hail and a tornado signature named ${named}`)
+  expect(Math.abs(named[2]! - bare[2]!)).toBeLessThan(10)
+  await sendStorms(app, { site: 'KTLX', storms: marked, rotations: turning })
+
+  await page.getByTestId('storms-open').click()
+  await expect(panel.locator('.kinds label span')).toHaveText(['Storms and their paths', 'Weaker storms', 'Hail, 50% chance or more', 'Strong rotation, and possible tornado rotation', 'Weaker rotation'])
+  await expect(items.locator('strong')).toHaveText(['Strong storm', 'Strong storm', 'Strong storm'])
+  await expect(items.nth(0).locator('small')).toHaveText('Possible tornado rotation, as flagged by the radar\'s software')
+  await expect(items.nth(1).locator('small')).toHaveText('Rotation seen by the radar, Hail 80% chance')
+  await expect(items.nth(1).locator('span')).toHaveText('Moving northeast at 46 mph')
+  expect(await panel.innerText()).not.toMatch(terms)
+  await items.nth(1).click()
+  await expect(one.locator('h3')).toHaveText('Strong storm')
+  await expect(one.locator('li')).toHaveText(['Moving northeast at 46 mph', 'Top: 30,000 ft', 'Hail: 80% chance, up to 1.25 in', 'Rotation seen by the radar, near the ground, spinning at up to 46 mph'])
+  await expect(one.locator('small')).toHaveText('Found by the radar\'s own software, which can miss things or be wrong.')
+  expect(await panel.innerText()).not.toMatch(terms)
+  await page.getByTestId('storms-back').click()
+  await items.nth(0).click()
+  await expect(page.getByTestId('storm-tvs')).toHaveText('Possible tornado rotation, as flagged by the radar\'s software. This is not proof of a tornado, and tornadoes also happen without it.')
+  expect(await panel.innerText()).not.toMatch(terms)
+  // A storm that is gone is not called by its code either.
+  await sendStorms(app, { site: 'KTLX', storms: marked.slice(0, 1), rotations: [] })
+  await expect(page.getByTestId('storm-gone')).toHaveText('That storm is not in the newest scan.')
+
+  // The full view is as it was, without closing the panel.
+  await sendStorms(app, { site: 'KTLX', storms: marked, rotations: turning })
+  await setSimple(page, false)
+  await expect(panel.locator('.kinds label span')).toHaveText(['Storm tracks', 'Weaker storms, under 45 dBZ', 'Hail, 50% chance or more', 'Rotation, strength 5 or more, and TVS', 'Weaker rotation'])
+  await expect(items.locator('strong')).toHaveText(['B2, 60 dBZ', 'A1, 52 dBZ', 'C3, 48 dBZ'])
+  await expect(items.nth(0).locator('small')).toHaveText('Tornado signature')
+  await expect(items.nth(1).locator('small')).toHaveText('Rotation strength 7, Hail 80%')
+  await items.nth(1).click()
+  await expect(one.locator('h3')).toHaveText('Storm A1')
+  await expect(one.locator('li')).toHaveText([
+    'Moving northeast at 46 mph', 'Strongest echo: 52 dBZ', 'Top: 30,000 ft', 'Water in the storm (VIL): 45 kg/m²',
+    'Hail: 80% chance, up to 1.25 in. Severe hail: 30%', 'Rotation: strength 7 of 25, near the ground, up to 46 mph, base 5,000 ft',
+  ])
+  // The view can change while a storm is open.
+  await setSimple(page, true)
+  await expect(one.locator('h3')).toHaveText('Strong storm')
+  await expect(one).not.toContainText('dBZ')
   expect(errors).toEqual([])
   await app.close()
 })
