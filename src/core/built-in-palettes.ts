@@ -111,6 +111,9 @@ const SIDES_NOTE = 'Blue on one side of zero and orange on the other, colors tha
 /** Miles per hour, which the legend of wind counts in, as the meters per second that palettes hold. */
 const mph = slotInfo('velocity').units.find((u) => u.name === 'mph')!.toNative
 
+/** The sizes at which the simple view's names for hail begin, in millimeters: 6.35, 19.05, 25.4, 44.45 and 69.85. */
+const [PEA, PENNY, QUARTER, GOLF_BALL, BASEBALL] = slotInfo('hail').steps!.slice(1).map((s) => s.from) as [number, number, number, number, number]
+
 /** Rain totals and rain rate differ only in their unit. */
 const rainSets = (usual: Palette): BuiltIn[] => [
   first(usual),
@@ -225,8 +228,9 @@ export const BUILT_IN: Record<Slot, readonly BuiltIn[]> = {
   rain: rainSets(PALETTES.RAIN1),
   hail: [
     first(PALETTES.MESH),
-    // Each family of color begins at a size that the simple view names: pea 6 mm, penny 19, quarter 25, golf ball 44, baseball 70.
-    traditional(TRADITIONAL_NOTE, like(PALETTES.MESH, stopsOf(TRADITIONAL, [3, 4.5, 6, 19, 25, 32, 44, 70, 102]))),
+    // Green, yellow, orange, magenta and pale violet each begin at a size that the simple view names, taken from its
+    // steps so that color and name change at the same value. Where red begins, 32 mm, is Hookline's own choice.
+    traditional(TRADITIONAL_NOTE, like(PALETTES.MESH, stopsOf(TRADITIONAL, [3, 4.5, PEA, PENNY, QUARTER, 32, GOLF_BALL, BASEBALL, 102]))),
     // The legend's quarter, half and whole inches, in millimeters.
     contrast(CONTRAST_NOTE, like(PALETTES.MESH, stopsOf(CONTRAST_9, [3, 6.35, 12.7, 19.05, 25.4, 38.1, 50.8, 76.2, 102]))),
     colorblind(RISING_NOTE, like(PALETTES.MESH, stopsOf(RISING, [3, 6, 13, 19, 25, 38, 51, 76, 102]))),

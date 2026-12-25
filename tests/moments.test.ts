@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, describeLimit, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
+import { BUILT_IN } from '../src/core/built-in-palettes'
 import { buildLookup, colorAt, PALETTES } from '../src/core/colors'
+import { distance, lab } from '../src/core/contrast'
 import { bandsOf, slotInfo } from '../src/core/palettes'
 import type { Product } from '../src/core/types'
 
@@ -162,6 +164,25 @@ describe('hail sizes', () => {
     expect(say('MESHMAX', 44.45)).toBe('about 1.8 in hail (44 mm)')
     expect(say('MESH', 50)).toBe('about 2.0 in hail (50 mm)')
     for (const product of ['MESH', 'MESHMAX'] as const) expect(say(product, 31.7)).not.toMatch(/\d\.\d\d/)
+  })
+  it('the Traditional colors change family exactly where the name changes', () => {
+    const { palette } = BUILT_IN.hail.find((b) => b.id === 'traditional')!
+    const apart = (a: number, b: number) => distance(lab(colorAt(palette, a)), lab(colorAt(palette, b)))
+    for (const [name, inches] of SIZES) {
+      const size = inch.toNative(inches)
+      // A point of the palette lies on the size itself, and the color jumps there instead of blending across it.
+      expect(palette.stops.map(([v]) => v), name).toContain(size)
+      expect(apart(size - 0.01, size), `${name}: the color just under ${size} mm and the one on it`).toBeGreaterThan(25)
+      expect(simply('MESH', size - 0.01), name).not.toBe(simply('MESH', size))
+    }
+    // From one jump of color to the next the name stays the same, so no family carries two names.
+    const jumps = palette.stops.map(([v]) => v).filter((v) => apart(v - 0.01, v) > 25)
+    expect(jumps.length).toBeGreaterThanOrEqual(SIZES.length)
+    jumps.slice(0, -1).forEach((from, i) => {
+      const to = jumps[i + 1]!
+      const names = new Set(Array.from({ length: 200 }, (_, n) => simply('MESH', from + ((to - from) * n) / 200)))
+      expect([...names], `from ${from} mm to ${to} mm`).toHaveLength(1)
+    })
   })
   it('where the simple view names a size, the full view gives no smaller number', () => {
     for (const [name, inches] of SIZES) {
