@@ -52,6 +52,26 @@ export function chosenMotion(choice: MotionChoice, scan: ScanMotion | null): Mot
   return choice.by === 'storm' ? ofStorm(scan, choice.id) : scan
 }
 
+/**
+ * Whether a chosen storm is still the same storm in an older scan. A code is a letter and a digit,
+ * so there are only 260, and the radar gives one that is free again to a new storm. A storm that
+ * it cannot match to one of the scan before is new and has no movement yet (Johnson and others
+ * 1998, "The Storm Cell Identification and Tracking Algorithm", Weather and Forecasting 13,
+ * pages 263 to 276; the radar's tracks give it none then, see `TrackRow`). So the code must have
+ * a movement in every scan between: one without it means that the code may have named another
+ * storm before. This rule is Hookline's own.
+ *
+ * `newestFirst`: the scans after the older one, from the newest back. False when the storm cannot
+ * be followed through them, and undefined while a scan that could still break the row is not known.
+ */
+export function followedBack(id: string, newestFirst: readonly (ScanMotion | null | undefined)[]): boolean | undefined {
+  for (const scan of newestFirst) {
+    if (scan === undefined) return undefined
+    if (!scan || !ofStorm(scan, id)) return false
+  }
+  return true
+}
+
 /** How many storms an average is made of. Null when the scan does not say. */
 const stormCount = (scan: ScanMotion | null): number | null => (scan?.storms ? Object.keys(scan.storms).length : null)
 const storms = (n: number | null): string => (n === null ? 'all storms' : n === 1 ? '1 storm' : `${n} storms`)
@@ -90,6 +110,15 @@ export function describeChoice(choice: MotionChoice, now: ScanMotion | null, { n
 export function describeNone(choice: MotionChoice, simple: boolean, newest: boolean): string {
   const storm = choice.by === 'storm' ? stormWords(choice.id, simple) : 'the storms'
   return `The radar ${newest ? 'gives' : 'gave'} no movement for ${storm} ${newest ? 'right now' : 'at this scan'}, so this picture cannot be made. Under Storms you can take out the average instead.`
+}
+
+/**
+ * Said on a map in place of the picture, when the chosen storm cannot be followed back to its scan.
+ * The code may have a movement there, but nothing says that it was this storm's.
+ */
+export function describeLost(choice: MotionChoice, simple: boolean): string {
+  const storm = choice.by === 'storm' ? stormWords(choice.id, simple) : 'the storms'
+  return `The radar did not track ${storm} all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.`
 }
 
 /**

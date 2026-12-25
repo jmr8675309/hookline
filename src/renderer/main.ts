@@ -8,7 +8,7 @@ import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
 import { describeLimit, describeReading, describeSimply, infoOf, MAKERS } from '../core/products/catalog'
 import { stormRelative } from '../core/products/derive'
-import { AVERAGE, chosenMotion, describeNone, describeTaken, scanMotion, type Motion, type MotionChoice, type ScanMotion } from '../core/products/motion'
+import { AVERAGE, chosenMotion, describeLost, describeNone, describeTaken, followedBack, scanMotion, type Motion, type MotionChoice, type ScanMotion } from '../core/products/motion'
 import { sampleGrid, sampleSweep } from '../core/sample'
 import { sampleSatellite } from '../core/fixed-grid'
 import { BANDS, describeSatellite } from '../core/satellite-colors'
@@ -342,7 +342,8 @@ async function start(): Promise<void> {
   const pastMotions = new PastMotions<ScanMotion>({
     ask: (scanId) => window.hookline.getMotion(scanId),
     changed: (scanId) => {
-      if (scanId === player.at) drawAll()
+      // A chosen storm is followed back through the scans in between, so any of them can be what the scan on screen waits for.
+      if (scanId === player.at || taking.by === 'storm') drawAll()
       showLoop()
     },
   })
@@ -620,6 +621,13 @@ async function start(): Promise<void> {
       used = chosenMotion(taking, found)
       // The chosen storm has none in this scan. No other movement stands in for it.
       if (!used) return blank(i, describeNone(taking, view.simple, scanId === newestId))
+      // Nor does the movement of an earlier storm with the same code.
+      const same = taking.by !== 'storm' || scanId === newestId || followedBack(taking.id, scansSince(scanId).map((id) => pastMotions.of(id)))
+      if (same === false) return blank(i, describeLost(taking, view.simple))
+      if (same === undefined) {
+        if (scansSince(scanId).some((id) => pastMotions.failed(id))) return blank(i, 'Could not load the movement of the storms. Trying again.')
+        return makeWay(i)
+      }
     }
     // A movement that has not changed keeps its picture.
     if (used && old?.motion && old.motion.fromDeg === used.fromDeg && old.motion.ms === used.ms) used = old.motion
@@ -648,6 +656,12 @@ async function start(): Promise<void> {
       mark(i, label)
       if (i === active) document.body.dataset['drawMs'] = (performance.now() - choseMs).toFixed(1)
     })
+  }
+
+  /** The past scans after this one, newest first. A chosen storm is followed back through them. */
+  function scansSince(scanId: string): string[] {
+    const past = player.frames.filter((f) => !f.live && f.id !== newestId).map((f) => f.id)
+    return past.includes(scanId) ? past.slice(past.indexOf(scanId) + 1).reverse() : []
   }
 
   function mark(i: number, label: string): void {

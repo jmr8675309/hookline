@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AVERAGE, averageMotion, chosenMotion, describeChoice, describeNone, describeTaken, isOver, MAX_TYPED_KNOTS, maxTyped, motionOf, readTyped, scanMotion, typedIn, type MotionChoice } from '../src/core/products/motion'
+import { AVERAGE, averageMotion, chosenMotion, describeChoice, describeLost, describeNone, describeTaken, followedBack, isOver, MAX_TYPED_KNOTS, maxTyped, motionOf, readTyped, scanMotion, typedIn, type MotionChoice } from '../src/core/products/motion'
 import { stormRelative } from '../src/core/products/derive'
 import type { Movement } from '../src/core/level3/storms'
 import type { MomentSweep } from '../src/core/types'
@@ -116,6 +116,38 @@ describe('what is said about it', () => {
   it('says on the map that the chosen storm has no movement in a scan, and where to go back', () => {
     expect(describeNone(storm('R9'), false, false)).toBe('The radar gave no movement for storm R9 at this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
     expect(describeNone(storm('R9'), false, true)).toContain('gives no movement for storm R9 right now')
+  })
+})
+
+describe('a chosen storm in older scans', () => {
+  // The radar has a letter and a digit for a storm, and gives a code that is free again to a new storm.
+  const having = (...ids: string[]) => scanMotion(ids.map(() => LEFT), ids)!
+
+  it('is the same storm only as far back as its code has a movement in every scan', () => {
+    // Newest first. The storm that is A1 now was new in the fourth scan, where the radar gave it no movement yet. Before that, A1 was another storm.
+    const back = [having('A1', 'B2'), having('A1', 'B2'), having('A1'), having('B2'), having('A1', 'B2'), having('A1')]
+    for (const scans of [0, 1, 2, 3]) expect(followedBack('A1', back.slice(0, scans)), String(scans)).toBe(true)
+    for (const scans of [4, 5, 6]) expect(followedBack('A1', back.slice(0, scans)), String(scans)).toBe(false)
+    expect(followedBack('B2', back.slice(0, 2))).toBe(true)
+    expect(followedBack('B2', back)).toBe(false)
+    expect(followedBack('toString', back.slice(0, 1))).toBe(false)
+  })
+
+  it('does not follow a storm through a scan in which the radar gave no movement at all', () => {
+    expect(followedBack('A1', [having('A1'), null, having('A1')])).toBe(false)
+    // A feed that names no storms cannot say whose code it was.
+    expect(followedBack('A1', [having('A1'), { fromDeg: 270, ms: 10 } as unknown as typeof scan])).toBe(false)
+  })
+
+  it('does not say either way while a scan in between is not known yet, unless a newer one already shows the gap', () => {
+    expect(followedBack('A1', [having('A1'), undefined, having('A1')])).toBeUndefined()
+    expect(followedBack('A1', [having('A1'), undefined, having('B2')])).toBeUndefined()
+    expect(followedBack('A1', [having('B2'), undefined, having('A1')])).toBe(false)
+  })
+
+  it('says on the map that the storm was not tracked that far back, and where to go back to the average', () => {
+    expect(describeLost(storm('R9'), false)).toBe('The radar did not track storm R9 all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+    expect(describeLost(storm('R9'), true)).toBe('The radar did not track the storm you chose all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
   })
 })
 

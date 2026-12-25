@@ -415,6 +415,78 @@ test('on a past scan, a picture made with a typed movement does not stay under a
   await app.close()
 })
 
+test('a chosen storm is followed back only as far as the radar tracked it, since its code can have been another storm\'s before', async () => {
+  // Oldest first. The storm that is A1 now was new 20 minutes ago, when the radar gave it no movement yet. Before that, another storm had the code. B2 was there all along.
+  const [a1, b2] = [{ fromDeg: 180, ms: 5 }, { fromDeg: 270, ms: 15 }]
+  const motions = {
+    'past-40': { fromDeg: 90, ms: 20, storms: { A1: { fromDeg: 90, ms: 20 }, B2: b2 } },
+    'past-30': { fromDeg: 90, ms: 20, storms: { A1: { fromDeg: 90, ms: 20 }, B2: b2 } },
+    'past-20': { fromDeg: 270, ms: 15, storms: { B2: b2 } },
+    'past-10': { fromDeg: 240, ms: 10, storms: { A1: a1, B2: b2 } },
+  } as unknown as FakeFeed['motions']
+  const past = [40, 30, 20, 10, 1].map((minutesOld) => ({ minutesOld, code: 130 }))
+  const { app, page } = await open({ past, motions, answers: { CLEAN: { code: 23_500, scale: 100, offset: 22_500 } } })
+  await sendStorms(app, { site: 'KTLX', storms: [storm('A1', -98.2, 34.6, 52, { movement: { fromDeg: 180, knots: 40 } }), storm('B2', -97, 34.5, 50, { movement: { fromDeg: 270, knots: 20 } })] })
+  const [heading, message] = [page.getByTestId('heading-0'), page.getByTestId('message-0')]
+  const useOf = (id: string) => page.locator(`[data-testid="storm-use"][data-key="${id}"]`)
+  const lost = 'The radar did not track storm A1 all the way back to this scan, so this picture cannot be made. Under Storms you can take out the average instead.'
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  await page.getByTestId('storms-open').click()
+  await useOf('A1').click()
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 46 mph')
+  // Its own movement of that time, as long as the radar had it.
+  await page.keyboard.press(',')
+  await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 11 mph')
+  await page.keyboard.press(',')
+  await expect(message).toHaveText('The radar gave no movement for storm A1 at this scan, so this picture cannot be made. Under Storms you can take out the average instead.')
+  // Further back the code has a movement again, from the east at 45 mph. Nothing says that it is this storm's, so it is not taken out under its name.
+  for (const scan of [2, 1]) {
+    await page.keyboard.press(',')
+    await expect(page.getByTestId('loop-track')).toHaveAttribute('aria-valuenow', String(scan)) // Of five: 30 and 40 minutes old.
+    await expect(message).toHaveText(lost)
+    await expect(heading).not.toContainText('taken out')
+  }
+  // A storm that the radar tracked through every scan keeps its picture all the way back.
+  await useOf('B2').click()
+  await page.locator('body[data-drawn="past-40|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('storm movement taken out: storm B2, from 270° at 34 mph')
+  // And the average is one click away, as the sentence says.
+  await useOf('A1').click()
+  await expect(message).toHaveText(lost)
+  await page.getByTestId('movement-average').click()
+  await page.locator('body[data-drawn="past-40|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('storm movement taken out: from 90° at 45 mph, average of 2 storms')
+  await app.close()
+})
+
+test('a chosen storm waits for the scans in between before an older scan is drawn under its name', async () => {
+  // The scan in between cannot be loaded at first, so nothing says yet whether A1 was the same storm before it.
+  const a1 = { fromDeg: 180, ms: 5 }
+  const motions = { 'past-20': { ...a1, storms: { A1: a1 } }, 'past-10': 'fails' } as unknown as FakeFeed['motions']
+  const past = [20, 10, 1].map((minutesOld) => ({ minutesOld, code: 130 }))
+  const { app, page } = await open({ past, motions, answers: { CLEAN: { code: 23_500, scale: 100, offset: 22_500 } } })
+  await sendStorms(app, { site: 'KTLX', storms: [storm('A1', -98.2, 34.6, 52, { movement: { fromDeg: 180, knots: 40 } })] })
+  const [heading, message] = [page.getByTestId('heading-0'), page.getByTestId('message-0')]
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  await page.getByTestId('storms-open').click()
+  await page.getByTestId('storm-use').click()
+  await expect(heading).toContainText('storm A1')
+  await page.keyboard.press(',')
+  await expect(message).toHaveText('Could not load the movement of the storms. Trying again.')
+  await page.keyboard.press(',')
+  await expect(page.getByTestId('loop-track')).toHaveAttribute('aria-valuenow', '1') // The oldest of three.
+  await expect(message).toHaveText('Could not load the movement of the storms. Trying again.')
+  await expect(heading).not.toContainText('taken out')
+  // The next try brings it, and the older scan is drawn without anything else being pressed.
+  await app.evaluate(() => { (globalThis as any).feed.motions['past-10'] = { fromDeg: 180, ms: 5, storms: { A1: { fromDeg: 180, ms: 5 } } } })
+  await page.locator('body[data-drawn="past-20|SRV|loop"]').waitFor({ timeout: 15_000 })
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 11 mph')
+  await app.close()
+})
+
 test('in the full view the storms can be shown as a table, sorted by any column, and a row opens its storm', async () => {
   const { app, page, errors } = await open()
   const details = { tvs: false, vil: 5, topKft: 30 }
