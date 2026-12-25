@@ -5,6 +5,9 @@ import { CLASH, clashes, distance, lab } from '../src/core/contrast'
 import { SLOTS, SLOT_OF, bandsOf, nativeTicks, productsOf, shareOf, slotIn, slotInfo, stepAt, tidy, valueAtShare, type Slot } from '../src/core/palettes'
 import { PRODUCTS } from '../src/core/products/catalog'
 
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8. 1 mile = 1609.344 m.
+const M_PER_MILE = 1609.344
+
 describe('what can be colored', () => {
   it('every product has a slot, and every slot of radar pictures has a product', () => {
     for (const product of PRODUCTS) expect(SLOTS.some((s) => s.slot === SLOT_OF[product]), product).toBe(true)
@@ -38,7 +41,8 @@ describe('what can be colored', () => {
       for (const unit of ['m/s', 'kt']) {
         const other = slotIn(usual, unit)
         expect(other.units[other.shown]!.name, `${slot} ${unit}`).toBe(unit)
-        expect({ ...other, shown: usual.shown, ticks: usual.ticks }, `${slot} ${unit}`).toEqual(usual) // Nothing else is changed.
+        // Nothing else is changed, but the names of the steps of wind: see the test of those below.
+        expect({ ...other, shown: usual.shown, ticks: usual.ticks, steps: usual.steps }, `${slot} ${unit}`).toEqual(usual)
         // Round values, evenly spaced, with zero among them.
         const step = other.ticks[1]! - other.ticks[0]!
         expect(step % (unit === 'kt' ? 10 : 5), `${slot} ${unit}`).toBe(0)
@@ -179,6 +183,46 @@ describe('what can be colored', () => {
     expect(bandsOf(slotInfo('reflectivity'))[1]).toEqual({ from: 20, to: 35, name: 'Light rain or snow' })
     expect(stepAt(slotInfo('reflectivity').steps!, 44.9).short).toBe('Steady')
     expect(stepAt(slotInfo('reflectivity').steps!, -30).short).toBe('Very weak')
+  })
+
+  it('names the rows of wind and spectrum width in the unit they are shown in, at the same limits', () => {
+    const rows = (slot: Slot, unit: string) => bandsOf(slotIn(slotInfo(slot), unit))
+    const names = (slot: Slot, unit: string) => rows(slot, unit).map((b) => b.name)
+    // Spectrum width has no named steps: its rows are the stretches between the values of the bar on the map.
+    expect(names('width', 'mph')).toEqual(['0 to 10 mph', '10 to 20 mph', '20 to 30 mph', '30 to 40 mph', '40 to 50 mph', '50 to 60 mph'])
+    expect(names('width', 'kt')).toEqual(['0 to 10 kt', '10 to 20 kt', '20 to 30 kt', '30 to 40 kt', '40 to 50 kt', '50 to 60 kt'])
+    expect(names('width', 'm/s')).toEqual(['0 to 5 m/s', '5 to 10 m/s', '10 to 15 m/s', '15 to 20 m/s', '20 to 25 m/s', '25 to 30 m/s'])
+    // The steps of wind are at 30 and 60 mph in every unit: 26.07 and 52.14 knots, 13.41 and 26.82 m/s.
+    // They are written as speeds are everywhere: whole miles per hour and knots, a tenth of a meter per second.
+    const sides = (slow: string, mid: string, fast: string) => [
+      `${fast} toward the radar`, `${mid} toward the radar`, `${slow} toward the radar`, `${slow} away from the radar`, `${mid} away from the radar`, `${fast} away from the radar`,
+    ]
+    expect(names('velocity', 'mph')).toEqual(sides('Up to 30 mph', '30 to 60 mph', 'Over 60 mph'))
+    expect(names('velocity', 'kt')).toEqual(sides('Up to 26 kt', '26 to 52 kt', 'Over 52 kt'))
+    expect(names('velocity', 'm/s')).toEqual(sides('Up to 13.4 m/s', '13.4 to 26.8 m/s', 'Over 26.8 m/s'))
+    expect(slotIn(slotInfo('velocity'), 'kt').steps!.map((s) => s.short)).toEqual(['52+', '26 to 52', 'to 26', 'to 26', '26 to 52', '52+'])
+    for (const slot of ['velocity', 'width'] as const) for (const unit of ['kt', 'm/s']) {
+      for (const name of names(slot, unit)) {
+        expect(name, `${slot} ${unit}`).not.toContain('mph')
+        expect(name, `${slot} ${unit}`).toContain(` ${unit}`)
+      }
+      // Without gaps, from one end of that unit's bar to the other.
+      const [bands, ticks] = [rows(slot, unit), nativeTicks(slotIn(slotInfo(slot), unit))]
+      expect([bands[0]!.from, bands.at(-1)!.to], `${slot} ${unit}`).toEqual([ticks[0], ticks.at(-1)])
+      for (let i = 1; i < bands.length; i++) expect(bands[i]!.from, `${slot} ${unit} ${i}`).toBe(bands[i - 1]!.to)
+      expect(new Set(bands.map((b) => b.name)).size).toBe(bands.length)
+    }
+    // Only the names differ. The steps start at the very same values, which palettes hold in meters per second.
+    const usual = slotInfo('velocity').steps!.map((s) => s.from)
+    expect(usual.slice(1).map((ms) => (ms * 3600) / M_PER_MILE)).toEqual([-60, -30, 0, 30, 60].map((mph) => expect.closeTo(mph, 9)))
+    for (const unit of ['kt', 'm/s']) {
+      expect(slotIn(slotInfo('velocity'), unit).steps!.map((s) => s.from), unit).toEqual(usual)
+      expect(rows('velocity', unit).slice(1).map((b) => b.from), unit).toEqual(usual.slice(1))
+      expect(rows('velocity', unit).map((b) => b.open), unit).toEqual(['below', undefined, undefined, undefined, undefined, 'above'])
+    }
+    // The simple view's names, and the slot itself, are as they were.
+    expect(bandsOf(slotInfo('velocity')).map((b) => b.name)).toEqual(sides('Up to 30 mph', '30 to 60 mph', 'Over 60 mph'))
+    expect(slotInfo('velocity').steps!.map((s) => s.short)).toEqual(['60+', '30 to 60', 'to 30', 'to 30', '30 to 60', '60+'])
   })
 
   it('writes numbers as short as they can be', () => {

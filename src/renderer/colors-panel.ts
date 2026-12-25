@@ -492,25 +492,44 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
   /**
    * Plain names, each with its color: all that the simple view offers, and all there is for
    * kinds. `reset`: nothing comes after this piece, so the button to reset the slot is here.
+   * The rows are made again when `key` gives another answer.
    */
-  function namesPart(slot: Slot, called: string, rows: { row: HTMLElement; sync(palette: Palette): void }[], kinds: boolean, reset: boolean): Part {
+  function namesPart(slot: Slot, called: string, key: () => string, rows: () => { row: HTMLElement; sync(palette: Palette): void }[], kinds: boolean, reset: boolean): Part {
     const node = make('section')
     const list = make('div')
     list.className = kinds ? 'colors-names colors-kinds' : 'colors-names'
-    list.append(...rows.map((r) => r.row))
+    const listed = keyed(list, key, () => {
+      const made = rows()
+      return {
+        content: made.map((r) => r.row),
+        sync() {
+          const palette = paletteOf(store.get(), slot)
+          for (const r of made) r.sync(palette)
+        },
+      }
+    })
     node.append(make('h4', 'Colors by name'), make('p', 'Click a color to change it.'), list)
     if (reset) node.append(field(resetButton(slot, called)))
-    return {
-      node,
-      update() {
-        const palette = paletteOf(store.get(), slot)
-        for (const r of rows) r.sync(palette)
-      },
-    }
+    return { node, update: () => listed.update() }
   }
 
-  function stepsPart(slot: Slot, called: string, reset: boolean): Part {
-    const rows = bandsOf(slotInfo(slot)).map((stretch, i) => {
+  /**
+   * The simple view names its rows in miles per hour, as everything else there. The full view
+   * names those of wind in the unit that speeds are given in on the map, like the color bar
+   * there, and makes them again when that unit changes. In the simple view nothing comes
+   * after this piece, so it has the button to reset the slot.
+   */
+  function stepsPart(slot: Slot, called: string, simple: boolean): Part {
+    const shown = () => (simple ? slotInfo(slot) : slotIn(slotInfo(slot), deps.look().unit ?? ''))
+    const unitName = () => {
+      const info = shown()
+      return info.units[info.shown]!.name
+    }
+    return namesPart(slot, called, unitName, () => stepRows(slot, shown()), false, simple)
+  }
+
+  function stepRows(slot: Slot, info: SlotInfo): { row: HTMLElement; sync(palette: Palette): void }[] {
+    return bandsOf(info).map((stretch, i) => {
       const canvas = stripCanvas(48)
       const well = colorWell(`step-color-${i}`, `Color of ${stretch.name}`, (hex) => {
         const before = paletteOf(store.get(), slot)
@@ -527,11 +546,10 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
       }
       return { row, sync }
     })
-    return namesPart(slot, called, rows, false, reset)
   }
 
   function kindsPart(slot: Slot, called: string, names: Readonly<Record<number, string>>): Part {
-    const rows = Object.keys(names).map(Number).sort((a, b) => a - b).map((kind) => {
+    const rows = () => Object.keys(names).map(Number).sort((a, b) => a - b).map((kind) => {
       const well = colorWell(`kind-color-${kind}`, `Color of ${names[kind]}`, (hex) => {
         alter(slot, (p) => withKind(p, kind, hex), `kind-${slot}-${kind}`)
       })
@@ -539,7 +557,7 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
       row.append(make('span', names[kind]), well)
       return { row, sync: (palette: Palette) => showColor(well, toHex(rgbaAt(palette, kind))) }
     })
-    return namesPart(slot, called, rows, true, true)
+    return namesPart(slot, called, () => '', rows, true, true)
   }
 
   /** The full view: every color point by its exact value. */

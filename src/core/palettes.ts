@@ -124,12 +124,23 @@ const HAIL_STEPS: readonly Step[] = [
   { from: hailMm(0.75), name: 'Penny-size hail possible', short: 'Penny' }, { from: hailMm(1), name: 'Quarter-size hail possible', short: 'Quarter' },
   { from: hailMm(1.75), name: 'Golf-ball-size hail possible', short: 'Golf ball' }, { from: hailMm(2.75), name: 'Baseball-size hail possible', short: 'Baseball' },
 ]
-// The limits, 30 and 60 mph, are Hookline's own choice.
-const WIND_STEPS: readonly Step[] = [
-  { from: -Infinity, name: 'Over 60 mph toward the radar', short: '60+' }, { from: -60 / MPH_PER_MS, name: '30 to 60 mph toward the radar', short: '30 to 60' },
-  { from: -30 / MPH_PER_MS, name: 'Up to 30 mph toward the radar', short: 'to 30' }, { from: 0, name: 'Up to 30 mph away from the radar', short: 'to 30' },
-  { from: 30 / MPH_PER_MS, name: '30 to 60 mph away from the radar', short: '30 to 60' }, { from: 60 / MPH_PER_MS, name: 'Over 60 mph away from the radar', short: '60+' },
-]
+// The limits, 30 and 60 mph, are Hookline's own choice. They are the same whatever unit the steps
+// are named in: only the names are written in that unit, as speeds are written everywhere (see
+// `speed` in format.ts), in whole miles per hour and knots and to a tenth of a meter per second.
+// 30 and 60 mph are 26.07 and 52.14 knots, 13.41 and 26.82 m/s (by the definitions above), so the
+// names say 26 and 52 kt, 13.4 and 26.8 m/s.
+function windSteps(unit: Unit): readonly Step[] {
+  const [low, high] = [30, 60].map((mph) => tidy(unit.fromNative(mph / MPH_PER_MS), unit.name === 'm/s' ? 1 : 0))
+  const slow = { name: `Up to ${low} ${unit.name}`, short: `to ${low}` }
+  const mid = { name: `${low} to ${high} ${unit.name}`, short: `${low} to ${high}` }
+  const fast = { name: `Over ${high} ${unit.name}`, short: `${high}+` }
+  const step = (from: number, { name, short }: { name: string; short: string }, way: string): Step => ({ from, name: `${name} ${way}`, short })
+  return [
+    step(-Infinity, fast, 'toward the radar'), step(-60 / MPH_PER_MS, mid, 'toward the radar'), step(-30 / MPH_PER_MS, slow, 'toward the radar'),
+    step(0, slow, 'away from the radar'), step(30 / MPH_PER_MS, mid, 'away from the radar'), step(60 / MPH_PER_MS, fast, 'away from the radar'),
+  ]
+}
+const WIND_STEPS = windSteps(MPH)
 const RAIN_STEPS: readonly Step[] = [
   { from: -Infinity, name: 'Under a tenth of an inch', short: 'under 0.1' }, { from: 0.1, name: 'A tenth to half an inch', short: '0.1 to 0.5' },
   { from: 0.5, name: 'Half an inch to 1 inch', short: '0.5 to 1' }, { from: 1, name: '1 to 2 inches', short: '1 to 2' },
@@ -181,9 +192,10 @@ const others = new Map<string, SlotInfo>()
 
 /**
  * A slot as it is shown in another of its units, by the name of that unit: the legend then has
- * that unit and round values of it. The slots themselves stay as they are, and so does what
- * palettes hold. The slot itself comes back when it leads with that unit already, or has no
- * values for it. The same ask always gives the same object, so a caller can tell that nothing changed.
+ * that unit and round values of it, and the steps of wind are named in it, at the limits they
+ * always have. The slots themselves stay as they are, and so does what palettes hold. The slot
+ * itself comes back when it leads with that unit already, or has no values for it. The same ask
+ * always gives the same object, so a caller can tell that nothing changed.
  */
 export function slotIn(info: SlotInfo, unit: string): SlotInfo {
   const shown = info.units.findIndex((u) => u.name === unit)
@@ -191,7 +203,7 @@ export function slotIn(info: SlotInfo, unit: string): SlotInfo {
   if (shown < 0 || shown === info.shown || !ticks) return info
   const key = `${info.slot}|${unit}`
   let other = others.get(key)
-  if (!other) others.set(key, other = { ...info, shown, ticks })
+  if (!other) others.set(key, other = { ...info, shown, ticks, ...(info.steps === WIND_STEPS ? { steps: windSteps(info.units[shown]!) } : {}) })
   return other
 }
 

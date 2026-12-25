@@ -446,6 +446,50 @@ test('the full view colors by name as well, and the simple view never shows the 
   await app.close()
 })
 
+test('the full view names the colors of wind in the unit of speeds, and the simple view in miles per hour', async () => {
+  // 20 m/s away from the radar, everywhere: 45 mph, 39 knots.
+  const { app, page, errors } = await open({ view: { products: ['CLEAN'] }, answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } } }, { waitFor: 'made-KTLX|CLEAN|0' })
+  await openColors(page)
+  const rows = page.locator('[data-testid^="step-"]:not([data-testid^="step-color"])')
+  const sides = (slow: string, mid: string, fast: string) => [
+    `${fast} toward the radar`, `${mid} toward the radar`, `${slow} toward the radar`, `${slow} away from the radar`, `${mid} away from the radar`, `${fast} away from the radar`,
+  ]
+  const inMph = sides('Up to 30 mph', '30 to 60 mph', 'Over 60 mph')
+  await expect(rows).toHaveText(inMph)
+  // Knots: the rows are named like the color bar on the map and the points below them. Their limits are still 30 and 60 mph.
+  await setUnit(page, 'speed-kt')
+  await expect(page.getByTestId('legend-unit')).toHaveText('kt')
+  await expect(rows).toHaveText(sides('Up to 26 kt', '26 to 52 kt', 'Over 52 kt'))
+  await expect(page.getByTestId('colors-unit').locator('option:checked')).toHaveText('kt')
+  // The wind on the map, 39 knots away, takes the color of its row.
+  await paint(page, 'step-color-4', '#ff00ff')
+  await expect.poll(() => countOf(app, page, PINK)).toBeGreaterThan(100_000)
+  await setUnit(page, 'speed-m/s')
+  await expect(rows).toHaveText(sides('Up to 13.4 m/s', '13.4 to 26.8 m/s', 'Over 26.8 m/s'))
+  await expect(page.getByTestId('step-color-4')).toHaveValue('#ff00ff')
+  await expect(page.getByTestId('step-color-3')).not.toHaveValue('#ff00ff')
+  // Spectrum width has the stretches between the values of its color bar.
+  await pick(page, 'SW')
+  await drawn(page, 0, 'made-KTLX|SW|0')
+  await expect(rows).toHaveText(['0 to 5 m/s', '5 to 10 m/s', '10 to 15 m/s', '15 to 20 m/s', '20 to 25 m/s', '25 to 30 m/s'])
+  await expect(page.getByTestId('legend-labels').locator('span')).toHaveText(['0', '5', '10', '15', '20', '25', '30+'])
+  await setUnit(page, 'speed-kt')
+  await expect(rows).toHaveText(['0 to 10 kt', '10 to 20 kt', '20 to 30 kt', '30 to 40 kt', '40 to 50 kt', '50 to 60 kt'])
+  await setUnit(page, 'speed-mph')
+  await expect(rows).toHaveText(['0 to 10 mph', '10 to 20 mph', '20 to 30 mph', '30 to 40 mph', '40 to 50 mph', '50 to 60 mph'])
+  // The simple view has miles per hour whatever was chosen, and the same colors.
+  await setUnit(page, 'speed-kt')
+  await pick(page, 'CLEAN')
+  await drawn(page, 0, 'made-KTLX|CLEAN|0')
+  await expect(rows).toHaveText(sides('Up to 26 kt', '26 to 52 kt', 'Over 52 kt'))
+  await setSimple(page, true)
+  await expect(page.getByTestId('colors-slot')).toHaveText('Wind')
+  await expect(rows).toHaveText(inMph)
+  await expect(page.getByTestId('step-color-4')).toHaveValue('#ff00ff')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the hint about an outline that is hard to see speaks of every map on screen', async () => {
   const { app, page, errors } = await open({ view: { panes: 2, products: ['REF', 'CLEAN'] }, answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } } })
   await drawn(page, 1, 'made-KTLX|CLEAN|0')
