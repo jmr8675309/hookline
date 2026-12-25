@@ -3,7 +3,7 @@ import { CATALOG, infoOf, SIMPLE, type ProductInfo } from '../core/products/cata
 import type { Product } from '../core/types'
 import type { ScanInfo, ViewSettings } from '../shared/api'
 import { make } from './dom'
-import { buttonFor, canShow, tiltButtons } from './tilt-choice'
+import { buttonFor, canShow, tiltButtons, tiltLabel } from './tilt-choice'
 import { PANE_COUNTS, type PaneCount } from './view'
 
 const GROUPS = ['Main', 'Storms', 'Rain and snow', 'Fine detail'] as const satisfies readonly ProductInfo['group'][]
@@ -34,7 +34,7 @@ function allow(button: HTMLButtonElement, reason: string | null): void {
 /** Simple or full, the products, how many maps, and the tilts. */
 export function createControls(deps: ControlDeps): (state: ControlState) => void {
   const part = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!
-  const [list, menu, ladder, counter] = [part('product-list'), part('product-pop'), part('tilts'), part('panes')]
+  const [list, menu, heights, ladder, counter] = [part('product-list'), part('product-pop'), part('tilts'), part('tilt-list'), part('panes')]
   const shut = (popup: HTMLElement) => popup.matches(':popover-open') && popup.hidePopover()
   let state: ControlState | null = null
   /** In the order of the keys. */
@@ -107,18 +107,19 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
       const button = make('button', step.text, `tilt-${step.tilt}`)
       const can = canShow(scan!, scan!.tilts[step.tilt]!, products)
       allow(button, can ? null : '')
-      if (!can) button.title = products.length > 1 ? 'Nothing for these maps at this tilt' : `${infoOf(products[0]!)[view.simple ? 'plain' : 'name']}: not at this tilt`
+      const at = view.simple ? 'at this height' : 'at this tilt'
+      if (!can) button.title = products.length > 1 ? `Nothing for these maps ${at}` : `${infoOf(products[0]!)[view.simple ? 'plain' : 'name']}: not ${at}`
       button.setAttribute('aria-pressed', String(i === here))
       button.addEventListener('click', () => {
         if (!can) return
-        shut(ladder)
+        shut(heights)
         deps.tilt(step.tilt)
       })
       return button
     }))
     const open = part<HTMLButtonElement>('tilt-open')
     open.hidden = steps.length === 0
-    open.firstElementChild!.textContent = steps[here] ? `Tilt ${steps[here].text}` : 'Tilt'
+    open.firstElementChild!.textContent = tiltLabel(steps[here], view.simple)
     if (focused) ladder.querySelector<HTMLElement>(`[data-testid="${focused}"]`)?.focus()
   }
 

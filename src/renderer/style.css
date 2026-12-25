@@ -137,7 +137,10 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 [data-by='hookline'] { color: var(--warn) !important; }
 #mode { display: flex; border-top: 1px solid var(--line); padding-top: 4px; }
 #mode button { width: auto; }
-#tilts:popover-open { display: flex; flex-direction: column-reverse; }
+/* One sentence on what a tilt is, then the tilts with the lowest at the bottom. */
+#tilts { width: 210px; }
+#tilts p { margin: 0 10px 6px; padding-bottom: 7px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; color: var(--dim); }
+#tilt-list { display: flex; flex-direction: column-reverse; }
 #tilts button { font-family: var(--figures); font-variant-numeric: tabular-nums; padding: 4px 14px; }
 #panes button { padding: 5px 18px; }
 #layers { width: 300px; }

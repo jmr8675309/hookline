@@ -23,6 +23,7 @@ test('the first start is simple: few products, plain words, no angles', async ()
   await expect(page.getByTestId('product-open')).toHaveText('Rain and snow')
   await expect(page.getByTestId('card-help')).toHaveText(infoOf('REF').help)
   await expect(page.locator('#tilts')).not.toContainText('°')
+  await expect(page.getByTestId('tilt-open')).toHaveText('Height: Low')
   await page.mouse.move(700, 300)
   await expect(page.getByTestId('readout')).toHaveText(/^Hail likely +\d+ mi from the radar$/)
   await page.keyboard.press('3')
@@ -139,6 +140,38 @@ test('the menu explains the product under the pointer or the keyboard, before it
   await expect(help).toHaveText(infoOf('CLEAN').helpOtherColors!)
   await page.getByTestId('product-REF').hover()
   await expect(help).toHaveText(infoOf('REF').help)
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the tilt menu says what a tilt is, and the simple view calls it height', async () => {
+  const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 2.4, moments: ['REF'] }, { elevationDeg: 6, moments: ALL }]
+  const { app, page, errors } = await open({ scans: { KTLX: { ...hot, tilts } }, view: { products: ['CLEAN'] } }, { waitFor: 'made-KTLX|CLEAN|0' })
+  const [help, button, steps] = [page.getByTestId('tilt-help'), page.getByTestId('tilt-open'), page.locator('#tilts button')]
+  for (const { simple, label, names, why } of [
+    { simple: false, label: 'Tilt 0.5°', names: ['0.5°', '2.4°', '6.0°'], why: 'Velocity: not at this tilt' },
+    { simple: true, label: 'Height: Low', names: ['Low', 'Middle', 'High'], why: 'Wind: not at this height' },
+  ]) {
+    await setSimple(page, simple)
+    await expect(button).toHaveText(label)
+    await expect(help).toBeHidden()
+    await button.click()
+    await expect(help).toBeVisible()
+    await expect(help).toHaveText('The radar scans in circles at several angles. A higher angle looks higher into the storm.')
+    await expect(steps).toHaveText(names)
+    // The sentence comes first, then the tilts with the lowest at the bottom.
+    const said = (await help.boundingBox())!
+    const tops = await Promise.all((await steps.all()).map(async (b) => (await b.boundingBox())!.y))
+    expect(Math.min(...tops)).toBeGreaterThanOrEqual(said.y + said.height)
+    expect(tops).toEqual([...tops].sort((a, b) => b - a))
+    await expect(steps.nth(1)).toHaveAttribute('title', why)
+    await page.keyboard.press('Escape')
+  }
+  await tiltTo(page, 2)
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|2"]').waitFor()
+  await expect(button).toHaveText('Height: High')
+  await setSimple(page, false)
+  await expect(button).toHaveText('Tilt 6.0°')
   expect(errors).toEqual([])
   await app.close()
 })

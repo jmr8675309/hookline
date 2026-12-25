@@ -31,6 +31,13 @@ export function tiltButtons({ tilts }: ScanInfo, simple: boolean): TiltButton[] 
   return far < 0 ? buttons : [{ tilt: far, text: 'Low, far' }, ...buttons]
 }
 
+/** What the button of the bar says. "Tilt" is a radar word, so the simple view speaks of height. */
+export function tiltLabel(button: TiltButton | undefined, simple: boolean): string {
+  const word = simple ? 'Height' : 'Tilt'
+  if (!button) return word
+  return simple ? `${word}: ${button.text}` : `${word} ${button.text}`
+}
+
 /** The button that stands for a tilt. The simple view has none for most angles, so there it is the nearest one. */
 export function buttonFor(buttons: readonly TiltButton[], { tilts }: ScanInfo, tilt: number): number {
   const exact = buttons.findIndex((b) => b.tilt === tilt)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Moment } from '../src/core/types'
-import { buttonFor, fitTilt, tiltButtons } from '../src/renderer/tilt-choice'
+import { buttonFor, fitTilt, tiltButtons, tiltLabel } from '../src/renderer/tilt-choice'
 import type { ScanInfo, TiltInfo } from '../src/shared/api'
 
 const ALL: Moment[] = ['REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI']
@@ -43,5 +43,13 @@ describe('tilt buttons', () => {
   it('give fewer for a scan with few tilts, and the far one for an airport radar', () => {
     expect(tiltButtons(scan([tilt(0.5)]), true).map((b) => b.text)).toEqual(['Low'])
     expect(tiltButtons(airport, true).map((b) => b.text)).toEqual(['Low, far', 'Low', 'Middle'])
+  })
+  it('are named by angle on the bar, and by height in the simple view', () => {
+    expect(tiltButtons(airport, false).map((b) => tiltLabel(b, false))).toEqual(['Tilt 0.5°', 'Tilt 0.5° far', 'Tilt 3.0°'])
+    expect(tiltButtons(many, true).map((b) => tiltLabel(b, true))).toEqual(['Height: Low', 'Height: Middle', 'Height: High'])
+    expect(tiltLabel(tiltButtons(airport, true)[0], true)).toBe('Height: Low, far')
+    // The simple view never says "tilt" or shows an angle.
+    for (const b of tiltButtons(many, true)) expect(tiltLabel(b, true)).not.toMatch(/tilt|°/i)
+    expect([tiltLabel(undefined, false), tiltLabel(undefined, true)]).toEqual(['Tilt', 'Height'])
   })
 })
