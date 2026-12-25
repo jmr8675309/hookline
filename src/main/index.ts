@@ -14,7 +14,7 @@ import type { Asked } from '../core/types'
 import type { Site } from '../shared/api'
 import { AlertService } from './alert-service'
 import { FeedClock } from './clock'
-import { keptSettings, SMALLEST_WINDOW, windowPlace, type WindowPlace } from './kept-settings'
+import { keptSettings, placeKeeper, SMALLEST_WINDOW, windowPlace, type WindowPlace } from './kept-settings'
 import { DecodePool } from './decode-pool'
 import createDecodeWorker from './decode-worker?nodeWorker'
 import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type LatestKeyOptions } from './feeds/level2'
@@ -387,16 +387,13 @@ function openWindow(place: WindowPlace | null): void {
   // On a screen that is scaled differently from the main one, the size given above can come out wrong.
   if (place) win.setBounds(bounds)
   let placeTimer: ReturnType<typeof setTimeout> | undefined
-  let placeSaved = JSON.stringify(place)
+  const writePlace = placeKeeper(place, (now) => updateJson(dataFile('settings.json'), { window: now }), (error) => console.warn('The place of the window could not be saved:', error))
   /** Saves where the window is, for the next start. A window that fills the screen keeps the place it had before. */
   const keepPlace = () => {
     clearTimeout(placeTimer)
     // Minimized, it is neither here nor there. What was saved before stays.
     if (win.isDestroyed() || win.isMinimized()) return
-    const now: WindowPlace = { ...win.getNormalBounds(), maximized: win.isMaximized() }
-    if (JSON.stringify(now) === placeSaved) return
-    placeSaved = JSON.stringify(now)
-    updateJson(dataFile('settings.json'), { window: now }).catch((error) => console.warn('The place of the window could not be saved:', error))
+    writePlace({ ...win.getNormalBounds(), maximized: win.isMaximized() })
   }
   const placeChanged = () => {
     clearTimeout(placeTimer)

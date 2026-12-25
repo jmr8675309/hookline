@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { isOnScreen, keptSettings, parseKept, windowPlace, type Area } from '../src/main/kept-settings'
+import { isOnScreen, keptSettings, parseKept, placeKeeper, windowPlace, type Area, type WindowPlace } from '../src/main/kept-settings'
 import { readJsonSurely, updateJson } from '../src/main/store'
 import { FIRST_KEPT, type KeptSettings } from '../src/shared/kept'
 
@@ -191,5 +191,69 @@ describe('windowPlace', () => {
     expect(isOnScreen({ x: 0, y: 1001, width: 900, height: 600 }, [MAIN])).toBe(false)
     expect(isOnScreen({ x: 1800, y: 0, width: 900, height: 600 }, [MAIN])).toBe(true)
     expect(isOnScreen({ x: 1801, y: 0, width: 900, height: 600 }, [MAIN])).toBe(false)
+  })
+})
+
+describe('placeKeeper', () => {
+  const at = (x: number): WindowPlace => ({ x, y: 80, width: 1440, height: 900, maximized: false })
+  /** A file whose writes fail while `broken` is set. */
+  function open(first: WindowPlace | null) {
+    const disk = { broken: false, written: [] as WindowPlace[], warnings: 0 }
+    const keep = placeKeeper(first, async (place) => {
+      if (disk.broken) throw new Error('EBUSY')
+      disk.written.push(place)
+    }, () => { disk.warnings++ })
+    return { disk, keep }
+  }
+  const settle = () => new Promise((done) => setTimeout(done))
+
+  it('writes a new place once, and not the place that the file already holds', async () => {
+    const { disk, keep } = open(at(100))
+    keep(at(100))
+    keep(at(200))
+    keep(at(200))
+    keep({ ...at(200), maximized: true })
+    await settle()
+    expect(disk.written).toEqual([at(200), { ...at(200), maximized: true }])
+    const fresh = open(null)
+    fresh.keep(at(100))
+    expect(fresh.disk.written).toEqual([at(100)])
+  })
+
+  it('writes a place again whose write failed, also when the window has not moved since', async () => {
+    const { disk, keep } = open(at(100))
+    disk.broken = true
+    keep(at(200))
+    await settle()
+    expect(disk.warnings).toBe(1)
+    // As when the window closes: the same place once more.
+    disk.broken = false
+    keep(at(200))
+    await settle()
+    expect(disk.written).toEqual([at(200)])
+    keep(at(200))
+    expect(disk.written).toEqual([at(200)])
+  })
+
+  it('writes the place again that the file held, when the window is back there after a failed write', async () => {
+    const { disk, keep } = open(at(100))
+    disk.broken = true
+    keep(at(200))
+    await settle()
+    disk.broken = false
+    keep(at(100))
+    expect(disk.written).toEqual([at(100)])
+  })
+
+  it('does not take a newer place for unwritten when an older write fails', async () => {
+    const written: WindowPlace[] = []
+    let fail: (error: Error) => void = () => {}
+    const keep = placeKeeper(null, (place) => (written.length === 0 && place.x === 200 ? new Promise((_done, reject) => { fail = reject }) : Promise.resolve(void written.push(place))), () => {})
+    keep(at(200))
+    keep(at(300))
+    fail(new Error('EBUSY'))
+    await settle()
+    keep(at(300))
+    expect(written).toEqual([at(300)])
   })
 })

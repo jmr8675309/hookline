@@ -82,6 +82,25 @@ export interface Area { x: number; y: number; width: number; height: number }
 /** Where the window was while it was neither maximized nor minimized, and whether it was maximized. */
 export interface WindowPlace extends Area { maximized: boolean }
 
+/**
+ * Writes where the window is, and not twice the same place. `first` is what the file held at the
+ * start. A place whose write failed does not pass for written: the next time, which is at the
+ * latest when the window closes, it is written again, also when the window has not moved since.
+ */
+export function placeKeeper(first: WindowPlace | null, write: (place: WindowPlace) => Promise<void>, failed: (error: unknown) => void): (now: WindowPlace) => void {
+  let saved = JSON.stringify(first)
+  return (now) => {
+    const text = JSON.stringify(now)
+    if (text === saved) return
+    saved = text
+    write(now).catch((error: unknown) => {
+      failed(error)
+      // What the file holds is not known any more. A newer place that was sent meanwhile stays as it is.
+      if (saved === text) saved = ''
+    })
+  }
+}
+
 /** The smallest window that every control fits in. */
 export const SMALLEST_WINDOW = { width: 900, height: 600 }
 /** How much of the window's top edge has to be on a screen: enough to see it and to take hold of its title bar. */
