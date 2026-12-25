@@ -18,6 +18,17 @@ it('takes the kinds from the palette that is on the map', () => {
   expect(kindsIn(sweep([60, 40, 70], 10, 0), 'CLASS', fewer)).toEqual([6, 4, 14]) // In the palette's order, and 7 is not in it.
 })
 
+it('looks through a picture only once, whatever palette it is asked with afterwards', () => {
+  const held = Uint16Array.from([60, 0, 40, 70, 1, 60])
+  const data = { reads: 0, scale: 10, offset: 0, get raw() { this.reads++; return held } }
+  const picture = { sweep: data as unknown as MomentSweep }
+  const fewer: Palette = { unit: '', kinds: true, stops: [[6, '#ff00ff'], [4, '#00ffff'], [14, '#808080']] }
+  expect(kindsIn(picture, 'CLASS')).toEqual([4, 6, 7])
+  expect(kindsIn(picture, 'CLASS', fewer)).toEqual([6, 4, 14])
+  expect(kindsIn({ ...picture }, 'CLASS')).toEqual([4, 6, 7]) // The same sweep in another wrapping.
+  expect(data.reads).toBe(1)
+})
+
 /** Seven pixels a letter, as wide as text gets in the legend. */
 const measure = (text: string) => text.length * 7
 const WIDTHS = [44, 70, 170, 300]

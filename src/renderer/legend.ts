@@ -6,15 +6,31 @@ import { make } from './dom'
 
 const css = ([r, g, b, a]: Rgba) => `rgb(${r} ${g} ${b} / ${a / 255})`
 
+/** The different codes of each picture that was looked through, lowest first. Codes 0 and 1 are not values. */
+const codesOf = new WeakMap<object, Uint16Array>()
+
+/** Looks through a picture once. Its colors can change many times a second, and its codes never do. */
+function codesIn(data: { raw: Uint16Array }): Uint16Array {
+  let codes = codesOf.get(data)
+  if (codes) return codes
+  const { raw } = data
+  const seen = new Uint8Array(65536)
+  // A plain loop: over a million codes it is about ten times as fast as for-of.
+  for (let i = 0; i < raw.length; i++) seen[raw[i]!] = 1
+  const found: number[] = []
+  for (let code = 2; code < seen.length; code++) if (seen[code]) found.push(code)
+  codes = Uint16Array.from(found)
+  codesOf.set(data, codes)
+  return codes
+}
+
 /** The kinds that a picture holds, strongest color last, as in the palette. */
 export function kindsIn(picture: Picture, product: Product, palette: Palette = PALETTES[product]): number[] {
-  const { raw, scale, offset } = 'grid' in picture ? picture.grid : picture.sweep
-  const codes = new Uint8Array(65536)
-  for (const code of raw) codes[code] = 1
+  const data = 'grid' in picture ? picture.grid : picture.sweep
+  const { scale, offset } = data
   const known = palette.stops.map(([v]) => v)
   const found = new Set<number>()
-  for (let code = 2; code < codes.length; code++) {
-    if (!codes[code]) continue
+  for (const code of codesIn(data)) {
     const value = Math.round((code - offset) / scale)
     found.add(known.includes(value) ? value : known.at(-1)!)
   }

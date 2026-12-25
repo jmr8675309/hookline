@@ -23,6 +23,7 @@ import { createColorStore } from './color-store'
 import { createColorsPanel } from './colors-panel'
 import { createControls } from './controls'
 import { showDisclaimer } from './disclaimer'
+import { isEmpty } from './empty'
 import { drawFlashes } from './flash-layer'
 import { createLayersMenu } from './layers-menu'
 import { drawLegend } from './legend'
@@ -117,8 +118,6 @@ const timeOf = (picture: Picture) => ('grid' in picture ? picture.grid.timeMs : 
 const clockTime = (ms: number, nowMs: number) => new Date(ms).toLocaleString([], {
   ...(new Date(ms).toDateString() === new Date(nowMs).toDateString() ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit',
 })
-/** Nothing at all in it, as on a day without hail. Code 1 of a grid means that no radar covers the place. */
-const isEmpty = (picture: Picture) => ('grid' in picture ? !picture.grid.raw.some((code) => code > 1) : !picture.sweep.raw.some((code) => code !== 0))
 
 /** Saves what the page has not saved yet. The window waits for it before it closes. */
 let unsaved: () => Promise<void> = async () => {}
