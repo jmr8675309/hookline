@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { withHideBelow } from '../src/core/color-settings'
 import { buildLookup, PALETTES, rgbaAt, type Palette } from '../src/core/colors'
-import { nativeTicks, shareOf, SLOTS, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
+import { nativeTicks, shareOf, SLOTS, slotIn, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
 import type { MomentSweep } from '../src/core/types'
 import { kindsIn, legendColorAt, legendLabels, legendMarks, legendNote, noteAt, openEnds, type LegendLabel } from '../src/renderer/legend'
 
@@ -295,6 +295,24 @@ describe('the ends of the bar', () => {
     }
     // Numbers are marked in both views.
     expect(texts(slotInfo('rain'), true, 2000).at(-1)).toBe('12+')
+  })
+
+  it('are in knots or meters per second for a bar of wind that is shown in that unit, with the same colors', () => {
+    const [mph, kt, ms] = [slotInfo('velocity'), slotIn(slotInfo('velocity'), 'kt'), slotIn(slotInfo('velocity'), 'm/s')]
+    expect(texts(kt, false, 2000)).toEqual(['≤-120', '-80', '-40', '0', '40', '80', '120+'])
+    expect(texts(ms, false, 2000)).toEqual(['≤-60', '-40', '-20', '0', '20', '40', '60+'])
+    expect(texts(slotIn(slotInfo('width'), 'kt'), false, 2000)).toEqual(['0', '10', '20', '30', '40', '50', '60+'])
+    // 60 m/s, where the palette ends, is 117 knots.
+    expect(legendNote(kt, false, PALETTES.CLEAN)).toBe('Everything above 117 kt is drawn in the same color, and so is everything below -117 kt.')
+    expect(legendNote(ms, false, PALETTES.CLEAN)).toBe('Everything above 60 m/s is drawn in the same color, and so is everything below -60 m/s.')
+    expect(legendNote(slotIn(slotInfo('width'), 'kt'), false, PALETTES.SW)).toBe('Everything above 58.3 kt is drawn in the same color.')
+    // A value has the same color on each bar, at the place of that value: 20 m/s is 38.9 knots and 44.7 mph.
+    // To within one step of a color: the place is worked out and back with rounding.
+    for (const value of [-45, -20, 0, 5, 20, 59]) for (const info of [mph, kt, ms]) {
+      const onBar = legendColorAt(PALETTES.CLEAN, nativeTicks(info), shareOf(nativeTicks(info), value))!
+      rgbaAt(PALETTES.CLEAN, value).forEach((part, i) => expect(Math.abs(onBar[i]! - part), `${value} m/s in ${info.units[info.shown]!.name}`).toBeLessThanOrEqual(1))
+    }
+    expect(legendMarks(kt, false)).toHaveLength(7)
   })
 
   it('say in words, with the ends of the palette on the map, that everything beyond has one color', () => {

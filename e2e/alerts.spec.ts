@@ -1,7 +1,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { colorOf, type Alert, type AlertKind } from '../src/core/alerts'
 import type { AlertStatus } from '../src/shared/api'
-import { countOf, KTLX, KVNX, openFake, sendAlerts, setSimple } from './fake'
+import { countOf, KTLX, KVNX, openFake, sendAlerts, setSimple, setUnit } from './fake'
 import { freshProfile, launch, pixelOf } from './launch'
 
 const box = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]
@@ -109,6 +109,20 @@ test('the number on the bar and the top of the list are about the chosen radar, 
     await expect(page.getByTestId('alerts-hidden')).toHaveText('1 more is hidden: river and area flood. Tick a kind above to show it.')
     await page.keyboard.press('Escape')
   }
+  // The reach is given in the unit of distances that the full view has. It is the same reach, and the same warnings are near.
+  await setSimple(page, false)
+  for (const [unit, reach] of [['distance-km', '460 kilometers'], ['distance-nmi', '248 nautical miles']] as const) {
+    await setUnit(page, unit)
+    await expect(button).toHaveAttribute('title', `1 within ${reach} of KTLX, 1 elsewhere`)
+    await expect(button).toHaveText('Warnings 1')
+    await button.click()
+    await expect(page.getByTestId('alerts-near')).toHaveText(`Within ${reach} of KTLX 1`)
+    await expect(page.getByTestId('alert-item').locator('strong')).toHaveText(['severe title', 'far tornado'])
+    await page.keyboard.press('Escape')
+  }
+  // The simple view keeps its miles.
+  await setSimple(page, true)
+  await expect(button).toHaveAttribute('title', '1 within 286 miles of KTLX, 1 elsewhere')
   await sendAlerts(app, [alert('tornado'), far('tornado')])
   await expect(button).toHaveText('Warnings 1')
   await expect(count).toHaveCSS('color', `rgb(${rgb('tornado').join(', ')})`)

@@ -2,7 +2,7 @@ import { GPUInitializationError, type Map as MapView } from 'maplibre-gl'
 import { alertsAt, type Alert } from '../core/alerts'
 import { ageLevel, formatAge } from '../core/age'
 import { cleanColors, isUsual, paletteFor, paletteOf, warningColorOf } from '../core/color-settings'
-import { clockRange, clockTime } from '../core/format'
+import { beamHeight, clockRange, clockTime, distance, USUAL_UNITS, type Units } from '../core/format'
 import { rangeAzimuth } from '../core/geometry'
 import { SLOT_OF } from '../core/palettes'
 import { whyNot } from '../core/products/available'
@@ -101,9 +101,6 @@ async function loadSites(): Promise<Site[]> {
   }
 }
 
-/** NIST Special Publication 811 (2008), appendix B. */
-const MILES_PER_KM = 0.621371
-const FEET_PER_KM = 3280.84
 /** For the headings of several maps, where there is little room. See MAKERS. */
 const SHORT_MAKERS = { measured: 'Measured', hookline: 'Hookline estimate', radar: 'Radar software', mrms: 'NOAA MRMS' }
 
@@ -301,6 +298,12 @@ async function start(): Promise<void> {
       changeView()
       showTimes()
     },
+    units: (units) => {
+      legendOf = [] // The color bars of wind are in the unit of speeds.
+      view = { ...view, units }
+      changeView()
+      showReadout()
+    },
     panes: setPanes,
   })
 
@@ -368,7 +371,7 @@ async function start(): Promise<void> {
   const showLoop = createLoopBar(document.querySelector<HTMLElement>('#loop')!, () => player, (choice) => kept.set(choice), inUtc)
   const colorsPanel = createColorsPanel({
     panel: el('colors'), button: el('colors-open'), store: colors,
-    look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite, others: products.filter((_, i) => i !== active) }),
+    look: () => ({ product: products[active]!, simple: view.simple, satellite: view.satellite, others: products.filter((_, i) => i !== active), unit: unitsNow().speed }),
     openFile: async () => {
       const file = await window.hookline.openColorFile()
       if (file && 'error' in file) throw new Error(file.error)
@@ -457,6 +460,10 @@ async function start(): Promise<void> {
   function nameOf(product: Product): string {
     return infoOf(product)[view.simple ? 'plain' : 'name']
   }
+  /** The units of speeds and distances. The simple view always has miles and miles per hour. */
+  function unitsNow(): Units {
+    return view.simple ? USUAL_UNITS : view.units
+  }
   /** Whether times are written in UTC. The simple view always has the time of this computer. */
   function inUtc(): boolean {
     return view.utc && !view.simple
@@ -499,7 +506,9 @@ async function start(): Promise<void> {
     showLayers(view)
     storms.setSimple(view.simple)
     storms.setUtc(inUtc())
+    storms.setUnits(unitsNow())
     warnings.setUtc(inUtc())
+    warnings.setDistanceUnit(unitsNow().distance)
     storms.setRelative(products.includes('SRV'))
     colorsPanel.refresh()
     if (scan && tilt >= 0) {
@@ -678,11 +687,12 @@ async function start(): Promise<void> {
       const old = s ? now - timeOf(s.picture) : 0
       // The strip below only speaks of the active map.
       const late = products.length > 1 && feedTime && !past && settled[i] === choiceOf(product) && ageLevel(old) === 'stale' ? `STALE: ${formatAge(old)}` : ''
-      const moved = s?.motion ? `storm movement taken out: ${describeTaken(s.by, s.motion, s.among, view.simple)}` : null
+      // The full view has it as the radar reports it: where the storms come from, in degrees.
+      const moved = s?.motion ? `storm movement taken out: ${describeTaken(s.by, s.motion, s.among, view.simple, view.units.speed)}` : null
       panes.head(i, { name: nameOf(product), late, note: [when, SHORT_MAKERS[infoOf(product).by], over, moved].filter(Boolean).join(' · ') }, i === active)
       const picture = s?.picture ?? null
       const of = s?.product ?? product
-      if (legendOf[i] !== picture) drawLegend(panes.legend(i), picture, of, paletteFor(colors.get(), of), view.simple)
+      if (legendOf[i] !== picture) drawLegend(panes.legend(i), picture, of, paletteFor(colors.get(), of), view.simple, unitsNow().speed)
       legendOf[i] = picture
     })
     // The usual help names the colors Hookline starts with.
@@ -697,6 +707,7 @@ async function start(): Promise<void> {
     const point = at && map.unproject([at.x, at.y])
     const place = point && { lat: point.lat, lon: point.lng }
     let line = ''
+    const units = unitsNow()
     products.forEach((product, i) => {
       const s = shown[i]
       if (!s || !place || s.product !== product) return panes.read(i, '')
@@ -704,18 +715,18 @@ async function start(): Promise<void> {
       const reading = sample ? sample.reading : sampleGrid((s.picture as { grid: Parameters<typeof sampleGrid>[0] }).grid, place)
       if (reading.kind === 'outside') return panes.read(i, '')
       // The palette on this map may leave values out: weak ones, or ones whose color is see-through. The reading then says so.
-      const text = (view.simple ? describeSimply : describeReading)(product, reading, paletteFor(colors.get(), product))
+      const palette = paletteFor(colors.get(), product)
+      const text = view.simple ? describeSimply(product, reading, palette) : describeReading(product, reading, palette, units.speed)
       panes.read(i, text)
       if (i !== active) return
       // Over the ground, as a map of many radars measures it, so that two maps side by side agree.
-      const miles = ((sample?.groundKm ?? rangeAzimuth(s.site, place).rangeKm) * MILES_PER_KM).toFixed(view.simple ? 0 : 1)
+      const far = distance(sample?.groundKm ?? rangeAzimuth(s.site, place).rangeKm, units.distance, view.simple ? 0 : 1)
       // A picture of the whole scan, or from many radars, has no beam of its own.
-      if (view.simple || !sample || infoOf(product).per !== 'tilt') line = `${text}    ${miles} mi from the radar`
+      if (view.simple || !sample || infoOf(product).per !== 'tilt') line = `${text}    ${far} from the radar`
       else {
-        const feet = Math.round((sample.heightKm * FEET_PER_KM) / 100) * 100
         // Only raw velocity has a limit: wind above it wraps around, as its help says. It is given beside a speed, not beside "No data".
-        const limit = sample.limitMs === undefined || reading.kind !== 'value' ? null : describeLimit(sample.limitMs)
-        line = [text, limit, `${miles} mi at ${sample.azimuthDeg.toFixed(0)}°`, `beam ${feet.toLocaleString('en-US')} ft MSL`].filter(Boolean).join('    ')
+        const limit = sample.limitMs === undefined || reading.kind !== 'value' ? null : describeLimit(sample.limitMs, units.speed)
+        line = [text, limit, `${far} at ${sample.azimuthDeg.toFixed(0)}°`, `beam ${beamHeight(sample.heightKm)} MSL`].filter(Boolean).join('    ')
       }
     })
     const under = place && overhead.image && sampleSatellite(overhead.image, place)

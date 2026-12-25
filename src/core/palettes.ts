@@ -167,6 +167,34 @@ export const isSlot = (slot: unknown): slot is Slot => SLOTS.some((s) => s.slot 
 /** The products that a slot colors, for saying so. */
 export const productsOf = (slot: Slot): Product[] => (Object.keys(SLOT_OF) as Product[]).filter((p) => SLOT_OF[p] === slot)
 
+/**
+ * The legend's values when a slot is shown in another of its units than the one it leads with,
+ * as round numbers of that unit. Those of velocity end close to where the usual ones do: 135 mph
+ * is 60 m/s and 117 knots. Those of spectrum width go on to where its usual palette ends, at
+ * 30 m/s, which is 58 knots.
+ */
+const OTHER_TICKS: Partial<Record<Slot, Readonly<Record<string, readonly number[]>>>> = {
+  velocity: { 'm/s': [-60, -40, -20, 0, 20, 40, 60], kt: [-120, -80, -40, 0, 40, 80, 120] },
+  width: { 'm/s': [0, 5, 10, 15, 20, 25, 30], kt: [0, 10, 20, 30, 40, 50, 60] },
+}
+const others = new Map<string, SlotInfo>()
+
+/**
+ * A slot as it is shown in another of its units, by the name of that unit: the legend then has
+ * that unit and round values of it. The slots themselves stay as they are, and so does what
+ * palettes hold. The slot itself comes back when it leads with that unit already, or has no
+ * values for it. The same ask always gives the same object, so a caller can tell that nothing changed.
+ */
+export function slotIn(info: SlotInfo, unit: string): SlotInfo {
+  const shown = info.units.findIndex((u) => u.name === unit)
+  const ticks = OTHER_TICKS[info.slot]?.[unit]
+  if (shown < 0 || shown === info.shown || !ticks) return info
+  const key = `${info.slot}|${unit}`
+  let other = others.get(key)
+  if (!other) others.set(key, other = { ...info, shown, ticks })
+  return other
+}
+
 /** The name of the step that a value falls in. */
 export const stepAt = (steps: readonly Step[], value: number): Step => steps.findLast((s) => value >= s.from) ?? steps[0]!
 

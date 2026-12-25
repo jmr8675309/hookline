@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BUILT_IN } from '../src/core/built-in-palettes'
 import { PALETTES, type Palette } from '../src/core/colors'
 import { CLASH, clashes, distance, lab } from '../src/core/contrast'
-import { SLOTS, SLOT_OF, bandsOf, nativeTicks, productsOf, shareOf, slotInfo, stepAt, tidy, valueAtShare, type Slot } from '../src/core/palettes'
+import { SLOTS, SLOT_OF, bandsOf, nativeTicks, productsOf, shareOf, slotIn, slotInfo, stepAt, tidy, valueAtShare, type Slot } from '../src/core/palettes'
 import { PRODUCTS } from '../src/core/products/catalog'
 
 describe('what can be colored', () => {
@@ -29,6 +29,37 @@ describe('what can be colored', () => {
       expect(ticks[0]!, `${info.slot} low`).toBeLessThanOrEqual(low + (high - low) * 0.05)
       expect(ticks.at(-1)!, `${info.slot} high`).toBeGreaterThanOrEqual(high - (high - low) * 0.15)
     }
+  })
+
+  it('can be shown in another of their units, with round values that reach about as far', () => {
+    for (const slot of ['velocity', 'width'] as const) {
+      const usual = slotInfo(slot)
+      const [low, high] = [nativeTicks(usual)[0]!, nativeTicks(usual).at(-1)!]
+      for (const unit of ['m/s', 'kt']) {
+        const other = slotIn(usual, unit)
+        expect(other.units[other.shown]!.name, `${slot} ${unit}`).toBe(unit)
+        expect({ ...other, shown: usual.shown, ticks: usual.ticks }, `${slot} ${unit}`).toEqual(usual) // Nothing else is changed.
+        // Round values, evenly spaced, with zero among them.
+        const step = other.ticks[1]! - other.ticks[0]!
+        expect(step % (unit === 'kt' ? 10 : 5), `${slot} ${unit}`).toBe(0)
+        other.ticks.forEach((t, i) => expect(t).toBe(other.ticks[0]! + i * step))
+        expect(other.ticks).toContain(0)
+        // The same stretch of values as the usual bar, to within the next round value.
+        const [first, last] = [nativeTicks(other)[0]!, nativeTicks(other).at(-1)!]
+        expect(Math.abs(first - low), `${slot} ${unit} low`).toBeLessThanOrEqual(usual.units[other.shown]!.toNative(step))
+        expect(Math.abs(last - high), `${slot} ${unit} high`).toBeLessThanOrEqual(usual.units[other.shown]!.toNative(step))
+        // The same object every time, so that nothing is drawn again for nothing.
+        expect(slotIn(usual, unit)).toBe(other)
+      }
+      // The unit it leads with already, and one it does not have, give the slot itself.
+      expect(slotIn(usual, 'mph')).toBe(usual)
+      expect(slotIn(usual, 'furlongs')).toBe(usual)
+      expect(usual.units[usual.shown]!.name).toBe('mph')
+    }
+    expect(slotIn(slotInfo('velocity'), 'kt').ticks).toEqual([-120, -80, -40, 0, 40, 80, 120])
+    expect(slotIn(slotInfo('width'), 'm/s').ticks).toEqual([0, 5, 10, 15, 20, 25, 30])
+    // A slot without speeds is not changed by asking for one.
+    for (const info of SLOTS) if (!['velocity', 'width'].includes(info.slot)) for (const unit of ['kt', 'm/s', 'mph', 'km']) expect(slotIn(info, unit), info.slot).toBe(info)
   })
 
   it('units convert there and back, by the exact definitions', () => {

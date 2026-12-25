@@ -1,4 +1,5 @@
 import type { Rotation, Storm, StormStatus } from '../shared/api'
+import { distance, feet, movement, MS_PER_KNOT, speed, UNIT_WORDS, USUAL_UNITS, type SpeedUnit, type Units } from './format'
 import { rangeAzimuth } from './geometry'
 
 /**
@@ -23,10 +24,6 @@ const PLAIN_TVS_SHORT = 'Possible tornado rotation'
 export const PLAIN_TVS = `${PLAIN_TVS_SHORT}, as flagged by the radar's software`
 /** The same caution in both views, after their own words for the signature. */
 const NOT_PROOF = 'This is not proof of a tornado, and tornadoes also happen without it.'
-
-/** A knot and a mile per hour, both in meters per second: NIST Special Publication 811 (2008), appendix B. */
-const MPH_PER_KNOT = 1.15078
-const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
 
 export const hasTvs = (s: Storm, rotations: Rotation[]): boolean => (s.details?.tvs ?? false) || rotations.some((r) => r.tvs && r.storm === s.id)
 export const hasHail = (s: Storm): boolean => (s.details?.hail?.chance ?? 0) >= 50
@@ -65,11 +62,15 @@ export function countParts(status: StormStatus): Record<StormPart, number> {
   return { tracks: storms.length - weak, weak, hail: storms.filter(hasHail).length, rotation: strong.length + tableOnly, weakRotation: rotations.length - strong.length }
 }
 
-export function describeMovement(s: Storm): string {
+/**
+ * Without a unit, in the plain words of the simple view: "Moving northeast at 40 mph". With one,
+ * as the radar reports it: "Moving from 250° at 35 kt".
+ */
+export function describeMovement(s: Storm, unit?: SpeedUnit): string {
   if (!s.movement) return 'Movement not known yet'
   const { fromDeg, knots } = s.movement
   if (knots === 0) return 'Not moving'
-  return `Moving ${POINTS[Math.round(((fromDeg + 180) % 360) / 45) % 8]} at ${Math.round(knots * MPH_PER_KNOT)} mph`
+  return `Moving ${movement(fromDeg, knots * MS_PER_KNOT, unit)}`
 }
 
 /** The largest hail of a storm, as the radar gave it. Often it says no more than "under half an inch", and that must not turn into a size. */
@@ -85,16 +86,20 @@ export function describeHail(s: Storm, detailed: boolean, simple = false): strin
   return simple ? size : `${size}. Severe hail: ${hail.severeChance}%`
 }
 
-/** The simple view leaves out the height of the base, and says strong or weaker in place of the radar's rank from 1 to 25. */
-export function describeRotation(r: Rotation, simple = false): string {
-  const [near, mph] = [r.lowLevel ? ', near the ground' : '', Math.round(r.maxKnots * MPH_PER_KNOT)]
-  if (simple) return `${r.tvs ? PLAIN_TVS_SHORT : plainRotation(r.rank)}${near}, spinning at up to ${mph} mph`
-  return `Rotation: strength ${r.rank} of 25${near}, up to ${mph} mph, base ${r.baseUnder ? 'under ' : ''}${(r.baseKft * 1000).toLocaleString('en-US')} ft`
+/**
+ * The simple view leaves out the height of the base, and says strong or weaker in place of the
+ * radar's rank from 1 to 25. Its speed is always in miles per hour. The full view has `unit`.
+ */
+export function describeRotation(r: Rotation, simple = false, unit: SpeedUnit = 'mph'): string {
+  const [near, fastest] = [r.lowLevel ? ', near the ground' : '', r.maxKnots * MS_PER_KNOT]
+  if (simple) return `${r.tvs ? PLAIN_TVS_SHORT : plainRotation(r.rank)}${near}, spinning at up to ${speed(fastest, 'mph')}`
+  return `Rotation: strength ${r.rank} of 25${near}, up to ${speed(fastest, unit)}, base ${r.baseUnder ? 'under ' : ''}${feet(r.baseKft * 1000)}`
 }
 
 // What the list, the details and the map say about one storm. The full view names it by the radar's
-// code and gives the radar's numbers. The simple view uses plain words, and leaves out the code,
-// dBZ, VIL and the rank of a rotation.
+// code and gives the radar's numbers: movement as where it comes from in degrees, and speeds in
+// the unit that was chosen. The simple view uses plain words and miles per hour, and leaves out
+// the code, dBZ, VIL and the rank of a rotation.
 
 export const partName = (part: StormPart, simple: boolean): string => STORM_PARTS.find((p) => p.part === part)![simple ? 'plain' : 'name']
 
@@ -122,18 +127,18 @@ export function describeGone(id: string, simple: boolean): string {
  * `shown` are the rotations that the switches leave on the map. The line speaks only of those, or
  * it would name a rotation that the user has switched off and that nothing on the map marks.
  */
-export function stormRow(s: Storm, status: StormStatus, shown: Rotation[], simple: boolean): { title: string; movement: string; extra: string[] } {
+export function stormRow(s: Storm, status: StormStatus, shown: Rotation[], simple: boolean, unit: SpeedUnit = 'mph'): { title: string; movement: string; extra: string[] } {
   const tvs = hasTvs(s, shown)
   const strongest = Math.max(0, ...shown.filter((r) => r.storm === s.id).map((r) => r.rank))
   const chance = s.details?.hail?.chance ?? 0
-  const movement = s.alone ? 'Not part of a tracked storm' : describeMovement(s)
+  const moving = s.alone ? 'Not part of a tracked storm' : describeMovement(s, simple ? undefined : unit)
   if (simple) {
     // A tornado signature is rotation too, so it is named once.
     const extra = [tvs ? PLAIN_TVS : strongest ? plainRotation(strongest) : '', chance ? `Hail ${chance}% chance` : '']
-    return { title: stormName(s, status, true), movement, extra: extra.filter(Boolean) }
+    return { title: stormName(s, status, true), movement: moving, extra: extra.filter(Boolean) }
   }
   const extra = [tvs ? 'Tornado signature' : '', strongest ? `Rotation strength ${strongest}` : '', chance ? `Hail ${chance}%` : '']
-  return { title: s.details ? `${s.id}, ${s.details.maxDbz} dBZ` : s.id, movement, extra: extra.filter(Boolean) }
+  return { title: s.details ? `${s.id}, ${s.details.maxDbz} dBZ` : s.id, movement: moving, extra: extra.filter(Boolean) }
 }
 
 /** Said above the details of a storm with a tornado signature. */
@@ -141,14 +146,14 @@ export const tvsCaution = (simple: boolean): string =>
   `${simple ? `${PLAIN_TVS}.` : 'Tornado signature (TVS): the radar sees tight rotation.'} ${NOT_PROOF}`
 
 /** The details of one storm, a line each. */
-export function stormFacts(s: Storm, status: StormStatus, simple: boolean): string[] {
-  const facts = [s.alone ? 'Not part of a storm that the radar tracks' : describeMovement(s)]
+export function stormFacts(s: Storm, status: StormStatus, simple: boolean, unit: SpeedUnit = 'mph'): string[] {
+  const facts = [s.alone ? 'Not part of a storm that the radar tracks' : describeMovement(s, simple ? undefined : unit)]
   if (s.details) {
-    const top = `Top: ${s.details.topAtLeast ? 'at least ' : ''}${Math.round(s.details.topKft * 1000).toLocaleString('en-US')} ft`
+    const top = `Top: ${s.details.topAtLeast ? 'at least ' : ''}${feet(s.details.topKft * 1000)}`
     facts.push(...(simple ? [top] : [`Strongest echo: ${s.details.maxDbz} dBZ`, top, `Water in the storm (VIL): ${s.details.vil} kg/m²`]))
   }
   if (!s.alone) facts.push(describeHail(s, status.detailed, simple))
-  return [...facts, ...status.rotations.filter((r) => r.storm === s.id).map((r) => describeRotation(r, simple))]
+  return [...facts, ...status.rotations.filter((r) => r.storm === s.id).map((r) => describeRotation(r, simple, unit))]
 }
 
 /**
@@ -161,10 +166,9 @@ export function stormLabel(s: Storm, marks: { tvs: boolean; hail: boolean }, sim
 }
 
 // The same storms as a table, for the full view: one row a storm, with the radar's own numbers
-// side by side, so that storms can be compared and put in order by any of them.
-
-/** NIST Special Publication 811 (2008), appendix B. */
-const MILES_PER_KM = 0.621371
+// side by side, so that storms can be compared and put in order by any of them. Its distances and
+// speeds are in the units that were chosen. A column is put in order by the number itself, which
+// no unit changes, and never by what the cell says.
 
 /**
  * The columns, in the order of the table. `down`: a first click on the heading puts the highest
@@ -181,11 +185,18 @@ export const STORM_COLUMNS = [
   { key: 'hail', name: 'Hail', down: true, help: 'Chance of hail', said: ['chance of hail', 'highest first', 'lowest first'] },
   { key: 'severe', name: 'Severe hail', down: true, help: 'Chance of severe hail', said: ['chance of severe hail', 'highest first', 'lowest first'] },
   { key: 'size', name: 'Hail size', down: true, help: 'Largest hail expected', said: ['hail size', 'largest first', 'smallest first'] },
-  { key: 'movement', name: 'Moves from', down: true, help: 'Where it comes from, as with wind, and its speed in knots. Sorted by speed.', said: ['speed', 'fastest first', 'slowest first'] },
+  { key: 'movement', name: 'Moves from', down: true, help: 'Where it comes from, as with wind, and its speed. Sorted by speed.', said: ['speed', 'fastest first', 'slowest first'] },
   { key: 'rotation', name: 'Rotation', down: true, help: 'Strength of its strongest rotation on the map, from 1 to 25. TVS marks a tornado signature.', said: ['rotation strength', 'strongest first', 'weakest first'] },
 ] as const
 export type StormColumn = (typeof STORM_COLUMNS)[number]['key']
 export interface StormSort { column: StormColumn; down: boolean }
+
+/** What is said when the pointer rests on a heading. The two columns with a unit name it in full. */
+export function columnHelp(column: StormColumn, units: Units = USUAL_UNITS): string {
+  const { help } = STORM_COLUMNS.find((c) => c.key === column)!
+  if (column === 'distance') return `${help}, in ${UNIT_WORDS[units.distance]}`
+  return column === 'movement' ? help.replace('its speed', `its speed in ${UNIT_WORDS[units.speed]}`) : help
+}
 
 /** What a cell says, and the value it is sorted by. Null where the radar gives nothing: such a cell says so, and goes last either way. */
 export interface StormCell { text: string; value: number | string | null }
@@ -198,8 +209,9 @@ const cell = (text: string, value: number | string): StormCell => ({ text, value
 /**
  * The rows of the table, in the order of the list: the most dangerous first. `radar` is where the
  * radar stands, for the bearing and the distance. As in the list, rotation counts only while the map shows it.
+ * `units`: the ones that the distance and the speed are written in.
  */
-export function stormTable({ storms, rotations }: StormView, radar: { lat: number; lon: number } | null): StormTableRow[] {
+export function stormTable({ storms, rotations }: StormView, radar: { lat: number; lon: number } | null, units: Units = USUAL_UNITS): StormTableRow[] {
   return storms.map((s) => {
     const from = radar && rangeAzimuth(radar, s)
     const d = s.details
@@ -210,15 +222,16 @@ export function stormTable({ storms, rotations }: StormView, radar: { lat: numbe
       id: cell(s.id, s.id),
       // Sorted by what the cell says: 359.7 degrees reads 0, and belongs with north.
       bearing: from ? cell(`${Math.round(from.azimuthDeg) % 360}°`, Math.round(from.azimuthDeg) % 360) : NONE,
-      distance: from ? cell(`${Math.round(from.rangeKm * MILES_PER_KM)} mi`, from.rangeKm) : NONE,
+      distance: from ? cell(distance(from.rangeKm, units.distance, 0), from.rangeKm) : NONE,
       dbz: d ? cell(String(d.maxDbz), d.maxDbz) : NONE,
-      top: d ? cell(`${Math.round(d.topKft * 1000).toLocaleString('en-US')}${d.topAtLeast ? '+' : ''} ft`, d.topKft + (d.topAtLeast ? 0.001 : 0)) : NONE,
+      top: d ? cell(`${Math.round(d.topKft * 1000).toLocaleString('en-US')}${d.topAtLeast ? '+' : ''} ft`,d.topKft + (d.topAtLeast ? 0.001 : 0)) : NONE,
       vil: d ? cell(String(d.vil), d.vil) : NONE,
       hail: hail ? cell(`${hail.chance}%`, hail.chance) : NONE,
       severe: hail ? cell(`${hail.severeChance}%`, hail.severeChance) : NONE,
       // "Under half an inch" is not a size. It keeps its word, and sorts just below that size.
       size: hail ? cell(hail.maxInches === 0 && !hail.under ? 'none' : hailSize(hail), hail.maxInches - (hail.under ? 0.001 : 0)) : NONE,
-      movement: s.movement ? cell(s.movement.knots === 0 ? 'not moving' : `${Math.round(s.movement.fromDeg) % 360}° ${Math.round(s.movement.knots)} kt`, s.movement.knots) : NONE,
+      // By the knots that the radar gave, in whatever unit the cell says them.
+      movement: s.movement ? cell(s.movement.knots === 0 ? 'not moving' : `${Math.round(s.movement.fromDeg) % 360}° ${speed(s.movement.knots * MS_PER_KNOT, units.speed)}`, s.movement.knots) : NONE,
       rotation: rank || tvs ? cell([rank || '', tvs ? 'TVS' : ''].filter(Boolean).join(' '), rank + (tvs ? 100 : 0)) : cell('none', 0),
     }
     return { storm: s, tvs, cells }

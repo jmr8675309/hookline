@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ALERT_KINDS, NOT_SHOWN, type Alert, type AlertKind, type Outline } from '../src/core/alerts'
-import { createAlertPanel, type AlertPanelDeps, type AlertPlace } from '../src/renderer/alert-panel'
+import { createAlertPanel, reachIn, type AlertPanelDeps, type AlertPlace } from '../src/renderer/alert-panel'
 import type { AlertStatus } from '../src/shared/api'
 
 /** As much of a page as the panel uses. Node has none. */
@@ -464,6 +464,24 @@ describe('warnings near the chosen radar and elsewhere', () => {
     expect(t.button.title).toBe('1 within 286 miles of KTLX, 2 elsewhere')
     t.send([far('severe'), far('flash')])
     expect(t.count()).toBe('0')
+  })
+
+  it('gives that reach in the unit of distances that was chosen, and counts the same warnings', () => {
+    // 460 km, which is 248 nautical miles: the reach of the radar's picture of rain. NIST SP 811 appendix B.8 for the units.
+    expect([reachIn('mi'), reachIn('km'), reachIn('nmi')]).toEqual(['within 286 miles of', 'within 460 kilometers of', 'within 248 nautical miles of'])
+    const t = open()
+    t.send([alert('severe'), far('severe'), far('flash')])
+    t.toggle()
+    t.made.setDistanceUnit('km')
+    expect(t.button.title).toBe('1 within 460 kilometers of KTLX, 2 elsewhere')
+    expect(parts(t)).toEqual({ 'Within 460 kilometers of KTLX 1': ['Some County, OK'], 'Elsewhere 2': ['Far County, NY', 'Far County, NY'] })
+    t.made.setDistanceUnit('nmi')
+    expect(t.button.title).toBe('1 within 248 nautical miles of KTLX, 2 elsewhere')
+    expect(Object.keys(parts(t))).toEqual(['Within 248 nautical miles of KTLX 1', 'Elsewhere 2'])
+    expect(t.count()).toBe('1')
+    t.made.setDistanceUnit('mi')
+    expect(t.button.title).toBe('1 within 286 miles of KTLX, 2 elsewhere')
+    expect(Object.keys(parts(t))).toEqual(['Within 286 miles of KTLX 1', 'Elsewhere 2'])
   })
 
   it('colors the number for a tornado warning within reach, not for one several states away', () => {

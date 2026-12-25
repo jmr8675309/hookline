@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AVERAGE, averageMotion, chosenMotion, describeChoice, describeNone, describeTaken, isOver, MAX_TYPED_KNOTS, motionOf, readTyped, scanMotion, type MotionChoice } from '../src/core/products/motion'
+import { AVERAGE, averageMotion, chosenMotion, describeChoice, describeNone, describeTaken, isOver, MAX_TYPED_KNOTS, maxTyped, motionOf, readTyped, scanMotion, typedIn, type MotionChoice } from '../src/core/products/motion'
 import { stormRelative } from '../src/core/products/derive'
 import type { Movement } from '../src/core/level3/storms'
 import type { MomentSweep } from '../src/core/types'
@@ -68,12 +68,24 @@ describe('whose movement is taken out', () => {
 describe('what is said about it', () => {
   const own = chosenMotion(storm('R9'), scan)!
 
-  it('names whose movement a map took out', () => {
-    expect(describeTaken(AVERAGE, scan, scan, false)).toBe('northeast at 41 mph, average of 4 storms')
-    expect(describeTaken(AVERAGE, scanMotion([LEFT], ['A1'])!, scanMotion([LEFT], ['A1']), true)).toBe('northeast at 46 mph, average of 1 storm')
+  it('names whose movement a map took out, in the full view as the radar reports it', () => {
+    expect(describeTaken(AVERAGE, scan, scan, false)).toBe('from 231° at 41 mph, average of 4 storms')
+    expect(describeTaken(AVERAGE, scan, scan, false, 'kt')).toBe('from 231° at 35 kt, average of 4 storms')
     expect(describeTaken(AVERAGE, scan, { fromDeg: 1, ms: 1 } as unknown as typeof scan, false)).toMatch(/average of all storms$/)
-    expect(describeTaken(storm('R9'), own, scan, false)).toBe('storm R9, east at 29 mph')
-    expect(describeTaken({ by: 'typed', motion: own }, own, null, false)).toBe('typed by you, east at 29 mph')
+    expect(describeTaken(storm('R9'), own, scan, false)).toBe('storm R9, from 260° at 29 mph')
+    expect(describeTaken(storm('R9'), own, scan, false, 'kt')).toBe('storm R9, from 260° at 25 kt')
+    expect(describeTaken(storm('R9'), own, scan, false, 'm/s')).toBe('storm R9, from 260° at 12.9 m/s')
+    expect(describeTaken({ by: 'typed', motion: own }, own, null, false)).toBe('typed by you, from 260° at 29 mph')
+    expect(describeTaken({ by: 'typed', motion: own }, own, null, false, 'kt')).toBe('typed by you, from 260° at 25 kt')
+  })
+
+  it('keeps plain words and miles per hour in the simple view, whatever unit the full view has', () => {
+    for (const unit of ['mph', 'kt', 'm/s'] as const) {
+      expect(describeTaken(AVERAGE, scan, scan, true, unit)).toBe('northeast at 41 mph, average of 4 storms')
+      expect(describeTaken(AVERAGE, scanMotion([LEFT], ['A1'])!, scanMotion([LEFT], ['A1']), true, unit)).toBe('northeast at 46 mph, average of 1 storm')
+      expect(describeTaken(storm('R9'), own, scan, true, unit)).toBe('the storm you chose, east at 29 mph')
+      expect(describeChoice(AVERAGE, scan, { name: 'Wind inside storms', simple: true, past: false, unit })).toBe('Wind inside storms takes out the average movement of 4 storms, northeast at 41 mph.')
+    }
   })
 
   it('leaves the radar\'s code for a storm out of the simple view', () => {
@@ -89,13 +101,16 @@ describe('what is said about it', () => {
 
   it('says in the panel what is taken out now, and that a past scan has its own', () => {
     const at = { name: 'Storm-relative velocity', simple: false, past: false }
-    expect(describeChoice(AVERAGE, scan, at)).toBe('Storm-relative velocity takes out the average movement of 4 storms, northeast at 41 mph.')
+    expect(describeChoice(AVERAGE, scan, at)).toBe('Storm-relative velocity takes out the average movement of 4 storms, from 231° at 41 mph.')
+    expect(describeChoice(AVERAGE, scan, { ...at, unit: 'kt' })).toBe('Storm-relative velocity takes out the average movement of 4 storms, from 231° at 35 kt.')
     expect(describeChoice(AVERAGE, null, at)).toBe('Storm-relative velocity takes out the average movement of all storms. The radar gives none right now.')
-    expect(describeChoice(storm('R9'), scan, at)).toBe('Storm-relative velocity takes out the movement of storm R9, east at 29 mph.')
+    expect(describeChoice(storm('R9'), scan, at)).toBe('Storm-relative velocity takes out the movement of storm R9, from 260° at 29 mph.')
+    expect(describeChoice(storm('R9'), scan, { ...at, unit: 'kt' })).toBe('Storm-relative velocity takes out the movement of storm R9, from 260° at 25 kt.')
     expect(describeChoice(storm('N0'), scan, at)).toBe('Storm-relative velocity takes out the movement of storm N0. The radar gives none for it right now.')
     expect(describeChoice(storm('R9'), scan, { ...at, past: true })).toBe('Storm-relative velocity takes out the movement of storm R9, as it was at the time of each scan.')
     expect(describeChoice(AVERAGE, scan, { ...at, past: true })).toBe('Storm-relative velocity takes out the average movement of all storms, as it was at the time of each scan.')
-    expect(describeChoice({ by: 'typed', motion: own }, null, { ...at, past: true })).toBe('Storm-relative velocity takes out the movement you typed, east at 29 mph.')
+    expect(describeChoice({ by: 'typed', motion: own }, null, { ...at, past: true })).toBe('Storm-relative velocity takes out the movement you typed, from 260° at 29 mph.')
+    expect(describeChoice({ by: 'typed', motion: own }, null, { ...at, past: true, unit: 'm/s' })).toBe('Storm-relative velocity takes out the movement you typed, from 260° at 12.9 m/s.')
   })
 
   it('says on the map that the chosen storm has no movement in a scan, and where to go back', () => {
@@ -131,5 +146,39 @@ describe('a typed movement', () => {
   it('refuses what is not a direction or a speed, with a sentence that says what to type', () => {
     for (const from of ['', 'sw', '-10', '361', '1e2', '12abc', 'NaN']) expect(readTyped(from, '30')).toBe('Type the direction it comes from, from 0 to 360 degrees.')
     for (const knots of ['', 'fast', '-1', String(MAX_TYPED_KNOTS + 1), 'Infinity']) expect(readTyped('225', knots)).toBe(`Type its speed, from 0 to ${MAX_TYPED_KNOTS} knots.`)
+  })
+
+  it('reads the speed in the unit it was typed in', () => {
+    const ms = (read: ReturnType<typeof readTyped>) => (read as { ms: number }).ms
+    // Exact by definition, NIST SP 811 appendix B.8: a mile is 1609.344 m and a nautical mile 1852 m.
+    expect(ms(readTyped('225', '40', 'kt'))).toBe(motionOf({ fromDeg: 225, knots: 40 }).ms)
+    expect(ms(readTyped('225', '40', 'mph'))).toBeCloseTo((40 * 1609.344) / 3600, 12)
+    expect(ms(readTyped('225', '17.5', 'm/s'))).toBe(17.5)
+    // The same 40 is another movement in each unit, and each is said back as it was typed.
+    expect(describeTaken({ by: 'typed', motion: readTyped('180', '40', 'mph') as never }, readTyped('180', '40', 'mph') as never, null, false, 'mph')).toBe('typed by you, from 180° at 40 mph')
+    expect(describeTaken({ by: 'typed', motion: readTyped('180', '40', 'kt') as never }, readTyped('180', '40', 'kt') as never, null, false, 'mph')).toBe('typed by you, from 180° at 46 mph')
+  })
+
+  it('has the same limit in every unit, and names it in the unit that is typed', () => {
+    expect([maxTyped('kt'), maxTyped('mph'), maxTyped('m/s')]).toEqual([200, 230, 102])
+    expect(readTyped('225', '230', 'mph')).toMatchObject({ fromDeg: 225 })
+    expect(readTyped('225', '231', 'mph')).toBe('Type its speed, from 0 to 230 miles per hour.')
+    expect(readTyped('225', '102', 'm/s')).toMatchObject({ fromDeg: 225 })
+    expect(readTyped('225', '103', 'm/s')).toBe('Type its speed, from 0 to 102 meters per second.')
+    expect(readTyped('225', '201', 'kt')).toBe('Type its speed, from 0 to 200 knots.')
+    expect(readTyped('400', '30', 'mph')).toBe('Type the direction it comes from, from 0 to 360 degrees.')
+  })
+
+  it('shows a typed speed in another unit when the unit is changed, and leaves what is not a number alone', () => {
+    expect(typedIn('35', 'kt', 'mph')).toBe('40.3')
+    expect(typedIn('35', 'kt', 'm/s')).toBe('18')
+    expect(typedIn('40', 'mph', 'kt')).toBe('34.8')
+    expect(typedIn('40', 'mph', 'mph')).toBe('40')
+    expect(typedIn(' 40.50 ', 'mph', 'mph')).toBe(' 40.50 ') // The same unit: as it was typed.
+    expect(typedIn('0', 'kt', 'mph')).toBe('0')
+    for (const text of ['', 'fast', '-1', '1e2']) expect(typedIn(text, 'kt', 'mph')).toBe(text)
+    // What the box shows in the other unit is the same speed, to a tenth of that unit.
+    const [typed, shown] = [readTyped('250', '35', 'kt'), readTyped('250', typedIn('35', 'kt', 'mph'), 'mph')] as { ms: number }[]
+    expect(Math.abs(typed!.ms - shown!.ms)).toBeLessThan(0.05 * (1609.344 / 3600))
   })
 })

@@ -1,7 +1,5 @@
+import { movement, MS_PER_KNOT, speedFrom, speedIn, UNIT_WORDS, type SpeedUnit } from '../format'
 import type { Movement } from '../level3/storms'
-
-/** Exact by definition: NIST Special Publication 811 (2008), appendix B. */
-const MS_PER_KNOT = 1852 / 3600
 
 /** Where storms come from, and how fast. */
 export interface Motion { fromDeg: number; ms: number }
@@ -64,21 +62,24 @@ const stormWords = (id: string, simple: boolean): string => (simple ? 'the storm
  * What a map says was taken out of its picture: the movement, and whose it is. With the average,
  * the movement stays in front, where it has always been read.
  */
-export function describeTaken(choice: MotionChoice, taken: Motion, scan: ScanMotion | null, simple: boolean): string {
-  if (choice.by === 'average') return `${describeMotion(taken)}, average of ${storms(stormCount(scan))}`
-  return `${choice.by === 'typed' ? 'typed by you' : stormWords(choice.id, simple)}, ${describeMotion(taken)}`
+export function describeTaken(choice: MotionChoice, taken: Motion, scan: ScanMotion | null, simple: boolean, unit: SpeedUnit = 'mph'): string {
+  const moving = describeMotion(taken, simple ? undefined : unit)
+  if (choice.by === 'average') return `${moving}, average of ${storms(stormCount(scan))}`
+  return `${choice.by === 'typed' ? 'typed by you' : stormWords(choice.id, simple)}, ${moving}`
 }
 
 /**
  * What the Storms panel says about the choice. `name` is the picture's name in the view, `now`
  * the movements of the newest scan. On a past scan each scan has its own, so none is named.
+ * `unit`: the one that the full view gives speeds in. The simple view has its plain words.
  */
-export function describeChoice(choice: MotionChoice, now: ScanMotion | null, { name, simple, past }: { name: string; simple: boolean; past: boolean }): string {
-  if (choice.by === 'typed') return `${name} takes out the movement you typed, ${describeMotion(choice.motion)}.`
+export function describeChoice(choice: MotionChoice, now: ScanMotion | null, { name, simple, past, unit = 'mph' }: { name: string; simple: boolean; past: boolean; unit?: SpeedUnit }): string {
+  const moving = (motion: Motion): string => describeMotion(motion, simple ? undefined : unit)
+  if (choice.by === 'typed') return `${name} takes out the movement you typed, ${moving(choice.motion)}.`
   const of = choice.by === 'storm' ? `the movement of ${stormWords(choice.id, simple)}` : `the average movement of ${storms(past ? null : stormCount(now))}`
   if (past) return `${name} takes out ${of}, as it was at the time of each scan.`
   const taken = chosenMotion(choice, now)
-  if (taken) return `${name} takes out ${of}, ${describeMotion(taken)}.`
+  if (taken) return `${name} takes out ${of}, ${moving(taken)}.`
   return `${name} takes out ${of}. The radar gives none ${choice.by === 'storm' ? 'for it ' : ''}right now.`
 }
 
@@ -102,24 +103,39 @@ export function isOver(choice: MotionChoice, status: { loading: boolean; problem
 /** No storm moves anywhere near as fast. This is only there to catch a slip of the finger, and comes from no standard. */
 export const MAX_TYPED_KNOTS = 200
 
+/** The same limit as whole numbers of a unit, rounded down: 230 miles per hour, 102 meters per second. */
+export const maxTyped = (unit: SpeedUnit): number => Math.floor(Number(speedIn(MAX_TYPED_KNOTS * MS_PER_KNOT, unit).toFixed(6)))
+
+/** A number as someone types it: digits, and a point with more digits. NaN for anything else. */
+const typedNumber = (text: string): number => (/^\d+(\.\d+)?$/.test(text.trim()) ? Number(text.trim()) : NaN)
+
 /**
  * A typed movement: the direction a storm comes from in degrees, as with wind, and its speed in
- * knots. That is how the radar's own storm table gives it. A sentence when it cannot be used.
+ * `unit`. Knots are how the radar's own storm table gives it. A sentence when it cannot be used.
  */
-export function readTyped(fromDeg: string, knots: string): Motion | string {
-  const number = (text: string): number => (/^\d+(\.\d+)?$/.test(text.trim()) ? Number(text.trim()) : NaN)
-  const [from, speed] = [number(fromDeg), number(knots)]
+export function readTyped(fromDeg: string, speed: string, unit: SpeedUnit = 'kt'): Motion | string {
+  const [from, fast] = [typedNumber(fromDeg), typedNumber(speed)]
   if (!(from >= 0 && from <= 360)) return 'Type the direction it comes from, from 0 to 360 degrees.'
-  if (!(speed >= 0 && speed <= MAX_TYPED_KNOTS)) return `Type its speed, from 0 to ${MAX_TYPED_KNOTS} knots.`
-  return motionOf({ fromDeg: from % 360, knots: speed })
+  if (!(fast >= 0 && fast <= maxTyped(unit))) return `Type its speed, from 0 to ${maxTyped(unit)} ${UNIT_WORDS[unit]}.`
+  return { fromDeg: from % 360, ms: speedFrom(fast, unit) }
 }
 
-const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
-/** Exact by definition: NIST Special Publication 811 (2008), appendix B. */
-const MPH = 2.236936
+/**
+ * A typed speed in another unit, for the box it was typed in when the unit of speeds changes: to
+ * a tenth, which is finer than anyone types a storm's speed. What is not a number stays as it is.
+ * The caller keeps what was really typed with its unit, so going back to that unit shows it again
+ * and nothing drifts.
+ */
+export function typedIn(text: string, from: SpeedUnit, to: SpeedUnit): string {
+  const typed = typedNumber(text)
+  return from === to || Number.isNaN(typed) ? text : String(Number(speedIn(speedFrom(typed, from), to).toFixed(1)))
+}
 
-/** Where the storms go, as opposed to where they come from. */
-export function describeMotion({ fromDeg, ms }: Motion): string {
-  const mph = Math.round(ms * MPH)
-  return mph < 1 ? 'hardly moving' : `${POINTS[Math.round(((fromDeg + 180) % 360) / 45) % 8]} at ${mph} mph`
+/**
+ * Without a unit, in plain words: where the storms go, as opposed to where they come from. With
+ * one, as the full view writes it: where they come from in degrees, and how fast in that unit.
+ */
+export function describeMotion({ fromDeg, ms }: Motion, unit?: SpeedUnit): string {
+  // Under half a mile per hour, whatever the unit.
+  return Math.round(speedIn(ms, 'mph')) < 1 ? 'hardly moving' : movement(fromDeg, ms, unit)
 }

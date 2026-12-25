@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { colorAt, PALETTES } from '../src/core/colors'
 import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
-import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, type FakeScan, tiltTo } from './fake'
+import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSimple, setUnit, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -102,6 +102,95 @@ test('the UTC switch writes every time in UTC, in the full view only, and is kep
   await app.close()
 })
 
+test('the full view has speeds and distances in the units that were chosen, the simple view in miles', async () => {
+  // Velocity from Hookline has 16-bit codes. 20 m/s away from the radar, everywhere: 45 mph, 39 knots.
+  const { app, page, errors } = await openFake({ ...at(KTLX, hot), answers: { CLEAN: { code: 24_500, scale: 100, offset: 22_500 } } }, ready)
+  const box = (await page.locator('#map').boundingBox())!
+  const [readout, labels, unit, scale] = [page.getByTestId('readout'), page.getByTestId('legend-labels').locator('span'), page.getByTestId('legend-unit'), page.locator('.pane .scale')]
+  const point = () => page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2)
+  /** Chooses a unit in the product menu, and puts the pointer back on the map. */
+  const choose = async (button: string) => {
+    await page.getByTestId('product-open').click()
+    await page.getByTestId(button).click()
+    await expect(page.getByTestId(button)).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await point()
+  }
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await point()
+  await expect(readout).toHaveText(/^45 mph away \(20\.0 m\/s\) {4}[\d.]+ mi at 90° {4}beam [\d,]+ ft MSL$/)
+  await expect(unit).toHaveText('mph')
+  const miles = Number(/([\d.]+) mi at /.exec(await readout.innerText())![1])
+
+  // Knots: in the reading and on the color bar, whose sentence follows too.
+  await page.getByTestId('product-open').click()
+  await expect(page.getByTestId('speed-mph')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('distance-mi')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await choose('speed-kt')
+  await expect(page.getByTestId('speed-mph')).toHaveAttribute('aria-pressed', 'false')
+  expect((await saved(app)).at(-1)).toMatchObject({ units: { speed: 'kt', distance: 'mi' } })
+  await expect(readout).toHaveText(/^39 kt away \(20\.0 m\/s\) {4}[\d.]+ mi at 90° {4}beam [\d,]+ ft MSL$/)
+  await expect(unit).toHaveText('kt')
+  await expect(labels).toHaveText(['≤-120', '-80', '-40', '0', '40', '80', '120+'])
+  await expect(scale).toHaveAttribute('title', 'Everything above 117 kt is drawn in the same color, and so is everything below -117 kt.')
+  await expect(page.getByTestId('legend-low')).toHaveText('toward')
+
+  // Storm movement as the radar reports it, in the heading of wind inside storms and in the list.
+  const details = { tvs: false, hail: { chance: 0, severeChance: 0, maxInches: 0, under: false }, vil: 5, maxDbz: 52, topKft: 30 }
+  await sendStorms(app, { site: 'KTLX', storms: [{ id: 'A1', lat: 34.6, lon: -98.2, movement: { fromDeg: 250, knots: 35 }, forecast: [], details }] })
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  await expect(page.getByTestId('heading-0')).toContainText('storm movement taken out: from 250° at 35 kt')
+  await expect(unit).toHaveText('kt')
+  await page.getByTestId('storms-open').click()
+  const item = page.getByTestId('storm-item').locator('span')
+  await expect(item).toHaveText('Moving from 250° at 35 kt')
+
+  // Nautical miles, then kilometers: the same place, in another unit.
+  await choose('distance-nmi')
+  await expect(readout).toContainText(' nmi at 90°')
+  expect(Math.abs(Number(/([\d.]+) nmi at /.exec(await readout.innerText())![1]) - (miles * 1.609344) / 1.852)).toBeLessThan(0.15)
+  await choose('distance-km')
+  await expect(readout).toContainText(' km at 90°')
+  expect(Math.abs(Number(/([\d.]+) km at /.exec(await readout.innerText())![1]) - miles * 1.609344)).toBeLessThan(0.2)
+  expect((await saved(app)).at(-1)).toMatchObject({ units: { speed: 'kt', distance: 'km' } })
+
+  // Meters per second are what the radar measures, so nothing stands in brackets behind them.
+  await choose('speed-m/s')
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await point()
+  await expect(readout).toHaveText(/^20\.0 m\/s away {4}[\d.]+ km at 90° {4}beam [\d,]+ ft MSL$/)
+  await expect(unit).toHaveText('m/s')
+  await expect(labels).toHaveText(['≤-60', '-40', '-20', '0', '20', '40', '60+'])
+  await expect(item).toHaveText('Moving from 250° at 18.0 m/s')
+
+  // The simple view keeps its plain words, miles and miles per hour, and does not offer the choice.
+  await setSimple(page, true)
+  await page.keyboard.press('3')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await point()
+  await expect(readout).toHaveText(/^Moving away from the radar at 45 mph {4}\d+ mi from the radar$/)
+  await expect(unit).toHaveText('mph')
+  await expect(item).toHaveText('Moving east at 40 mph')
+  await page.getByTestId('product-open').click()
+  await expect(page.getByTestId('mode-full')).toBeVisible()
+  for (const id of ['speed-mph', 'speed-kt', 'speed-m/s', 'distance-mi', 'distance-km', 'distance-nmi']) await expect(page.getByTestId(id)).toBeHidden()
+  await page.keyboard.press('Escape')
+  // The choice is kept for the full view.
+  expect((await saved(app)).at(-1)).toMatchObject({ simple: true, units: { speed: 'm/s', distance: 'km' } })
+  await setSimple(page, false)
+  await page.keyboard.press('2')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await point()
+  await expect(readout).toHaveText(/^20\.0 m\/s away {4}[\d.]+ km at 90° /)
+  await expect(unit).toHaveText('m/s')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('the distance is the one over the ground, at a steep angle too', async () => {
   const { app, page } = await openFake(at(KTLX, { ...hot, elevationDeg: 19.5 }), ready)
   const box = (await page.locator('#map').boundingBox())!
@@ -148,6 +237,14 @@ test('raw velocity says the limit of the beam under the pointer', async () => {
   await expect(readout).toHaveText(/^45 mph away \(20\.0 m\/s\) {4}limit 72 mph \(32\.1 m\/s\) {4}[\d.]+ mi at 270° {4}/)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 150)
   await expect(readout).toHaveText(/^No data {4}[\d.]+ mi at (0|360)° {4}/)
+  // The limit is in the unit of speeds, with the measured meters per second behind it, or alone when that is the unit.
+  await setUnit(page, 'speed-kt')
+  await page.mouse.move(east, box.y + box.height / 2)
+  await expect(readout).toHaveText(/^39 kt away \(20\.0 m\/s\) {4}limit 51 kt \(26\.4 m\/s\) {4}[\d.]+ mi at 90° {4}beam [\d,]+ ft MSL$/)
+  await setUnit(page, 'speed-m/s')
+  await page.mouse.move(west, box.y + box.height / 2)
+  await expect(readout).toHaveText(/^20\.0 m\/s away {4}limit 32\.1 m\/s {4}[\d.]+ mi at 270° {4}beam [\d,]+ ft MSL$/)
+  await setUnit(page, 'speed-mph')
   // It fits in a small window too.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 600))
   await page.waitForTimeout(400)

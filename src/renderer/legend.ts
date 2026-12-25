@@ -1,5 +1,5 @@
 import { FOLDED, PALETTES, rgbaAt, type Palette, type Rgba } from '../core/colors'
-import { nativeTicks, shareOf, SLOT_OF, slotInfo, tidy, valueAtShare, type Slot, type SlotInfo } from '../core/palettes'
+import { nativeTicks, shareOf, SLOT_OF, slotIn, slotInfo, tidy, valueAtShare, type Slot, type SlotInfo } from '../core/palettes'
 import { RANGE_FOLDED, type Product } from '../core/types'
 import type { Picture } from '../shared/api'
 import { make } from './dom'
@@ -326,14 +326,18 @@ function followPointer(): void {
 /** The kinds found in a picture. Looking through one takes a moment, and its colors can change many times a second. */
 const kindsOf = new WeakMap<Picture, { known: string; found: number[] }>()
 
-/** The colors of the picture on screen, as they are on the map: a bar with its values, or a name for each kind. */
-export function drawLegend(legend: HTMLElement, picture: Picture | null, product: Product, palette: Palette = PALETTES[product], simple = false): void {
+/**
+ * The colors of the picture on screen, as they are on the map: a bar with its values, or a name for each kind.
+ * `unit`: the name of the unit to show a bar in, where its slot has that unit. Left out: the one the slot leads with.
+ */
+export function drawLegend(legend: HTMLElement, picture: Picture | null, product: Product, palette: Palette = PALETTES[product], simple = false, unit?: string): void {
   followPointer()
   legend.hidden = picture === null
   if (!picture) return
   const part = (name: string) => legend.querySelector<HTMLElement>(`[data-testid="legend-${name}"]`)!
   const [scale, kinds, folded] = [legend.querySelector<HTMLElement>('.scale')!, part('kinds'), part('folded')]
-  const info = slotInfo(SLOT_OF[product])
+  const usual = slotInfo(SLOT_OF[product])
+  const info = unit === undefined ? usual : slotIn(usual, unit)
   const names = info.kinds
   scale.hidden = names !== undefined
   if (names) {

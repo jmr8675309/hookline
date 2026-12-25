@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clockRange, clockTime, type DayStyle } from '../src/core/format'
+import { beamHeight, clockRange, clockTime, distance, distanceIn, DISTANCE_UNITS, feet, movement, MS_PER_KNOT, readUnits, speed, speedFrom, speedIn, SPEED_UNITS, toward, UNIT_WORDS, USUAL_UNITS, type DayStyle } from '../src/core/format'
 
 afterEach(() => void vi.restoreAllMocks())
 
@@ -153,5 +153,110 @@ describe('from one time to another', () => {
     // New York went from summer time to winter time at 06:00 UTC on 1 November 2026.
     const change = Date.UTC(2026, 10, 1, 6)
     expect(clockRange(change - 2 * MIN, change + 2 * MIN, change + 2 * MIN, NEW_YORK)).toMatch(/^(1:58\sAM|0?1:58) EDT to (1:02\sAM|0?1:02) EST$/)
+  })
+})
+
+describe('units', () => {
+  it('convert by the exact definitions', () => {
+    // NIST SP 811, appendix B.8: 1 mile = 1609.344 m, 1 nautical mile = 1852 m, 1 foot = 0.3048 m.
+    expect(speedIn(1609.344 / 3600, 'mph')).toBeCloseTo(1, 12)
+    expect(speedIn(1852 / 3600, 'kt')).toBeCloseTo(1, 12)
+    expect(speedIn(0.44704, 'mph')).toBeCloseTo(1, 12) // The same table gives a mile per hour as 0.44704 m/s.
+    expect(speedIn(12.5, 'm/s')).toBe(12.5)
+    expect(speedIn(10, 'mph')).toBeCloseTo(22.369362920544, 9)
+    expect(speedIn(10, 'kt')).toBeCloseTo(19.438444924406, 9)
+    expect(MS_PER_KNOT).toBeCloseTo(0.514444444444, 12)
+    expect(distanceIn(1.609344, 'mi')).toBeCloseTo(1, 12)
+    expect(distanceIn(1.852, 'nmi')).toBeCloseTo(1, 12)
+    expect(distanceIn(7.25, 'km')).toBe(7.25)
+    expect(distanceIn(100, 'mi')).toBeCloseTo(62.137119223733, 9)
+    expect(distanceIn(100, 'nmi')).toBeCloseTo(53.995680345572, 9)
+  })
+
+  it('convert a typed speed back to meters per second by the same definitions', () => {
+    expect(speedFrom(1, 'mph')).toBeCloseTo(0.44704, 12)
+    expect(speedFrom(1, 'kt')).toBe(MS_PER_KNOT)
+    expect(speedFrom(12.5, 'm/s')).toBe(12.5)
+    for (const unit of SPEED_UNITS) expect(speedIn(speedFrom(37, unit), unit)).toBeCloseTo(37, 12)
+  })
+
+  it('are three for speeds and three for distances, starting with miles', () => {
+    expect(SPEED_UNITS).toEqual(['mph', 'kt', 'm/s'])
+    expect(DISTANCE_UNITS).toEqual(['mi', 'km', 'nmi'])
+    expect(USUAL_UNITS).toEqual({ speed: 'mph', distance: 'mi' })
+    // Each has its name in full, for a pointer that rests on the short one.
+    expect([...SPEED_UNITS, ...DISTANCE_UNITS].map((unit) => UNIT_WORDS[unit])).toEqual(['miles per hour', 'knots', 'meters per second', 'miles', 'kilometers', 'nautical miles'])
+  })
+
+  it('are read from what was saved, or not at all', () => {
+    for (const s of SPEED_UNITS) for (const d of DISTANCE_UNITS) expect(readUnits({ speed: s, distance: d, more: 1 })).toEqual({ speed: s, distance: d })
+    for (const bad of [null, undefined, 7, 'kt', [], {}, { speed: 'kt' }, { distance: 'km' }, { speed: 'km/h', distance: 'km' }, { speed: 'kt', distance: 'ft' }, { speed: 'toString', distance: 'mi' }, { speed: ['kt'], distance: 'mi' }]) {
+      expect(readUnits(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+})
+
+describe('a speed', () => {
+  it('is whole in miles per hour and knots, and keeps a decimal in meters per second', () => {
+    expect(speed(20, 'mph')).toBe('45 mph')
+    expect(speed(20, 'kt')).toBe('39 kt')
+    expect(speed(20, 'm/s')).toBe('20.0 m/s')
+    expect(speed(20.5, 'm/s')).toBe('20.5 m/s')
+    expect(speed(35 * MS_PER_KNOT, 'kt')).toBe('35 kt')
+    expect(speed(35 * MS_PER_KNOT, 'mph')).toBe('40 mph')
+    for (const knots of [1, 7, 19, 35, 64, 99, 130]) expect(speed(knots * MS_PER_KNOT, 'kt')).toBe(`${knots} kt`) // What the radar gives in knots comes back as given.
+  })
+  it('is never a minus zero', () => {
+    for (const unit of SPEED_UNITS) expect(speed(-0.001, unit)).not.toContain('-')
+    expect(speed(0, 'm/s')).toBe('0.0 m/s')
+    expect(speed(-3, 'kt')).toBe('-6 kt')
+  })
+})
+
+describe('a distance', () => {
+  it('is in the unit that was chosen', () => {
+    // 20 km.
+    expect(distance(20, 'mi')).toBe('12.4 mi')
+    expect(distance(20, 'km')).toBe('20.0 km')
+    expect(distance(20, 'nmi')).toBe('10.8 nmi')
+    expect(distance(20, 'mi', 0)).toBe('12 mi')
+    expect(distance(0.04, 'km')).toBe('0.0 km')
+  })
+})
+
+describe('a height', () => {
+  it('is in feet, with a comma in the thousands', () => {
+    expect(feet(38_400)).toBe('38,400 ft')
+    expect(feet(500)).toBe('500 ft')
+    expect(feet(38.4 * 1000)).toBe('38,400 ft') // Thousands of feet times a thousand is not always a whole number.
+  })
+  it('of a beam is to the nearest hundred feet', () => {
+    expect(beamHeight(0.3048)).toBe('1,000 ft')
+    expect(beamHeight(5.4)).toBe('17,700 ft') // 17,716.5 ft.
+    expect(beamHeight(0.985)).toBe('3,200 ft')
+    expect(beamHeight(0)).toBe('0 ft')
+  })
+})
+
+describe('a movement', () => {
+  it('is where it goes in plain words and miles per hour, when no unit is asked for', () => {
+    expect(movement(225, 20)).toBe('northeast at 45 mph')
+    expect(movement(170, 10)).toBe('north at 22 mph')
+    expect(['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'].map((_, i) => toward(i * 45))).toEqual(['south', 'southwest', 'west', 'northwest', 'north', 'northeast', 'east', 'southeast'])
+    expect(toward(359)).toBe('south')
+    expect(toward(202.4)).toBe('north')
+    expect(toward(202.6)).toBe('northeast')
+  })
+  it('is where it comes from in degrees, in the unit that is asked for', () => {
+    const knots35 = 35 * MS_PER_KNOT
+    expect(movement(250, knots35, 'kt')).toBe('from 250° at 35 kt')
+    expect(movement(250, knots35, 'mph')).toBe('from 250° at 40 mph')
+    expect(movement(250, knots35, 'm/s')).toBe('from 250° at 18.0 m/s')
+    expect(movement(5, knots35, 'kt')).toBe('from 5° at 35 kt')
+    // A whole number from 0 to 359.
+    expect(movement(359.5, knots35, 'kt')).toBe('from 0° at 35 kt')
+    expect(movement(360, knots35, 'kt')).toBe('from 0° at 35 kt')
+    expect(movement(-10, knots35, 'kt')).toBe('from 350° at 35 kt')
+    expect(movement(249.4, knots35, 'kt')).toBe('from 249° at 35 kt')
   })
 })

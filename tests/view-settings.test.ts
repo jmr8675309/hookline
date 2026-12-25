@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { readJson, updateJson } from '../src/main/store'
 import { parseView } from '../src/main/view-settings'
 
-const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true, utc: true }
+const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true, utc: true, units: { speed: 'kt', distance: 'nmi' } }
 
 describe('parseView', () => {
   it('accepts what the page saves, and drops anything besides', () => {
@@ -27,12 +27,21 @@ describe('parseView', () => {
     expect(parseView({ ...good, utc: false })).toMatchObject({ utc: false })
   })
 
+  it('accepts a view that was saved before there was a choice of units, with miles and miles per hour', () => {
+    const { units, ...old } = good
+    expect(parseView(old)).toEqual({ ...old, units: { speed: 'mph', distance: 'mi' } })
+    for (const speed of ['mph', 'kt', 'm/s']) for (const distance of ['mi', 'km', 'nmi']) expect(parseView({ ...good, units: { speed, distance } })!.units).toEqual({ speed, distance })
+    // Anything besides the two units is dropped.
+    expect(parseView({ ...good, units: { speed: 'kt', distance: 'km', height: 'm' } })!.units).toEqual({ speed: 'kt', distance: 'km' })
+  })
+
   it('gives null for anything else', () => {
     const gap = ['REF', 'VEL']
     delete gap[0]
     const bad: unknown[] = [
       null, undefined, 7, 'view', [], {}, { ...good, simple: 1 }, { ...good, simple: undefined }, { ...good, panes: 3 }, { ...good, panes: '4' }, { ...good, panes: 0 },
-      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, utc: 'yes' }, { ...good, utc: 1 }, { ...good, utc: null }, { ...good, products: { 0: 'REF' } }, { ...good, products: ['NOPE'] }, { ...good, products: ['ref'] }, { ...good, products: [null] },
+      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, utc: 'yes' }, { ...good, utc: 1 }, { ...good, utc: null },
+      { ...good, units: null }, { ...good, units: 'kt' }, { ...good, units: {} }, { ...good, units: { speed: 'kt' } }, { ...good, units: { speed: 'km/h', distance: 'km' } }, { ...good, units: { speed: 'kt', distance: 'ft' } }, { ...good, units: { speed: 'constructor', distance: 'mi' } }, { ...good, products: { 0: 'REF' } }, { ...good, products: ['NOPE'] }, { ...good, products: ['ref'] }, { ...good, products: [null] },
       { ...good, products: Array(9).fill('REF') }, { ...good, products: gap }, { ...good, products: ['constructor'] },
     ]
     for (const view of bad) expect(parseView(view), JSON.stringify(view)).toBeNull()

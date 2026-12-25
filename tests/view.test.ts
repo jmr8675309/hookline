@@ -25,6 +25,14 @@ describe('the saved view', () => {
     expect(readView(old as ViewSettings).utc).toBe(false)
     expect(readView({ ...old, utc: 'yes' } as unknown as ViewSettings).utc).toBe(false)
   })
+  it('keeps the units that were chosen, and starts with miles and miles per hour', () => {
+    expect(readView(null).units).toEqual({ speed: 'mph', distance: 'mi' })
+    expect(readView(view({ units: { speed: 'kt', distance: 'nmi' } })).units).toEqual({ speed: 'kt', distance: 'nmi' })
+    // A view from before there was a choice, or a damaged one.
+    const { units, ...old } = view({ simple: false })
+    expect(readView(old as ViewSettings).units).toEqual({ speed: 'mph', distance: 'mi' })
+    expect(readView({ ...old, units: { speed: 'warp', distance: 'km' } } as unknown as ViewSettings).units).toEqual({ speed: 'mph', distance: 'mi' })
+  })
 })
 
 describe('products of the maps', () => {

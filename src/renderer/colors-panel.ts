@@ -9,7 +9,7 @@ import {
 import { FOLDED, parseColor, rgbaAt, type Palette, type Stop } from '../core/colors'
 import { clashes } from '../core/contrast'
 import { canUsePal, readPal, writePal } from '../core/pal-file'
-import { SLOTS, SLOT_OF, bandsOf, nativeTicks, productsOf, slotInfo, tidy, valueAtShare, type Slot, type SlotInfo, type Unit } from '../core/palettes'
+import { SLOTS, SLOT_OF, bandsOf, nativeTicks, productsOf, slotIn, slotInfo, tidy, valueAtShare, type Slot, type SlotInfo, type Unit } from '../core/palettes'
 import { infoOf } from '../core/products/catalog'
 import type { SatelliteBand } from '../core/satellite'
 import { BANDS } from '../core/satellite-colors'
@@ -24,6 +24,8 @@ export interface ColorsLook {
   satellite: SatelliteBand | null
   /** The products of the other maps on screen, when there are several. */
   others?: readonly Product[]
+  /** The unit that speeds are given in on the map. Values of wind are typed and named in it, until another is picked here. Left out: miles per hour. */
+  unit?: string
 }
 
 export interface ColorsPanelDeps {
@@ -545,7 +547,7 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
     const info = slotInfo(slot)
     const ticks = nativeTicks(info)
     const now = () => paletteOf(store.get(), slot)
-    const unit = (): Unit => info.units[unitChoice.get(slot) ?? info.shown] ?? info.units[0]!
+    const unit = (): Unit => info.units[unitChoice.get(slot) ?? slotIn(info, deps.look().unit ?? '').shown] ?? info.units[0]!
     const change = (how: (p: Palette) => Palette, step?: string) => alter(slot, how, step)
 
     const units = info.units.length > 1 ? make('select', '', 'colors-unit') : null
@@ -960,8 +962,8 @@ export function createColorsPanel(deps: ColorsPanelDeps): { refresh(): void; clo
       node,
       update() {
         const settings = store.get()
-        const { product, simple, others = [] } = deps.look()
-        const [palette, info] = [paletteFor(settings, product), slotInfo(SLOT_OF[product])]
+        const { product, simple, others = [], unit = '' } = deps.look()
+        const [palette, info] = [paletteFor(settings, product), slotIn(slotInfo(SLOT_OF[product]), unit)]
         // The other maps on screen, each kind of colors once, and not the ones already spoken of.
         const beside = others.filter((p, i) => SLOT_OF[p] !== SLOT_OF[product] && others.findIndex((q) => SLOT_OF[q] === SLOT_OF[p]) === i)
         for (const { set, pick } of sets) pick.setAttribute('aria-pressed', String(ALERT_KINDS.every(({ kind }) => warningColorOf(settings, kind) === set.colors[kind])))

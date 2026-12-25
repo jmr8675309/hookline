@@ -1,4 +1,4 @@
-import type { ElectronApplication, Page } from '@playwright/test'
+import { expect, type ElectronApplication, type Page } from '@playwright/test'
 import type { Alert } from '../src/core/alerts'
 import type { SatelliteImage } from '../src/core/satellite'
 import type { Motion } from '../src/core/products/motion'
@@ -239,6 +239,13 @@ export async function setPanes(page: Page, count: number): Promise<void> {
 export async function setSimple(page: Page, simple: boolean): Promise<void> {
   await page.getByTestId('product-open').click()
   await page.getByTestId(simple ? 'mode-simple' : 'mode-full').click()
+  await page.keyboard.press('Escape')
+}
+/** Chooses a unit of speeds or of distances for the full view, by the test id of its button: 'speed-kt', 'distance-km'. */
+export async function setUnit(page: Page, button: string): Promise<void> {
+  await page.getByTestId('product-open').click()
+  await page.getByTestId(button).click()
+  await expect(page.getByTestId(button)).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
 }
 export const drawn = (page: Page, pane: number, what: string) => page.locator(`[data-testid="pane-${pane}"][data-drawn="${what}"]`).waitFor()

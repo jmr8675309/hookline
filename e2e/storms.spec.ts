@@ -4,7 +4,7 @@ import { colorAt, PALETTES } from '../src/core/colors'
 import type { Rotation, Storm } from '../src/shared/api'
 import { rangeAzimuth } from '../src/core/geometry'
 import { averageMotion, describeMotion } from '../src/core/products/motion'
-import { countOf, KTLX, KVNX, openFake, pick, sendStatus, sendStorms, setSimple, type FakeFeed, pixelsOf } from './fake'
+import { countOf, KTLX, KVNX, openFake, pick, saved, sendStatus, sendStorms, setSimple, setUnit, type FakeFeed, pixelsOf } from './fake'
 import { clearCache, host } from './hosts'
 import { pixelOf } from './launch'
 
@@ -53,7 +53,8 @@ test('storms are drawn over the radar, and a click opens the details', async () 
   await expect(page.getByTestId('storm-note')).toContainText(` ${zone} scan of KTLX.`)
   await page.getByTestId('storms-close').click()
   await page.mouse.click(...(await at(page, -98.2, 34.6)))
-  await expect(page.getByTestId('storm')).toContainText('Moving northeast at 46 mph')
+  // As the radar reports it: where the storm comes from, in degrees.
+  await expect(page.getByTestId('storm')).toContainText('Moving from 225° at 46 mph')
   await expect(page.getByTestId('storm')).toContainText('Strongest echo: 52 dBZ')
   await expect(page.getByTestId('storm')).toContainText('strength 7 of 25')
   await page.keyboard.press('Escape')
@@ -121,7 +122,7 @@ test('the simple view speaks of storms in plain words, in the list, in the detai
   await items.nth(1).click()
   await expect(one.locator('h3')).toHaveText('Storm A1')
   await expect(one.locator('li')).toHaveText([
-    'Moving northeast at 46 mph', 'Strongest echo: 52 dBZ', 'Top: 30,000 ft', 'Water in the storm (VIL): 45 kg/m²',
+    'Moving from 225° at 46 mph', 'Strongest echo: 52 dBZ', 'Top: 30,000 ft', 'Water in the storm (VIL): 45 kg/m²',
     'Hail: 80% chance, up to 1.25 in. Severe hail: 30%', 'Rotation: strength 7 of 25, near the ground, up to 46 mph, base 5,000 ft',
   ])
   // The view can change while a storm is open.
@@ -260,7 +261,9 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   const useOf = (id: string) => page.locator(`[data-testid="storm-use"][data-key="${id}"]`)
   const readout = page.getByTestId('readout')
   const box = (await page.locator('#map').boundingBox())!
-  const average = describeMotion(averageMotion([a1, b2])!)
+  // As the full view writes a movement: where it comes from in degrees, in miles per hour until another unit is chosen.
+  const average = describeMotion(averageMotion([a1, b2])!, 'mph')
+  expect(average).toMatch(/^from \d+° at \d+ mph$/)
 
   // Nothing is offered while no map shows storm-relative velocity.
   await page.getByTestId('storms-open').click()
@@ -285,8 +288,8 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   // One storm, with the keyboard alone.
   await useOf('A1').focus()
   await page.keyboard.press('Enter')
-  await expect(heading).toContainText('storm movement taken out: storm A1, north at 46 mph')
-  await expect(now).toHaveText('Storm-relative velocity takes out the movement of storm A1, north at 46 mph.')
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 46 mph')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement of storm A1, from 180° at 46 mph.')
   await expect(useOf('A1')).toHaveAttribute('aria-pressed', 'true')
   await expect(useOf('B2')).toHaveAttribute('aria-pressed', 'false')
   await expect(useOf('A1')).toBeFocused()
@@ -295,7 +298,7 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   // A past scan takes that storm's movement of its own time.
   await page.keyboard.press(',')
   await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
-  await expect(heading).toContainText('storm movement taken out: storm A1, north at 11 mph')
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 11 mph')
   await expect(now).toHaveText('Storm-relative velocity takes out the movement of storm A1, as it was at the time of each scan.')
   // Where the radar gave it none, the scan says so, and no other movement stands in.
   await page.keyboard.press(',')
@@ -304,7 +307,7 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   // One click goes back to the average.
   await page.getByTestId('movement-average').click()
   await page.locator('body[data-drawn="past-20|SRV|loop"]').waitFor()
-  await expect(heading).toContainText('storm movement taken out: east at 22 mph, average of 1 storm')
+  await expect(heading).toContainText('storm movement taken out: from 270° at 22 mph, average of 1 storm')
   await expect(page.getByTestId('movement-average')).toHaveCount(0)
   await expect(use.and(page.locator('[aria-pressed="true"]'))).toHaveCount(0)
   await page.getByTestId('loop-live').click()
@@ -312,37 +315,39 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(heading).toContainText(`${average}, average of 2 storms`)
   // Pressing the storm's own button again does the same.
   await useOf('B2').click()
-  await expect(heading).toContainText('storm movement taken out: storm B2, east at 23 mph')
+  await expect(heading).toContainText('storm movement taken out: storm B2, from 270° at 23 mph')
   await useOf('B2').click()
   await expect(heading).toContainText(`${average}, average of 2 storms`)
 
-  // A typed movement. The digits are text here, and do not choose a product.
+  // A typed movement, in the unit of speeds, which stands behind the box. The digits are text here, and do not choose a product.
+  await expect(page.getByTestId('movement-unit')).toHaveText('mph')
+  await expect(page.getByTestId('movement-speed')).toHaveAttribute('aria-label', 'Speed in miles per hour')
   await page.getByTestId('movement-from').fill('400')
-  await page.getByTestId('movement-knots').fill('30')
+  await page.getByTestId('movement-speed').fill('30')
   await page.getByTestId('movement-use').click()
   await expect(page.getByTestId('movement-error')).toHaveText('Type the direction it comes from, from 0 to 360 degrees.')
   await expect(heading).toContainText('average of 2 storms')
   await page.getByTestId('movement-from').fill('')
   await page.getByTestId('movement-from').pressSequentially('180')
-  await page.getByTestId('movement-knots').fill('')
-  await page.getByTestId('movement-knots').pressSequentially('40')
+  await page.getByTestId('movement-speed').fill('')
+  await page.getByTestId('movement-speed').pressSequentially('46')
   await page.keyboard.press('Enter')
-  await expect(heading).toContainText('storm movement taken out: typed by you, north at 46 mph')
+  await expect(heading).toContainText('storm movement taken out: typed by you, from 180° at 46 mph')
   await expect(heading.locator('b')).toHaveText('Storm-relative velocity')
   await expect(page.getByTestId('movement-error')).toHaveCount(0)
-  await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, north at 46 mph.')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, from 180° at 46 mph.')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
-  await expect(readout).toContainText('(-10.6 m/s)')
+  await expect(readout).toContainText('(-10.6 m/s)') // 10 m/s away, less 46 miles per hour.
   await expect(page.getByTestId('movement-from')).toHaveValue('180')
   // It needs no storms at all, and a past scan takes it too.
   await sendStorms(app, { site: 'KTLX', storms: [], timeMs: null })
   await page.waitForTimeout(300)
-  await expect(heading).toContainText('typed by you, north at 46 mph')
+  await expect(heading).toContainText('typed by you, from 180° at 46 mph')
   await page.keyboard.press(',') // Still in the box, where a comma is text.
   await page.getByTestId('movement-use').focus()
   await page.keyboard.press(',')
   await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
-  await expect(heading).toContainText('typed by you, north at 46 mph')
+  await expect(heading).toContainText('typed by you, from 180° at 46 mph')
   await page.getByTestId('loop-live').click()
   await page.getByTestId('movement-average').click()
   await expect(page.getByTestId('message-0')).toContainText('gives no storm movement right now')
@@ -356,17 +361,17 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(page.getByTestId('movement')).toHaveCount(0)
   await expect(use).toHaveCount(0)
   await setSimple(page, false)
-  await expect(heading).toContainText('storm movement taken out: storm B2, east at 23 mph')
+  await expect(heading).toContainText('storm movement taken out: storm B2, from 270° at 23 mph')
   await sendStorms(app, { site: 'KTLX', storms: tracked.slice(0, 1) })
   await expect(page.getByTestId('movement-lost')).toHaveText('Storm B2 is no longer tracked, so the average of all storms is taken out again.')
-  await expect(heading).toContainText('storm movement taken out: north at 46 mph, average of 1 storm')
+  await expect(heading).toContainText('storm movement taken out: from 180° at 46 mph, average of 1 storm')
   // The same choice inside a storm's details. Closing the panel puts the note away.
   await page.locator('[data-testid="storm-item"][data-key="A1"]').click()
   const inside = page.getByTestId('storm').getByTestId('storm-use')
   await expect(inside).toHaveAttribute('aria-pressed', 'false')
   await inside.click()
   await expect(inside).toHaveAttribute('aria-pressed', 'true')
-  await expect(heading).toContainText('storm movement taken out: storm A1, north at 46 mph')
+  await expect(heading).toContainText('storm movement taken out: storm A1, from 180° at 46 mph')
   await expect(page.getByTestId('movement-lost')).toHaveCount(0)
   // Opening a storm zooms the map in on it. See the table's test for what the map server may answer then.
   expect(errors.filter((e) => !e.startsWith('Failed to load resource'))).toEqual([])
@@ -403,9 +408,9 @@ test('in the full view the storms can be shown as a table, sorted by any column,
   // In the order of the list at first: the most dangerous first.
   await expect(caption).toHaveText('Most dangerous first, as in the list. Click a heading to sort by it.')
   expect(await order()).toBe('B2 A1 C3')
-  expect(await cells('A1')).toEqual(['A1', ...from(storms[0]!), '52', '30,000 ft', '45', '80%', '30%', '1.25 in', '225° 40 kt', 'none'])
+  expect(await cells('A1')).toEqual(['A1', ...from(storms[0]!), '52', '30,000 ft', '45', '80%', '30%', '1.25 in', '225° 46 mph', 'none'])
   // A hail size that is only a limit keeps its word, and what the radar does not give is not made up.
-  expect(await cells('B2')).toEqual(['B2', ...from(storms[1]!), '60', '41,200+ ft', '5', '60%', '10%', 'under 0.50 in', '270° 25 kt', '12 TVS'])
+  expect(await cells('B2')).toEqual(['B2', ...from(storms[1]!), '60', '41,200+ ft', '5', '60%', '10%', 'under 0.50 in', '270° 29 mph', '12 TVS'])
   expect(await cells('C3')).toEqual(['C3', ...from(storms[2]!), '48', '30,000 ft', '5', 'no data', 'no data', 'no data', 'no data', 'none'])
   expect(await rows.first().evaluate((r) => (r as HTMLElement).style.getPropertyValue('--kind'))).toBe('var(--alarm)') // The tornado signature.
 
@@ -570,5 +575,129 @@ test('it says when there are none, and when they could not be loaded', async () 
   await expect(page.getByTestId('storm-note')).toHaveText('No storms are being tracked.')
   await sendStorms(app, { site: 'KTLX', timeMs: null, problem: 'Storm tracks could not be updated. Trying again.' })
   await expect(page.getByTestId('storm-note')).toHaveText('Storm tracks could not be updated. Trying again.')
+  await app.close()
+})
+
+test('the table and a typed movement are in the units that were chosen, and a change of unit changes neither the order nor the movement', async () => {
+  test.setTimeout(90_000)
+  // Velocity from Hookline has 16-bit codes. 10 m/s away from the radar, everywhere.
+  const { app, page, errors } = await open({ answers: { CLEAN: { code: 23_500, scale: 100, offset: 22_500 } } })
+  // Speeds that would come out in another order as text: "9 mph" after "46 mph", and "121 mph" before both.
+  const storms = [
+    storm('A1', -98.2, 34.6, 52),
+    storm('B2', -97, 34.5, 50, { movement: { fromDeg: 270, knots: 8 } }),
+    storm('C3', -96.5, 35.5, 48, { movement: { fromDeg: 200, knots: 105 } }),
+  ]
+  await sendStorms(app, { site: 'KTLX', storms, rotations: [spin('A1', -98.2, 34.6, 7)] })
+  const [rows, caption] = [page.getByTestId('storm-row'), page.locator('[data-testid="storm-table"] caption')]
+  const order = () => rows.evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset['key']).join(' '))
+  /** Of each storm, in the order they were sent: the bearing, the distance and the movement, as the table says them. */
+  const said = () => Promise.all(storms.map(async (s) => {
+    const cells = await page.locator(`[data-testid="storm-row"][data-key="${s.id}"] td`).allInnerTexts()
+    return [cells[1], cells[2], cells[9]]
+  }))
+  const from = storms.map((s) => rangeAzimuth(KTLX, s))
+  /** What it should say: the same bearings always, and the distance over the ground as so many of a unit that is `km` long. */
+  const expected = (km: number, unit: string, speeds: string[]) => from.map((f, i) => [`${Math.round(f.azimuthDeg) % 360}°`, `${Math.round(f.rangeKm / km)} ${unit}`, speeds[i]])
+  const near = [...storms].sort((a, b) => rangeAzimuth(KTLX, a).rangeKm - rangeAzimuth(KTLX, b).rangeKm).map((s) => s.id).join(' ')
+
+  await page.getByTestId('storms-open').click()
+  await page.getByTestId('storms-as-table').click()
+  expect(await said()).toEqual(expected(1.609344, 'mi', ['225° 46 mph', '270° 9 mph', '200° 121 mph']))
+  await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in miles per hour. Sorted by speed.')
+  await page.getByTestId('sort-movement').click()
+  await expect(caption).toHaveText('Sorted by speed, fastest first.')
+  expect(await order()).toBe('C3 A1 B2')
+
+  // Knots: the same storms in the same order, each with the knots that the radar gave.
+  await setUnit(page, 'speed-kt')
+  await expect(page.locator('[data-testid="storm-row"][data-key="A1"] td').nth(9)).toHaveText('225° 40 kt')
+  expect(await said()).toEqual(expected(1.609344, 'mi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
+  expect(await order()).toBe('C3 A1 B2')
+  await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in knots. Sorted by speed.')
+  await page.getByTestId('sort-movement').click()
+  expect(await order()).toBe('B2 A1 C3')
+
+  // Kilometers and nautical miles: the same places, and the nearest is still first.
+  await page.getByTestId('sort-distance').click()
+  expect(await order()).toBe(near)
+  await setUnit(page, 'distance-km')
+  await expect(page.getByTestId('sort-distance')).toHaveAttribute('title', 'From the radar, over the ground, in kilometers')
+  expect(await said()).toEqual(expected(1, 'km', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
+  expect(await order()).toBe(near)
+  await setUnit(page, 'distance-nmi')
+  await expect(page.getByTestId('sort-distance')).toHaveAttribute('title', 'From the radar, over the ground, in nautical miles')
+  expect(await said()).toEqual(expected(1.852, 'nmi', ['225° 40 kt', '270° 8 kt', '200° 105 kt']))
+  expect(await order()).toBe(near)
+  await setUnit(page, 'speed-m/s')
+  await expect(page.getByTestId('sort-movement')).toHaveAttribute('title', 'Where it comes from, as with wind, and its speed in meters per second. Sorted by speed.')
+  expect(await said()).toEqual(expected(1.852, 'nmi', ['225° 20.6 m/s', '270° 4.1 m/s', '200° 54.0 m/s']))
+  expect((await saved(app)).at(-1)).toMatchObject({ units: { speed: 'm/s', distance: 'nmi' } })
+
+  // A typed movement is typed in the unit of speeds, which stands behind its box.
+  await page.getByTestId('storms-as-list').click()
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  const [heading, now, speed, unit, readout] = [page.getByTestId('heading-0'), page.getByTestId('movement-now'), page.getByTestId('movement-speed'), page.getByTestId('movement-unit'), page.getByTestId('readout')]
+  const box = (await page.locator('#map').boundingBox())!
+  /** Due north of the radar, where a movement from the south is all along the beam. */
+  const north = async () => {
+    await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 100)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 100)
+  }
+  await expect(unit).toHaveText('m/s')
+  await expect(speed).toHaveAttribute('aria-label', 'Speed in meters per second')
+  await page.getByTestId('movement-from').fill('180')
+  await speed.fill('20')
+  await page.getByTestId('movement-use').click()
+  await expect(heading).toContainText('storm movement taken out: typed by you, from 180° at 20.0 m/s')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, from 180° at 20.0 m/s.')
+  await north()
+  await expect(readout).toContainText('10.0 m/s toward') // 10 m/s away, less 20.
+
+  // Another unit: the box shows the same speed in it, and the picture is the one it was.
+  await setUnit(page, 'speed-kt')
+  await expect(unit).toHaveText('kt')
+  await expect(speed).toHaveAttribute('aria-label', 'Speed in knots')
+  await expect(speed).toHaveValue('38.9')
+  await expect(heading).toContainText('typed by you, from 180° at 39 kt')
+  await expect(now).toHaveText('Storm-relative velocity takes out the movement you typed, from 180° at 39 kt.')
+  await north()
+  await expect(readout).toContainText('19 kt toward (-10.0 m/s)')
+  // Used again as it stands, it is still the 20 m/s that were typed.
+  await page.getByTestId('movement-use').click()
+  await expect(heading).toContainText('typed by you, from 180° at 39 kt')
+  await north()
+  await expect(readout).toContainText('(-10.0 m/s)')
+  await setUnit(page, 'speed-m/s')
+  await expect(speed).toHaveValue('20')
+  await setUnit(page, 'speed-mph')
+  await expect(speed).toHaveValue('44.7')
+  await expect(heading).toContainText('typed by you, from 180° at 45 mph')
+
+  // A speed that cannot be: the sentence names the limit in the unit on screen, and follows it.
+  await speed.fill('500')
+  await page.getByTestId('movement-use').click()
+  await expect(page.getByTestId('movement-error')).toHaveText('Type its speed, from 0 to 230 miles per hour.')
+  await expect(heading).toContainText('typed by you, from 180° at 45 mph')
+  await setUnit(page, 'speed-kt')
+  await expect(page.getByTestId('movement-error')).toHaveText('Type its speed, from 0 to 200 knots.')
+  await expect(speed).toHaveValue('434.5')
+  // What is typed now is knots.
+  await speed.fill('40')
+  await speed.press('Enter')
+  await expect(page.getByTestId('movement-error')).toHaveCount(0)
+  await expect(heading).toContainText('storm movement taken out: typed by you, from 180° at 40 kt')
+  await north()
+  await expect(readout).toContainText('(-10.6 m/s)') // 10 m/s away, less 40 knots.
+
+  // The details of a storm have the unit too.
+  await page.locator('[data-testid="storm-item"][data-key="A1"]').click()
+  await expect(page.getByTestId('storm').locator('li')).toHaveText([
+    'Moving from 225° at 40 kt', 'Strongest echo: 52 dBZ', 'Top: 30,000 ft', 'Water in the storm (VIL): 5 kg/m²', 'Hail: not expected',
+    'Rotation: strength 7 of 25, up to 40 kt, base 5,000 ft',
+  ])
+  // Opening a storm zooms the map in on it. See the table's test for what the map server may answer then.
+  expect(errors.filter((e) => !e.startsWith('Failed to load resource'))).toEqual([])
   await app.close()
 })

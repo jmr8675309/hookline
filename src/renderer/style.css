@@ -143,6 +143,7 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 #mode button { width: auto; }
 /* What only the full view offers stands apart, at the far end of the row. */
 #mode-utc { margin-left: auto; }
+#mode > [id^='units-'] { margin-left: 14px; }
 /* One sentence on what a tilt is, then the tilts with the lowest at the bottom. */
 #tilts { width: 210px; }
 #tilts p { margin: 0 10px 6px; padding-bottom: 7px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; color: var(--dim); }

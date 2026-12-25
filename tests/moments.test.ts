@@ -21,6 +21,32 @@ describe('describeReading', () => {
     // The help of raw velocity speaks of this limit.
     expect(CATALOG.find((p) => p.id === 'VEL')!.help).toMatch(/above the radar's limit wraps around/)
   })
+  it('gives wind in the unit that was chosen, with the measured meters per second behind any other', () => {
+    const wind = (product: Product, value: number, unit: 'mph' | 'kt' | 'm/s') => describeReading(product, { kind: 'value', value }, undefined, unit)
+    for (const product of ['VEL', 'CLEAN', 'SRV'] as const) {
+      expect(wind(product, 20, 'mph')).toBe('45 mph away (20.0 m/s)')
+      expect(wind(product, 20, 'kt')).toBe('39 kt away (20.0 m/s)')
+      expect(wind(product, -20, 'kt')).toBe('39 kt toward (-20.0 m/s)')
+      expect(wind(product, 20, 'm/s')).toBe('20.0 m/s away')
+      expect(wind(product, -20.5, 'm/s')).toBe('20.5 m/s toward')
+      expect(wind(product, 0, 'kt')).toBe('0 kt (0.0 m/s)')
+      expect(wind(product, 0, 'm/s')).toBe('0.0 m/s')
+    }
+    expect(wind('SW', 10, 'kt')).toBe('19 kt (10.0 m/s)')
+    expect(wind('SW', 10, 'm/s')).toBe('10.0 m/s')
+    expect(describeLimit(26.4, 'kt')).toBe('limit 51 kt (26.4 m/s)')
+    expect(describeLimit(26.4, 'm/s')).toBe('limit 26.4 m/s')
+    expect(describeLimit(26.4, 'mph')).toBe(describeLimit(26.4))
+    // What is not a speed stays as it is.
+    expect(wind('REF', 52.5, 'kt')).toBe('52.5 dBZ')
+    expect(wind('ZDR', 1.25, 'm/s')).toBe('1.25 dB')
+    // A value that is not drawn still says so, without two brackets in a row.
+    const hidden: Palette = { ...PALETTES.CLEAN, hideBelow: -10 }
+    expect(describeReading('CLEAN', { kind: 'value', value: -20 }, hidden, 'kt')).toBe('39 kt toward (-20.0 m/s), not drawn')
+    expect(describeReading('CLEAN', { kind: 'value', value: -20 }, hidden, 'm/s')).toBe('20.0 m/s toward (not drawn)')
+    // The simple view has no choice of units.
+    expect(describeSimply('CLEAN', { kind: 'value', value: 20 })).toBe('Moving away from the radar at 45 mph')
+  })
   it('uses the right unit for each product', () => {
     expect(say('REF', 52.5)).toBe('52.5 dBZ')
     expect(say('REF', -8.5)).toBe('-8.5 dBZ')

@@ -1,5 +1,5 @@
 import { ALERT_KINDS, NOT_SHOWN, REACH_KM, colorOf, hasStarted, isActive, isLate, isWithinReach, type Alert, type AlertKind, type Outline } from '../core/alerts'
-import { clockTime } from '../core/format'
+import { clockTime, distanceIn, UNIT_WORDS, USUAL_UNITS, type DistanceUnit } from '../core/format'
 import { SteadyTime } from '../core/steady-time'
 import type { AlertStatus } from '../shared/api'
 import { FIRST_KEPT } from '../shared/kept'
@@ -9,8 +9,11 @@ const FIRST_LOAD_MS = 30_000
 const NO_OUTLINE = 'It has no outline, so it is not on the map.'
 /** In the list, where it also explains why such a warning is never counted as near. */
 const NOT_PLACED = 'It has no outline, so it is not on the map and cannot be placed. It may be near.'
-/** 1.609344 km to the mile, by definition (international yard and pound agreement, 1959). */
-const REACH = `within ${Math.round(REACH_KM / 1.609344)} miles of`
+/**
+ * How far "near" goes, in a unit of distance: "within 286 miles of", "within 460 kilometers of",
+ * "within 248 nautical miles of". The reach itself stays the same 460 km.
+ */
+export const reachIn = (unit: DistanceUnit): string => `within ${Math.round(distanceIn(REACH_KM, unit))} ${UNIT_WORDS[unit]} of`
 const OUTLINES_OF_NOW = 'Warning outlines are those of now, not of the past scan on the map.'
 
 function left(ms: number | null, nowMs: number): string {
@@ -69,6 +72,8 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
   let past = false
   /** Times in UTC. */
   let utc = false
+  /** The unit that the reach of the radar is given in. The simple view always has miles. */
+  let unit: DistanceUnit = USUAL_UNITS.distance
   let place: AlertPlace | null = null
   /** The ids of the warnings within reach of the radar. Worked out once per list and per radar. */
   let near = new Set<string>()
@@ -130,7 +135,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     // Only what is on show. Most changes are about warnings elsewhere.
     const content = picked.length > 0 ? null : [visible, known.map((a) => [a.kind, isNear(a), maybeOver(a)]), [...hidden], place?.id]
     const soon = (picked.length > 0 ? picked.map((p) => p.alert) : visible).map(waiting)
-    const view = JSON.stringify([picked, content, soon, agoMs !== null, ended, past])
+    const view = JSON.stringify([picked, content, soon, agoMs !== null, ended, past, unit])
     if (!panel.hidden && view !== built) {
       built = view
       build(known, visible)
@@ -153,7 +158,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     if (more.textContent !== hints) more.textContent = hints
     more.hidden = hints === ''
     // For whoever wonders what the number counts.
-    const meaning = !loaded ? '' : place ? `${here.length} ${REACH} ${place.id}, ${anywhere.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
+    const meaning = !loaded ? '' : place ? `${here.length} ${reachIn(unit)} ${place.id}, ${anywhere.length - here.length} elsewhere` : 'No radar is chosen, so no warning is counted as near'
     if (button.title !== meaning) button.title = meaning
     // The bar stays black and white. Only a tornado warning within reach gives the number a color.
     if (here.some((a) => a.kind === 'tornado')) button.style.setProperty('--kind', color('tornado'))
@@ -254,7 +259,7 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
     }
     if (!place) return [make('p', 'Choose a radar to see which warnings are near it.', 'alerts-no-radar'), ...part('Elsewhere', 'alerts-far', () => true)]
     // The distance itself, which is as far as a radar's picture of rain reaches. "Within reach" would need explaining.
-    const here = REACH[0]!.toUpperCase() + REACH.slice(1)
+    const here = reachIn(unit).replace(/^w/, 'W')
     return [...part(`${here} ${place.id}`, 'alerts-near', isNear), ...part('Elsewhere', 'alerts-far', (a) => !isNear(a))]
   }
 
@@ -359,6 +364,12 @@ export function createAlertPanel({ panel, button, notice, changed, goTo, opened,
       if (on === utc) return
       utc = on
       built = ''
+      update()
+    },
+    /** The unit that distances are given in. */
+    setDistanceUnit(next: DistanceUnit): void {
+      if (next === unit) return
+      unit = next
       update()
     },
     /** The colors of the kinds have changed. */

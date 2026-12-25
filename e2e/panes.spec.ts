@@ -42,7 +42,7 @@ test('two, four and eight maps, each with its own product, and the choice is kep
   await pick(page, 'VIL')
   await drawn(page, 2, 'made-KTLX|VIL|0')
   await expect(page.getByTestId('pane-0')).toHaveAttribute('data-drawn', 'made-KTLX|REF|0')
-  expect((await saved(app)).at(-1)).toEqual({ simple: false, panes: 8, products: EIGHT.with(2, 'VIL'), satellite: null, lightning: false, utc: false })
+  expect((await saved(app)).at(-1)).toEqual({ simple: false, panes: 8, products: EIGHT.with(2, 'VIL'), satellite: null, lightning: false, utc: false, units: { speed: 'mph', distance: 'mi' } })
   expect(errors).toEqual([])
   await app.close()
 })

@@ -1,5 +1,6 @@
 import type { Alert } from '../core/alerts'
 import type { ColorSettings } from '../core/color-settings'
+import type { Units } from '../core/format'
 import type { ScanMotion } from '../core/products/motion'
 import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
 import type { SystemInfo } from '../core/system'
@@ -66,6 +67,8 @@ export interface ViewSettings {
   lightning: boolean
   /** Times in UTC. Only the full view follows it: the simple view always has the time of this computer. */
   utc: boolean
+  /** For speeds and distances. Only the full view follows it: the simple view always has miles and miles per hour. */
+  units: Units
 }
 /** A picture of a past scan. Null when that scan has none, with the reason in `none` where it is known. When not `final`, a better one can still come, so it has to be asked for again. */
 export interface FrameAnswer { picture: Picture | null; final: boolean; none?: string }

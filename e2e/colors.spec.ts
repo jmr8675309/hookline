@@ -7,7 +7,7 @@ import { colorAt, PALETTES } from '../src/core/colors'
 import { scanAngles } from '../src/core/fixed-grid'
 import { nativeTicks, shareOf, slotInfo } from '../src/core/palettes'
 import { SATELLITE_PALETTES } from '../src/core/satellite-colors'
-import { countOf, drawn, KTLX, openFake, pick, setPanes, setSimple, type FakeFeed } from './fake'
+import { countOf, drawn, KTLX, openFake, pick, setPanes, setSimple, setUnit, type FakeFeed } from './fake'
 import { freshProfile } from './launch'
 
 const PINK = [255, 0, 255] as const
@@ -455,6 +455,15 @@ test('the hint about an outline that is hard to see speaks of every map on scree
   await expect(page.getByTestId('warning-clash-severe')).toHaveCount(0)
   // The very color of 50 dBZ, which is all over the map beside the chosen one. The wind colors have an orange like it too.
   await paint(page, 'warning-color-severe', `#${HEAVY.map((v) => v.toString(16).padStart(2, '0')).join('')}`)
+  await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* mph on this map\. Hard to see on the map of Reflectivity too\.$/)
+  // It speaks in the unit of speeds that the full view has, and the points of wind are typed in that unit until another is picked for them.
+  await setUnit(page, 'speed-kt')
+  await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* kt on this map\. Hard to see on the map of Reflectivity too\.$/)
+  await page.getByTestId('colors-tab-radar').click()
+  await expect(page.getByTestId('colors-unit').locator('option:checked')).toHaveText('kt')
+  await setUnit(page, 'speed-mph')
+  await expect(page.getByTestId('colors-unit').locator('option:checked')).toHaveText('mph')
+  await page.getByTestId('colors-tab-warnings').click()
   await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* mph on this map\. Hard to see on the map of Reflectivity too\.$/)
   await page.getByTestId('heading-0').click()
   await expect(page.getByTestId('warning-clash-severe')).toHaveText(/^Hard to see over .* dBZ on this map\. Hard to see on the map of Velocity too\.$/)

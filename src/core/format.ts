@@ -1,5 +1,7 @@
-// How times are written on screen. Every place that shows one comes here, so that all of them
-// name their time zone and none can be taken for another zone's time.
+// How times, speeds, distances and heights are written on screen. Every place that shows one
+// comes here, so that all of them write it the same way.
+
+// Times. Each names its time zone, so that none can be taken for another zone's time.
 
 /**
  * What says which day a time belongs to:
@@ -97,4 +99,75 @@ export function clockRange(fromMs: number, toMs: number, nowMs: number, style: T
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || clockTime(fromMs, nowMs, style) === whole) return whole
   const [from, to] = [written(fromMs, nowMs, style), written(toMs, nowMs, style)]
   return `${from.day}${from.time}${from.zone === to.zone ? '' : ` ${from.zone}`} to ${from.day === to.day ? '' : to.day}${to.time} ${to.zone}`.trim()
+}
+
+// Speeds, distances and heights. The simple view always has miles, miles per hour and plain
+// words. The full view has the units that were chosen for it.
+
+export const SPEED_UNITS = ['mph', 'kt', 'm/s'] as const
+export const DISTANCE_UNITS = ['mi', 'km', 'nmi'] as const
+export type SpeedUnit = (typeof SPEED_UNITS)[number]
+export type DistanceUnit = (typeof DISTANCE_UNITS)[number]
+export interface Units { speed: SpeedUnit; distance: DistanceUnit }
+/** What Hookline starts with, and what the simple view always has. */
+export const USUAL_UNITS: Units = { speed: 'mph', distance: 'mi' }
+/** The names in full, for a screen reader and for a pointer that rests on a short one. */
+export const UNIT_WORDS: Record<SpeedUnit | DistanceUnit, string> = {
+  mph: 'miles per hour', kt: 'knots', 'm/s': 'meters per second', mi: 'miles', km: 'kilometers', nmi: 'nautical miles',
+}
+
+/** The units in something that was saved, or null when it is not a choice of units. */
+export function readUnits(saved: unknown): Units | null {
+  const { speed, distance } = (saved ?? {}) as { [K in keyof Units]?: unknown }
+  const [s, d] = [SPEED_UNITS.find((u) => u === speed), DISTANCE_UNITS.find((u) => u === distance)]
+  return s && d ? { speed: s, distance: d } : null
+}
+
+// Exact by definition: NIST Special Publication 811 (2008), appendix B.8.
+// 1 mile = 1609.344 m, 1 nautical mile = 1852 m, 1 foot = 0.3048 m. A knot is one nautical mile per hour.
+const M_PER_MILE = 1609.344
+const M_PER_NAUTICAL_MILE = 1852
+const M_PER_FOOT = 0.3048
+const PER_MS: Record<SpeedUnit, number> = { mph: 3600 / M_PER_MILE, kt: 3600 / M_PER_NAUTICAL_MILE, 'm/s': 1 }
+const PER_KM: Record<DistanceUnit, number> = { mi: 1000 / M_PER_MILE, km: 1, nmi: 1000 / M_PER_NAUTICAL_MILE }
+export const MS_PER_KNOT = M_PER_NAUTICAL_MILE / 3600
+const MS_PER: Record<SpeedUnit, number> = { mph: M_PER_MILE / 3600, kt: MS_PER_KNOT, 'm/s': 1 }
+const FEET_PER_KM = 1000 / M_PER_FOOT
+
+/** A speed in meters per second as a number of another unit. */
+export const speedIn = (ms: number, unit: SpeedUnit): number => ms * PER_MS[unit]
+/** A number of another unit as a speed in meters per second. */
+export const speedFrom = (value: number, unit: SpeedUnit): number => value * MS_PER[unit]
+/** A distance in kilometers as a number of another unit. */
+export const distanceIn = (km: number, unit: DistanceUnit): number => km * PER_KM[unit]
+
+/**
+ * A speed with its unit: "45 mph", "39 kt", "20.0 m/s". Whole miles per hour and knots. Meters
+ * per second keep a decimal, because the radar measures wind in halves of one.
+ */
+export function speed(ms: number, unit: SpeedUnit): string {
+  const text = speedIn(ms, unit).toFixed(unit === 'm/s' ? 1 : 0)
+  return `${Number(text) === 0 ? text.replace('-', '') : text} ${unit}`
+}
+
+/** A distance with its unit: "12.4 mi", "20.0 km", "10.8 nmi". */
+export const distance = (km: number, unit: DistanceUnit, decimals = 1): string => `${distanceIn(km, unit).toFixed(decimals)} ${unit}`
+
+/** A height in feet, with a comma in the thousands: "38,400 ft". */
+export const feet = (ft: number): string => `${Math.round(ft).toLocaleString('en-US')} ft`
+/** The height of the middle of a beam, given in kilometers, to the nearest hundred feet. The beam itself is far wider than that. */
+export const beamHeight = (km: number): string => feet(Math.round((km * FEET_PER_KM) / 100) * 100)
+
+const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
+/** Where something goes that comes from `fromDeg`, as one of eight words. */
+export const toward = (fromDeg: number): string => POINTS[Math.round(((fromDeg + 180) % 360) / 45) % 8]!
+
+/**
+ * How something moves. Without a unit, in plain words that say where it goes: "northeast at 40 mph".
+ * With one, as the radar reports it and as a forecaster writes it, where it comes from in degrees:
+ * "from 250° at 35 kt".
+ */
+export function movement(fromDeg: number, ms: number, unit?: SpeedUnit): string {
+  if (!unit) return `${toward(fromDeg)} at ${speed(ms, 'mph')}`
+  return `from ${((Math.round(fromDeg) % 360) + 360) % 360}° at ${speed(ms, unit)}`
 }

@@ -1,4 +1,5 @@
 import { hiddenAt, type Palette } from '../colors'
+import { feet, speed, type SpeedUnit } from '../format'
 import { CLASSES, SLOT_OF, slotInfo, stepAt, type ColorSet } from '../palettes'
 import type { Reading } from '../sample'
 import type { Product } from '../types'
@@ -57,7 +58,6 @@ export const SIMPLE: readonly Product[] = ['REF', 'CLASS', 'CLEAN', 'ROTATION', 
 export { CLASSES }
 
 /** Exact by definition: NIST Special Publication 811 (2008), appendix B. */
-const MPH = 2.236936
 const MM_PER_INCH = 25.4
 
 const UNCOVERED_TEXT = 'No radar covers this place'
@@ -72,18 +72,22 @@ const TOO: Partial<Record<ColorSet, string>> = { reflectivity: 'weak', rotation:
 /**
  * The value under the cursor, in the units people use. `palette`: the one on that map. Where
  * it leaves the map clear, because the value is under the lowest one it shows or because its
- * color there is fully see-through, the reading says that the value is not drawn.
+ * color there is fully see-through, the reading says that the value is not drawn. `unit`: the
+ * one that speeds are given in.
  */
-export function describeReading(product: Product, reading: Reading, palette?: Palette): string {
-  const text = inUnits(product, reading)
+export function describeReading(product: Product, reading: Reading, palette?: Palette, unit: SpeedUnit = 'mph'): string {
+  const text = inUnits(product, reading, unit)
   if (reading.kind !== 'value' || !palette || !hiddenAt(palette, reading.value)) return text
   return text.endsWith(')') ? `${text}, not drawn` : `${text} (not drawn)`
 }
 
 /** The fastest wind that the beam under the cursor can measure before it wraps around, for raw velocity. */
-export const describeLimit = (limitMs: number): string => `limit ${(limitMs * MPH).toFixed(0)} mph (${limitMs.toFixed(1)} m/s)`
+export const describeLimit = (limitMs: number, unit: SpeedUnit = 'mph'): string => `limit ${measured(limitMs, unit)}`
 
-function inUnits(product: Product, reading: Reading): string {
+/** A speed that the radar measured, with the measured meters per second in brackets behind any other unit: "45 mph (20.0 m/s)". `way`: toward or away. */
+const measured = (ms: number, unit: SpeedUnit, way = ''): string => `${speed(Math.abs(ms), unit)}${way}${unit === 'm/s' ? '' : ` (${ms.toFixed(1)} m/s)`}`
+
+function inUnits(product: Product, reading: Reading, unit: SpeedUnit): string {
   if (reading.kind === 'folded') return 'Range folded'
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT
   // Where no radar looked, the hail maps say so. The rotation map cannot tell.
@@ -93,14 +97,14 @@ function inUnits(product: Product, reading: Reading): string {
   const least = reading.atLeast ? 'at least ' : ''
   switch (product) {
     case 'REF': case 'CREF': return `${v.toFixed(1)} dBZ`
-    case 'VEL': case 'CLEAN': case 'SRV': return `${Math.abs(v * MPH).toFixed(0)} mph${v < 0 ? ' toward' : v > 0 ? ' away' : ''} (${v.toFixed(1)} m/s)`
-    case 'SW': return `${(v * MPH).toFixed(0)} mph (${v.toFixed(1)} m/s)`
+    case 'VEL': case 'CLEAN': case 'SRV': return measured(v, unit, v < 0 ? ' toward' : v > 0 ? ' away' : '')
+    case 'SW': return measured(v, unit)
     case 'ZDR': return `${v.toFixed(2)} dB`
     case 'RHO': return v.toFixed(3)
     case 'PHI': return `${v.toFixed(0)}°`
     case 'KDP': return `${v.toFixed(2)} °/km`
     case 'CLASS': return CLASSES[Math.round(v)] ?? 'Unknown'
-    case 'TOPS': return `${least}${Math.round(v * 1000).toLocaleString('en-US')} ft`
+    case 'TOPS': return `${least}${feet(v * 1000)}`
     case 'VIL': return v >= 79.4 ? '80 kg/m² or more' : `${v.toFixed(1)} kg/m²`
     case 'RATE': return `${v.toFixed(2)} in/h`
     case 'RAIN1': case 'RAINT': return `${v.toFixed(2)} in`
@@ -130,8 +134,8 @@ export function describeSimply(product: Product, reading: Reading, palette?: Pal
       return step('reflectivity')
     case 'VEL': case 'CLEAN': case 'SRV': {
       // The radar only measures the part of the movement along its beam, so this is never called the wind speed.
-      const mph = Math.abs(v * MPH).toFixed(0)
-      return mph === '0' ? 'No movement toward or away from the radar' : `Moving ${v < 0 ? 'toward' : 'away from'} the radar at ${mph} mph`
+      const mph = speed(Math.abs(v), 'mph')
+      return mph === '0 mph' ? 'No movement toward or away from the radar' : `Moving ${v < 0 ? 'toward' : 'away from'} the radar at ${mph}`
     }
     case 'ROTATION': case 'SHEAR': return step('rotation')
     case 'MESH': case 'MESHMAX': return step('hail')

@@ -409,7 +409,7 @@ test('wind inside storms needs their movement, says so, and says which it used',
   await sendStorms(app, { site: 'KTLX', storms: [storm(180, 10 / 0.514444)] })
   await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
   await expect(page.getByTestId('message-0')).toBeHidden()
-  await expect(page.getByTestId('heading-0')).toContainText('storm movement taken out: north at 22 mph')
+  await expect(page.getByTestId('heading-0')).toContainText('storm movement taken out: from 180° at 22 mph')
   await expect(page.getByTestId('card-maker')).toHaveText(MAKERS.hookline)
   const box = (await page.locator('#map').boundingBox())!
   const readout = page.getByTestId('readout')

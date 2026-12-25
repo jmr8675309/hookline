@@ -288,7 +288,7 @@ test('a scan that is still being made appears circle by circle, with every produ
 test('the view is saved beside the site, and refused when it is not a view', async () => {
   const profile = await freshProfile()
   const { app, page } = await launch(profile)
-  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true, utc: false }
+  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true, utc: false, units: { speed: 'kt', distance: 'km' } }
   const r = await page.evaluate(async (view) => {
     const { hookline } = window as any
     const refused = (p: Promise<unknown>) => p.then(() => false, () => true)

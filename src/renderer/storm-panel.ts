@@ -1,8 +1,8 @@
-import { clockTime } from '../core/format'
+import { clockTime, UNIT_WORDS, USUAL_UNITS, type SpeedUnit, type Units } from '../core/format'
 import { infoOf } from '../core/products/catalog'
-import { AVERAGE, describeChoice, isOver as isStormOver, readTyped, scanMotion, type MotionChoice } from '../core/products/motion'
+import { AVERAGE, describeChoice, isOver as isStormOver, readTyped, scanMotion, typedIn, type MotionChoice } from '../core/products/motion'
 import { SteadyTime } from '../core/steady-time'
-import { STORM_COLUMNS, STORM_PARTS, countParts, describeGone, describeSort, hasTvs, nextSort, partName, sortTable, stormFacts, stormName, stormRow, stormTable, tvsCaution, visibleStorms, type StormPart, type StormSort, type StormView } from '../core/storm-view'
+import { STORM_COLUMNS, STORM_PARTS, columnHelp, countParts, describeGone, describeSort, hasTvs, nextSort, partName, sortTable, stormFacts, stormName, stormRow, stormTable, tvsCaution, visibleStorms, type StormPart, type StormSort, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
 import { FIRST_KEPT } from '../shared/kept'
 import { make, refill } from './dom'
@@ -43,6 +43,8 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   let simple = false
   /** Times in UTC. */
   let utc = false
+  /** The units of speeds and distances. The full view has the chosen ones, the simple view the usual ones. */
+  let units: Units = USUAL_UNITS
   let troubleSince: number | null = null
   let drawn = ''
   let built = ''
@@ -54,8 +56,12 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   /** The full view can show the storms as a table, in the order of one of its columns. Null: the most dangerous first, as in the list. */
   let asTable = false
   let sort: StormSort | null = null
-  /** What stands in the two boxes for a typed movement, and why it could not be used. */
-  const typed = { from: '', knots: '', error: '' }
+  /**
+   * What was typed into the two boxes for a movement, and why it could not be used. `unit` is the
+   * one the speed was typed in. When another is chosen later, the box shows the same speed in that
+   * one, and what was typed is kept as it was until someone types again.
+   */
+  const typed: { from: string; speed: string; unit: SpeedUnit; error: string } = { from: '', speed: '', unit: USUAL_UNITS.speed, error: '' }
 
   const isOver = () => status?.timeMs != null && time !== null && time.atLeast() - status.timeMs > OVER_MS
   const view = (): StormView => (status && !isOver() ? visibleStorms(status, shown) : { storms: [], rotations: [] })
@@ -77,7 +83,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
-    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement), asTable, sort, asTable && radar()])
+    const content = JSON.stringify([key, utc, units, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement), asTable, sort, asTable && radar()])
     if (!panel.hidden && content !== built) {
       built = content
       build(now)
@@ -160,7 +166,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     const box = make('section', '', 'movement')
     box.className = 'movement'
     const now = status ? scanMotion(status.storms.map((s) => s.movement), status.storms.map((s) => s.id)) : null
-    box.append(make('p', describeChoice(taking, now, { name: infoOf('SRV')[simple ? 'plain' : 'name'], simple, past: looping }), 'movement-now'))
+    box.append(make('p', describeChoice(taking, now, { name: infoOf('SRV')[simple ? 'plain' : 'name'], simple, past: looping, unit: units.speed }), 'movement-now'))
     if (lost) box.append(make('p', `${simple ? 'The storm you chose' : `Storm ${lost}`} is no longer tracked, so the average of all storms is taken out again.`, 'movement-lost'))
     if (taking.by !== 'average') {
       const back = make('button', 'Use the average of all storms', 'movement-average')
@@ -176,31 +182,43 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     return box
   }
 
-  /** As the radar's storm table gives a movement: where it comes from, and its speed in knots. */
+  /**
+   * As the radar's storm table gives a movement: where it comes from, and its speed. The speed is
+   * typed in the unit of speeds, which stands behind its box and is named in full for a screen reader.
+   */
   function typedBoxes(): HTMLElement {
     const row = make('div')
     row.setAttribute('role', 'group')
     row.setAttribute('aria-label', 'Type a movement')
     const use = () => {
-      const read = readTyped(typed.from, typed.knots)
+      // In the unit it was typed in, so that a speed typed before the unit was changed is used as it was typed.
+      // When that cannot be used, the box is read as it stands, so that the sentence speaks of the unit on screen.
+      const exact = readTyped(typed.from, typed.speed, typed.unit)
+      const read = typeof exact === 'string' ? readTyped(typed.from, typedIn(typed.speed, typed.unit, units.speed), units.speed) : exact
       if (typeof read !== 'string') return take({ by: 'typed', motion: read })
       typed.error = read
       update()
     }
-    const box = (part: 'from' | 'knots', name: string) => {
+    const box = (part: 'from' | 'speed', name: string, value: string, keep: (text: string) => void) => {
       const input = make('input', '', `movement-${part}`)
       input.type = 'text'
       input.inputMode = 'decimal'
       input.autocomplete = 'off'
       input.setAttribute('aria-label', name)
-      input.value = typed[part]
-      input.addEventListener('input', () => { typed[part] = input.value })
+      input.value = value
+      input.addEventListener('input', () => keep(input.value))
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') use() })
       return input
     }
     const go = make('button', 'Use', 'movement-use')
     go.addEventListener('click', use)
-    row.append('Or type one: from ', box('from', 'Direction it comes from, in degrees'), '° at ', box('knots', 'Speed in knots'), ' kt ', go)
+    const unit = make('span', units.speed, 'movement-unit')
+    unit.title = UNIT_WORDS[units.speed]
+    row.append(
+      'Or type one: from ', box('from', 'Direction it comes from, in degrees', typed.from, (text) => { typed.from = text }), '° at ',
+      box('speed', `Speed in ${UNIT_WORDS[units.speed]}`, typedIn(typed.speed, typed.unit, units.speed), (text) => { typed.speed = text; typed.unit = units.speed }),
+      ' ', unit, ' ', go,
+    )
     return row
   }
 
@@ -222,7 +240,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       const tvs = hasTvs(s, rotations)
       const item = make('button', '', 'storm-item')
       item.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
-      const { title, movement, extra } = stormRow(s, status!, rotations, simple)
+      const { title, movement, extra } = stormRow(s, status!, rotations, simple, units.speed)
       item.dataset['key'] = s.id
       item.append(make('strong', title), make('span', movement))
       if (extra.length > 0) item.append(make('small', extra.join(', ')))
@@ -259,19 +277,19 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     const [wrap, grid, head, body] = [make('div'), make('table', '', 'storm-table'), make('thead'), make('tbody')]
     wrap.className = 'storm-table'
     const top = make('tr')
-    for (const { key, name, help } of STORM_COLUMNS) {
+    for (const { key, name } of STORM_COLUMNS) {
       const th = make('th')
       th.scope = 'col'
       th.setAttribute('aria-sort', sort?.column !== key ? 'none' : sort.down ? 'descending' : 'ascending')
       const by = make('button', name, `sort-${key}`)
       by.dataset['key'] = key
-      by.title = help
+      by.title = columnHelp(key, units)
       by.addEventListener('click', () => { sort = nextSort(sort, key); update() })
       th.append(by)
       top.append(th)
     }
     head.append(top)
-    for (const { storm: s, tvs, cells } of sortTable(stormTable(now, radar()), sort)) {
+    for (const { storm: s, tvs, cells } of sortTable(stormTable(now, radar(), units), sort)) {
       const row = make('tr', '', 'storm-row')
       row.dataset['key'] = s.id
       row.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
@@ -303,7 +321,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     box.append(make('h3', stormName(s, status!, simple)))
     if (tvs) box.append(make('p', tvsCaution(simple), 'storm-tvs'))
     const facts = make('ul')
-    facts.append(...stormFacts(s, status!, simple).map((fact) => make('li', fact)))
+    facts.append(...stormFacts(s, status!, simple, units.speed).map((fact) => make('li', fact)))
     box.append(facts)
     if (relative && s.movement) box.append(useButton(s))
     box.append(make('small', 'Found by the radar\'s own software, which can miss things or be wrong.'))
@@ -372,6 +390,21 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
     setSimple(on: boolean): void {
       if (on === simple) return
       simple = on
+      update()
+    },
+    /**
+     * The units of the speeds and distances in the list, the details, the table and the typed
+     * movement. The caller gives the usual ones for the simple view. Only how things are written
+     * changes: a movement that was typed and is taken out stays the same movement.
+     */
+    setUnits(next: Units): void {
+      if (next.speed === units.speed && next.distance === units.distance) return
+      // A sentence about a wrong speed names a unit, so it is said again for the box as it stands in the new one.
+      if (typed.error) {
+        const read = readTyped(typed.from, typedIn(typed.speed, typed.unit, next.speed), next.speed)
+        typed.error = typeof read === 'string' ? read : ''
+      }
+      units = next
       update()
     },
     /** The time of the scan in UTC, or in the zone of this computer. */

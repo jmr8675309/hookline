@@ -68,6 +68,18 @@ it('says where the storms go, in words', () => {
   expect(describeMotion({ fromDeg: 170, ms: 0.1 })).toBe('hardly moving')
 })
 
+it('says where the storms come from in degrees, in the unit of the full view', () => {
+  // 35 knots, which is 18.006 m/s.
+  const motion = { fromDeg: 250, ms: (35 * 1852) / 3600 }
+  expect(describeMotion(motion, 'kt')).toBe('from 250° at 35 kt')
+  expect(describeMotion(motion, 'mph')).toBe('from 250° at 40 mph')
+  expect(describeMotion(motion, 'm/s')).toBe('from 250° at 18.0 m/s')
+  expect(describeMotion({ fromDeg: 249.6, ms: 10 }, 'kt')).toBe('from 250° at 19 kt')
+  // North is written 0, never 360, and never a negative angle.
+  expect(describeMotion({ fromDeg: 359.7, ms: 10 }, 'kt')).toBe('from 0° at 19 kt')
+  for (const unit of ['mph', 'kt', 'm/s'] as const) expect(describeMotion({ fromDeg: 170, ms: 0.1 }, unit)).toBe('hardly moving')
+})
+
 it('reads the cell of a grid under a point, also across the date line', () => {
   const grid: Grid = { product: 'MESH', timeMs: 0, west: 179.5, north: 20, stepDeg: 0.5, cols: 3, rows: 2, scale: 10, offset: 1, raw: Uint16Array.of(0, 11, 21, 1, 0, 256) }
   expect(sampleGrid(grid, { lat: 19.9, lon: -179.9 })).toEqual({ kind: 'value', value: 1 })

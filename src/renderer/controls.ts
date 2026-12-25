@@ -1,3 +1,4 @@
+import { DISTANCE_UNITS, SPEED_UNITS, UNIT_WORDS, type Units } from '../core/format'
 import { whyNot } from '../core/products/available'
 import { CATALOG, infoOf, SIMPLE, type ProductInfo } from '../core/products/catalog'
 import type { Product } from '../core/types'
@@ -32,6 +33,7 @@ export interface ControlDeps {
   tilt(index: number): void
   simple(on: boolean): void
   utc(on: boolean): void
+  units(units: Units): void
   panes(count: PaneCount): void
 }
 export interface ControlState {
@@ -83,6 +85,15 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
   // Times in UTC, for the full view only.
   const utc = part('mode-utc')
   utc.addEventListener('click', () => deps.utc(!state?.view.utc))
+  // The units of speeds and of distances, for the full view only. One of each is chosen.
+  const unitButtons = <K extends keyof Units>(kind: K, names: readonly Units[K][]) => names.map((unit) => {
+    const button = make('button', unit, `${kind}-${unit}`)
+    button.title = `${kind === 'speed' ? 'Speeds' : 'Distances'} in ${UNIT_WORDS[unit]}`
+    button.addEventListener('click', () => state && deps.units({ ...state.view.units, [kind]: unit }))
+    part(`units-${kind}`).append(button)
+    return { kind, unit, button }
+  })
+  const units = [...unitButtons('speed', SPEED_UNITS), ...unitButtons('distance', DISTANCE_UNITS)]
 
   const counts = PANE_COUNTS.map((count) => {
     const button = make('button', mapCount(count), `panes-${count}`)
@@ -167,6 +178,8 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     full.setAttribute('aria-pressed', String(!view.simple))
     utc.hidden = view.simple
     utc.setAttribute('aria-pressed', String(view.utc))
+    for (const kind of ['speed', 'distance'] as const) part(`units-${kind}`).hidden = view.simple
+    for (const { kind, unit, button } of units) button.setAttribute('aria-pressed', String(view.units[kind] === unit))
     for (const { count, button } of counts) button.setAttribute('aria-pressed', String(count === view.panes))
     for (const { id, button } of buttons) {
       const reason = reasonFor(id)
