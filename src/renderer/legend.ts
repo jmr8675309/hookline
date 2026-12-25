@@ -1,5 +1,5 @@
 import { FOLDED, PALETTES, rgbaAt, type Palette, type Rgba } from '../core/colors'
-import { nativeTicks, shareOf, SLOT_OF, slotInfo, tidy, valueAtShare, type SlotInfo } from '../core/palettes'
+import { nativeTicks, shareOf, SLOT_OF, slotInfo, tidy, valueAtShare, type Slot, type SlotInfo } from '../core/palettes'
 import { RANGE_FOLDED, type Product } from '../core/types'
 import type { Picture } from '../shared/api'
 import { make } from './dom'
@@ -61,6 +61,58 @@ export function legendColorAt(palette: Palette, ticks: readonly number[], share:
   return palette.hideBelow !== undefined && value < palette.hideBelow ? null : rgbaAt(palette, value)
 }
 
+/**
+ * Where the data can go past the ends of the bar. A value out there is drawn in the color of the
+ * palette's end (see `rgbaAt`), so the bar must not look as if the data ended there.
+ *
+ * What the radar measures comes with its own scale and offset in each file (NWS document 2620002
+ * for the RDA and RPG, message 31; read in level2/messages.ts). Velocity in steps of 0.5 m/s is
+ * (code - 129) / 2 and reaches 63 m/s either way, and Hookline's own velocity goes further once
+ * wrapped values are put right. The bar ends at 135 mph, which is 60 m/s. Spectrum width has the
+ * same codes, and its bar ends at 60 mph, 27 m/s. Differential reflectivity is (code - 418) / 32
+ * with codes of 16 bits: from -13 dB to about 20, where the bar shows -4 to 8. Correlation, at
+ * (code + 60.5) / 300, and phase stay inside their bars.
+ *
+ * The radar's own products (NWS document 2620001 for class 1 users; read in level3/digital.ts):
+ * specific phase is (code - 43) / 20 up to code 243, so from just under -2 to 10 degrees per km.
+ * The highest level of VIL means "80 or more". Rain totals and rain rates can be far higher than
+ * 12 in their files. How high a radar's rain rate really goes we could not confirm. Echo tops
+ * above 70,000 ft are not sent as a value at all, so nothing lies past that end.
+ *
+ * Hail size and rotation tracks from MRMS have no upper limit in their files. Hookline's own
+ * shear is kept up to 0.1 per second either way (products/derive.ts).
+ */
+const PAST: Partial<Record<Slot, { below?: true; above?: true }>> = {
+  velocity: { below: true, above: true }, width: { above: true }, zdr: { below: true, above: true }, kdp: { below: true, above: true },
+  shear: { below: true, above: true }, rotation: { above: true }, vil: { above: true }, rate: { above: true }, rain: { above: true }, hail: { above: true },
+}
+
+/** The ends of a bar that values can lie beyond, with the color of that end. */
+export interface OpenEnds { below: boolean; above: boolean }
+
+/** `palette`: the one on the map. What it does not draw takes no color, so a bar that hides everything under its first value has no open end there. */
+export function openEnds(info: SlotInfo, palette?: Palette): OpenEnds {
+  const past = PAST[info.slot]
+  const hidden = palette?.hideBelow !== undefined && palette.hideBelow > (nativeTicks(info)[0] ?? -Infinity)
+  return { below: past?.below === true && !hidden, above: past?.above === true }
+}
+
+/** A value of the palette in the unit of the bar, short enough for a sentence. */
+const shownValue = (info: SlotInfo, native: number) => `${tidy(Number(info.units[info.shown]!.fromNative(native).toPrecision(3)))} ${info.units[info.shown]!.name}`.trim()
+
+/**
+ * Says in words what the marks at the ends of a bar mean: past the palette's last color on
+ * that side, everything is drawn in that one color. Empty for a bar without such an end, and for one
+ * that names steps, whose last name already covers everything beyond.
+ */
+export function legendNote(info: SlotInfo, simple: boolean, palette: Palette): string {
+  if (namesSteps(info, simple) || palette.kinds || palette.stops.length === 0) return ''
+  const { below, above } = openEnds(info, palette)
+  const [low, high] = [shownValue(info, palette.stops[0]![0]), shownValue(info, palette.stops.at(-1)![0])]
+  if (below && above) return `Everything above ${high} is drawn in the same color, and so is everything below ${low}.`
+  return above ? `Everything above ${high} is drawn in the same color.` : below ? `Everything below ${low} is drawn in the same color.` : ''
+}
+
 /** The simple view names the steps of a slot where the cursor reading uses those very names. */
 const namesSteps = (info: SlotInfo, simple: boolean): boolean => simple && info.named === true && info.steps !== undefined
 
@@ -89,12 +141,16 @@ export function legendMarks(info: SlotInfo, simple: boolean): number[] {
  *
  * Zero is the value that matters most on a bar that runs both ways, so where leaving out
  * evenly would drop it, the next even choice that keeps it is taken instead.
+ *
+ * An end that values can lie beyond says so: "135+" for that much or more, "≤-135" for that
+ * much or less. Names of steps stay as they are.
  */
-export function legendLabels(info: SlotInfo, simple: boolean, widthPx: number, measure: (text: string) => number): LegendLabel[] {
+export function legendLabels(info: SlotInfo, simple: boolean, widthPx: number, measure: (text: string) => number, open: OpenEnds = openEnds(info)): LegendLabel[] {
   const names = namesSteps(info, simple)
+  const value = (t: number, i: number) => (i === 0 && open.below ? `≤${tidy(t)}` : i === info.ticks.length - 1 && open.above ? `${tidy(t)}+` : tidy(t))
   const all = names
     ? stretches(info).map((s) => ({ share: (s.from + s.to) / 2, text: s.text }))
-    : info.ticks.map((t, i) => ({ share: i / (info.ticks.length - 1), text: tidy(t) }))
+    : info.ticks.map((t, i) => ({ share: i / (info.ticks.length - 1), text: value(t, i) }))
   const place = ({ share, text }: { share: number; text: string }, row: number) => {
     const wide = measure(text)
     const centred = share * widthPx - wide / 2
@@ -177,6 +233,10 @@ export function drawScale(scale: HTMLElement, info: SlotInfo, palette: Palette, 
   const unitName = namesSteps(info, simple) ? '' : info.units[info.shown]!.name
   write(unit, unitName)
   unit.classList.toggle('sign', SIGN.test(unitName))
+  // What the marks at its ends mean, for a pointer that rests on it.
+  const note = legendNote(info, simple, palette)
+  if (note) scale.title = note
+  else scale.removeAttribute('title')
 
   const [wide, ratio] = [bar.clientWidth, devicePixelRatio]
   const was = drawn.get(scale)
@@ -203,7 +263,7 @@ export function drawScale(scale: HTMLElement, info: SlotInfo, palette: Palette, 
   for (const share of legendMarks(info, simple)) ctx.fillRect(Math.round(share * (width - thick)), deep, thick, height - deep)
 
   ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  const fitting = legendLabels(info, simple, wide, (text) => Math.ceil(ctx.measureText(text).width))
+  const fitting = legendLabels(info, simple, wide, (text) => Math.ceil(ctx.measureText(text).width), openEnds(info, palette))
   labels.dataset['rows'] = fitting.some((l) => l.row) ? '2' : '1'
   labels.replaceChildren(...fitting.map(({ share, text, edge, row }) => {
     const label = make('span', text)

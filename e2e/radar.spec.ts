@@ -63,7 +63,7 @@ test('readout, stale warning, beam height, and quick product switching', async (
   // Values along the bar, in the unit of the reading, with the words for its two ends.
   await expect(page.getByTestId('legend-low')).toHaveText('toward')
   await expect(page.getByTestId('legend-high')).toHaveText('away')
-  await expect(page.getByTestId('legend-labels').locator('span')).toHaveText(['-135', '-90', '-45', '0', '45', '90', '135'])
+  await expect(page.getByTestId('legend-labels').locator('span')).toHaveText(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
   await expect(page.getByTestId('legend-unit')).toHaveText('mph')
   await expect(page.getByTestId('legend-folded')).toBeHidden()
   await page.keyboard.press(']')

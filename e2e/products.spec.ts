@@ -215,6 +215,49 @@ test('the bar names its keys, the menu numbers the first six products, and maps 
   await app.close()
 })
 
+test('the color bar says where values go on past its ends', async () => {
+  // 30 m/s away, everywhere, in Hookline's own velocity, and far enough out to lie under the bar too.
+  const { app, page, errors } = await open({ answers: { CLEAN: { code: 25_500, scale: 100, offset: 22_500, gates: 4000 }, ZDR: { code: 160, scale: 16, offset: 128 } } })
+  const [labels, scale, readout] = [page.getByTestId('legend-labels').locator('span'), page.locator('.legend .scale'), page.getByTestId('readout')]
+  // Reflectivity has no such end, so its bar says nothing.
+  await expect(labels).toHaveText(['0', '10', '20', '30', '40', '50', '60', '70', '80'])
+  await expect(scale).not.toHaveAttribute('title')
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await expect(labels).toHaveText(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
+  await expect(scale).toHaveAttribute('title', 'Everything above 134 mph is drawn in the same color, and so is everything below -134 mph.')
+  // The pointer can rest on the bar to read that, and the reading under it goes on.
+  const bar = (await page.getByTestId('legend-bar').boundingBox())!
+  const over = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 }
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.scale')?.getAttribute('title') ?? null, over)).toMatch(/^Everything above/)
+  await page.mouse.move(over.x, over.y)
+  await expect(readout).toContainText('67 mph away')
+  await pick(page, 'ZDR')
+  await page.locator('body[data-drawn="made-KTLX|ZDR|0"]').waitFor()
+  await expect(labels).toHaveText(['≤-4', '-2', '0', '2', '4', '6', '8+'])
+  await expect(scale).toHaveAttribute('title', 'Everything above 8 dB is drawn in the same color, and so is everything below -4 dB.')
+  await pick(page, 'TOPS')
+  await page.locator('body[data-drawn="made-KTLX|TOPS|0"]').waitFor()
+  await expect(labels.last()).toHaveText('70')
+  await expect(scale).not.toHaveAttribute('title')
+  // The simple view keeps numbers where it has no names for them, and its names as they were.
+  await setSimple(page, true)
+  await pick(page, 'CLEAN')
+  await page.locator('body[data-drawn="made-KTLX|CLEAN|0"]').waitFor()
+  await expect(labels).toHaveText(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
+  await expect(scale).toHaveAttribute('title', /^Everything above 134 mph/)
+  await pick(page, 'REF')
+  await page.locator('body[data-drawn="made-KTLX|REF|0"]').waitFor()
+  await expect(labels.last()).toHaveText('Hail likely')
+  await expect(scale).not.toHaveAttribute('title')
+  await pick(page, 'MESHMAX')
+  await page.locator('body[data-drawn="made-KTLX|MESHMAX|0"]').waitFor()
+  await expect(labels.last()).toHaveText('Baseball')
+  await expect(scale).not.toHaveAttribute('title')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
 test('a product that cannot be had says why, and does nothing', async () => {
   const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 0.9, moments: ['REF', 'RHO'] }, { elevationDeg: 6, moments: ALL }]
   const { app, page } = await open({ scans: { KTLX: { ...hot, tilts } } })

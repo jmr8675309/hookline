@@ -68,6 +68,8 @@ button[aria-disabled='true'] > small { color: var(--dim); }
 .scale > div > [data-row='2'] { top: 1lh; }
 .scale > small { grid-area: 3 / 2; margin-left: 4px; font-size: inherit; }
 .scale > small.sign { margin-left: 1px; }
+/* A bar whose ends are marked says what the marks mean when the pointer rests on it, so on a map it has to feel the pointer. */
+.pane .scale[title] { pointer-events: auto; }
 .legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; }
 .legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1px 12px; }
 .base > span { margin-left: auto; padding: 4px 12px; background: var(--clear); font-family: var(--figures); font-variant-numeric: tabular-nums; }

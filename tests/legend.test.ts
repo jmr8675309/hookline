@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PALETTES, rgbaAt, type Palette } from '../src/core/colors'
 import { nativeTicks, shareOf, SLOTS, slotInfo, tidy, valueAtShare, type SlotInfo } from '../src/core/palettes'
 import type { MomentSweep } from '../src/core/types'
-import { kindsIn, legendColorAt, legendLabels, legendMarks, type LegendLabel } from '../src/renderer/legend'
+import { kindsIn, legendColorAt, legendLabels, legendMarks, legendNote, openEnds, type LegendLabel } from '../src/renderer/legend'
 
 const sweep = (raw: number[], scale: number, offset: number) => ({ sweep: { raw: Uint16Array.from(raw), scale, offset } as unknown as MomentSweep })
 
@@ -41,6 +41,11 @@ function span(label: LegendLabel, width: number): [left: number, right: number] 
   return [left, left + wide]
 }
 const texts = (info: SlotInfo, simple: boolean, width: number) => legendLabels(info, simple, width, measure).map((l) => l.text)
+/** What the bar writes at each of its values. An end that values can lie beyond says so. */
+function written(info: SlotInfo): string[] {
+  const { below, above } = openEnds(info)
+  return info.ticks.map((t, i) => (i === 0 && below ? `≤${tidy(t)}` : i === info.ticks.length - 1 && above ? `${tidy(t)}+` : tidy(t)))
+}
 
 describe('the color of the bar', () => {
   // Made up, to try every case: clear at the low end, see-through, a flat band, and uneven steps.
@@ -84,7 +89,7 @@ describe('the labels of the bar', () => {
     for (const info of BARS) {
       const ticks = nativeTicks(info)
       const labels = legendLabels(info, false, 2000, measure)
-      expect(labels.map((l) => l.text), info.slot).toEqual(info.ticks.map((t) => tidy(t)))
+      expect(labels.map((l) => l.text), info.slot).toEqual(written(info))
       labels.forEach((l, i) => expect(l.share, `${info.slot} ${l.text}`).toBe(shareOf(ticks, ticks[i]!)))
     }
     expect(texts(slotInfo('reflectivity'), false, 300)).toEqual(['0', '10', '20', '30', '40', '50', '60', '70', '80'])
@@ -108,14 +113,14 @@ describe('the labels of the bar', () => {
 
   it('keep the first and the last wherever the two fit', () => {
     for (const info of BARS) for (const width of WIDTHS) {
-      const [first, last] = [tidy(info.ticks[0]!), tidy(info.ticks.at(-1)!)]
+      const [first, last] = [written(info)[0]!, written(info).at(-1)!]
       const got = texts(info, false, width)
       const what = `${info.slot} at ${width}`
       if (measure(first) + 6 + measure(last) <= width) expect([got[0], got.at(-1)], what).toEqual([first, last])
       else expect(got, what).toEqual(measure(last) <= width ? [last] : [])
     }
-    // With these letters the two ends of every bar fit from 70 pixels on, and of reflectivity at 44 too.
-    for (const info of BARS) for (const width of [70, 170, 300]) expect(texts(info, false, width).length, `${info.slot} at ${width}`).toBeGreaterThanOrEqual(2)
+    // With these letters the two ends of every bar fit from 90 pixels on, and of reflectivity at 44 too.
+    for (const info of BARS) for (const width of [90, 170, 300]) expect(texts(info, false, width).length, `${info.slot} at ${width}`).toBeGreaterThanOrEqual(2)
     expect(texts(slotInfo('reflectivity'), false, 44)).toEqual(['0', '80'])
     expect(texts(slotInfo('reflectivity'), true, 300).at(0)).toBe('Very weak')
     expect(texts(slotInfo('reflectivity'), true, 300).at(-1)).toBe('Hail likely')
@@ -131,7 +136,8 @@ describe('the labels of the bar', () => {
 
   it('keep zero on a bar that runs both ways, rather than the two values beside it', () => {
     const wind = slotInfo('velocity')
-    const [first, last] = [tidy(wind.ticks[0]!), tidy(wind.ticks.at(-1)!)]
+    const [first, last] = [written(wind)[0]!, written(wind).at(-1)!]
+    expect([first, last]).toEqual(['≤-135', '135+'])
     expect(wind.ticks).toHaveLength(7)
     expect(wind.ticks[3]).toBe(0)
     expect(texts(wind, false, 170)).toEqual([first, '0', last]) // Every second one would leave zero out.
@@ -162,8 +168,8 @@ describe('the labels of the bar', () => {
     for (const info of BARS.filter((s) => !s.named)) {
       for (const width of WIDTHS) expect(legendLabels(info, true, width, measure), `${info.slot} at ${width}`).toEqual(legendLabels(info, false, width, measure))
     }
-    expect(texts(slotInfo('velocity'), true, 300)).toEqual(slotInfo('velocity').ticks.map((t) => tidy(t)))
-    expect(texts(slotInfo('rain'), true, 2000)).toEqual(['0.01', '0.1', '0.25', '0.5', '1', '2', '3', '5', '8', '12'])
+    expect(texts(slotInfo('velocity'), true, 400)).toEqual(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
+    expect(texts(slotInfo('rain'), true, 2000)).toEqual(['0.01', '0.1', '0.25', '0.5', '1', '2', '3', '5', '8', '12+'])
   })
 
   it('put names on two lines by turns before leaving any out', () => {
@@ -174,6 +180,96 @@ describe('the labels of the bar', () => {
     expect(legendLabels(info, true, 2000, measure).every((l) => l.row === undefined)).toBe(true)
     expect(legendLabels(info, false, 44, measure).every((l) => l.row === undefined)).toBe(true) // Numbers stay on one line.
     expect(texts(info, true, 170)).toEqual(['Very weak', 'Heavy', 'Hail likely'])
+  })
+})
+
+describe('the ends of the bar', () => {
+  const open = (slot: Parameters<typeof slotInfo>[0]) => openEnds(slotInfo(slot))
+  const [none, above, both] = [{ below: false, above: false }, { below: false, above: true }, { below: true, above: true }]
+
+  it('say so where values can lie beyond them', () => {
+    expect(Object.fromEntries(BARS.map((s) => [s.slot, openEnds(s)]))).toEqual({
+      reflectivity: none, velocity: both, width: above, zdr: both, rho: none, phi: none, kdp: both, shear: both, rotation: above,
+      tops: none, vil: above, rate: above, rain: above, hail: above, 'sat-IR': none, 'sat-VAPOR': none, 'sat-VISIBLE': none,
+    })
+    expect(texts(slotInfo('velocity'), false, 2000)).toEqual(['≤-135', '-90', '-45', '0', '45', '90', '135+'])
+    expect(texts(slotInfo('zdr'), false, 2000)).toEqual(['≤-4', '-2', '0', '2', '4', '6', '8+'])
+    expect(texts(slotInfo('width'), false, 2000)).toEqual(['0', '10', '20', '30', '40', '50', '60+'])
+    expect(texts(slotInfo('vil'), false, 2000).at(-1)).toBe('80+')
+    expect(texts(slotInfo('hail'), false, 2000).at(-1)).toBe('4+')
+    expect(texts(slotInfo('shear'), false, 2000)).toEqual(['≤-0.02', '-0.01', '0', '0.01', '0.02', '0.03', '0.04+'])
+    // Nothing lies past these: echo tops over 70,000 ft are not sent as a value, and phase ends at 360.
+    expect(texts(slotInfo('tops'), false, 2000).at(-1)).toBe('70')
+    expect(texts(slotInfo('phi'), false, 2000)).toEqual(['0', '60', '120', '180', '240', '300', '360'])
+  })
+
+  it('are open exactly where the codes of a file reach past the bar', () => {
+    // (code - offset) / scale, with the scales, offsets and highest codes that the radars send.
+    const reach = (scale: number, offset: number, last: number) => [(2 - offset) / scale, (last - offset) / scale] as const
+    const past = (slot: Parameters<typeof slotInfo>[0], [low, high]: readonly [number, number]) => {
+      const ticks = nativeTicks(slotInfo(slot))
+      return { below: low < ticks[0]!, above: high > ticks.at(-1)! }
+    }
+    expect(past('velocity', reach(2, 129, 255))).toEqual(open('velocity'))
+    expect(past('zdr', reach(32, 418, 1058))).toEqual(open('zdr'))
+    expect(reach(32, 418, 1058)).toEqual([-13, 20])
+    expect(past('kdp', reach(20, 43, 243))).toEqual(open('kdp'))
+    expect(past('phi', [0, 360])).toEqual(open('phi'))
+    // Spectrum width is never negative, and correlation ends a hair past 1.05, less than one step of its codes.
+    expect(past('width', reach(2, 129, 255)).above).toBe(true)
+    expect(reach(300, -60.5, 255)[1] - 1.05).toBeLessThan(1 / 300)
+    expect(reach(300, -60.5, 255)[0]).toBeGreaterThan(0.2)
+  })
+
+  it('are not marked at the low end when the palette on the map hides everything under it', () => {
+    const info = slotInfo('zdr')
+    const hiding: Palette = { ...PALETTES.ZDR, hideBelow: -1 }
+    expect(openEnds(info, PALETTES.ZDR)).toEqual(both)
+    expect(openEnds(info, { ...PALETTES.ZDR, hideBelow: -6 })).toEqual(both) // Values from -6 to -4 are drawn, in the color of the end.
+    expect(openEnds(info, hiding)).toEqual(above)
+    expect(legendLabels(info, false, 2000, measure, openEnds(info, hiding)).map((l) => l.text)).toEqual(['-4', '-2', '0', '2', '4', '6', '8+'])
+    expect(legendNote(info, false, hiding)).toBe('Everything above 8 dB is drawn in the same color.')
+  })
+
+  it('leave the names of the simple view as they are', () => {
+    for (const slot of ['reflectivity', 'shear', 'rotation', 'hail'] as const) {
+      expect(texts(slotInfo(slot), true, 2000).join(' '), slot).not.toMatch(/[+≤]/)
+      expect(legendNote(slotInfo(slot), true, PALETTES[slot === 'reflectivity' ? 'REF' : slot === 'shear' ? 'SHEAR' : slot === 'rotation' ? 'ROTATION' : 'MESH']), slot).toBe('')
+    }
+    // Numbers are marked in both views.
+    expect(texts(slotInfo('rain'), true, 2000).at(-1)).toBe('12+')
+  })
+
+  it('say in words, with the ends of the palette on the map, that everything beyond has one color', () => {
+    const note = (slot: Parameters<typeof slotInfo>[0], palette: Palette, simple = false) => legendNote(slotInfo(slot), simple, palette)
+    // 60 m/s is 134 mph: the palette ends a little before the bar does.
+    expect(note('velocity', PALETTES.CLEAN)).toBe('Everything above 134 mph is drawn in the same color, and so is everything below -134 mph.')
+    expect(note('velocity', PALETTES.CLEAN, true)).toBe(note('velocity', PALETTES.CLEAN))
+    expect(note('width', PALETTES.SW)).toBe('Everything above 67.1 mph is drawn in the same color.')
+    expect(note('zdr', PALETTES.ZDR)).toBe('Everything above 8 dB is drawn in the same color, and so is everything below -4 dB.')
+    expect(note('kdp', PALETTES.KDP)).toBe('Everything above 8 °/km is drawn in the same color, and so is everything below -2 °/km.')
+    expect(note('shear', PALETTES.SHEAR)).toBe('Everything above 0.04 per second is drawn in the same color, and so is everything below -0.02 per second.')
+    expect(note('rotation', PALETTES.ROTATION)).toBe('Everything above 0.03 per second is drawn in the same color.')
+    expect(note('vil', PALETTES.VIL)).toBe('Everything above 80 kg/m² is drawn in the same color.')
+    expect(note('rain', PALETTES.RAINT)).toBe('Everything above 12 in is drawn in the same color.')
+    expect(note('rate', PALETTES.RATE)).toBe('Everything above 12 in/h is drawn in the same color.')
+    expect(note('hail', PALETTES.MESH)).toBe('Everything above 4.02 in is drawn in the same color.')
+    for (const [slot, palette] of [['reflectivity', PALETTES.REF], ['tops', PALETTES.TOPS], ['rho', PALETTES.RHO], ['phi', PALETTES.PHI], ['class', PALETTES.CLASS]] as const) expect(note(slot, palette), slot).toBe('')
+    // A palette of one's own that ends earlier: the sentence follows it, and it is true of the map.
+    const short: Palette = { unit: 'm/s', stops: [[-20, '#0000ff'], [0, '#000000'], [30, '#ff0000']] }
+    expect(note('velocity', short)).toBe('Everything above 67.1 mph is drawn in the same color, and so is everything below -44.7 mph.')
+    for (const beyond of [30.1, 45, 63, 127]) expect(rgbaAt(short, beyond)).toEqual(rgbaAt(short, 30))
+    for (const beyond of [-20.1, -63.5, -127]) expect(rgbaAt(short, beyond)).toEqual(rgbaAt(short, -20))
+  })
+
+  it('tell the truth about every palette Hookline starts with', () => {
+    for (const [product, palette] of Object.entries(PALETTES) as [keyof typeof PALETTES, Palette][]) {
+      if (palette.kinds) continue
+      const [first, last] = [palette.stops[0]![0], palette.stops.at(-1)![0]]
+      const far = Math.abs(last - first) * 3
+      expect(rgbaAt(palette, last + far), product).toEqual(rgbaAt(palette, last))
+      expect(rgbaAt(palette, first - far), product).toEqual(rgbaAt(palette, first))
+    }
   })
 })
 
