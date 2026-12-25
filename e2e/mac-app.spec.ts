@@ -140,6 +140,56 @@ test('a settings write that never ends cannot keep the app from quitting', async
   expect(Date.now() - started).toBeLessThan(12_000)
 })
 
+/** As on every start but the first: the place of the window is saved already, so closing it writes nothing. */
+const launchWithNothingToWrite = async () => {
+  const profile = await freshProfile()
+  const { app } = await launch(profile)
+  await resize(app)
+  const savedWidth = async () => (JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')) as { window?: { width?: number } }).window?.width
+  await expect.poll(savedWidth, { timeout: 10_000 }).toBe(1040)
+  return app
+}
+
+// In the next two the window is not held back, so it goes and Electron goes on to 'will-quit' by itself, with
+// no code of Hookline around it. A quit that is asked for while Electron is still sending that does nothing.
+test('quitting ends the app after the page has crashed, with nothing left to write', async () => {
+  const app = await launchWithNothingToWrite()
+  const crashed = await app.evaluate(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]!
+    // As after the crash that Hookline does not reload from. That one shows a message, which a test must not.
+    webContents.reload = () => {}
+    return new Promise<boolean>((done) => {
+      webContents.once('render-process-gone', () => done(webContents.isCrashed()))
+      webContents.forcefullyCrashRenderer()
+    })
+  })
+  expect(crashed).toBe(true)
+  const [child, gone] = [app.process(), app.waitForEvent('close', { timeout: 20_000 })]
+  try {
+    await app.evaluate(({ app }) => app.quit()).catch(() => {})
+    await gone
+  } finally {
+    child.kill()
+  }
+})
+
+test('quitting a second time ends the app while the page is slow to save, with nothing left to write', async () => {
+  const app = await launchWithNothingToWrite()
+  const [child, gone] = [app.process(), app.waitForEvent('close', { timeout: 20_000 })]
+  try {
+    await app.evaluate(({ app, ipcMain }) => {
+      // The word of the page that it has saved comes too late: the second quit has taken the window by then.
+      ipcMain.removeHandler('page:saved')
+      ipcMain.handle('page:saved', () => {})
+      app.quit()
+      app.quit()
+    }).catch(() => {})
+    await gone
+  } finally {
+    child.kill()
+  }
+})
+
 test('the running app is called Hookline, as the menu bar of a Mac and the settings folder show it', async () => {
   const { app } = await launch(await freshProfile())
   expect(await app.evaluate(({ app }) => app.name)).toBe('Hookline')

@@ -5,6 +5,13 @@
  * gone, must never keep the app from quitting.
  *
  * `quit` brings `will-quit` once more. That one, and any after it, is let through.
+ *
+ * `quit` is never called in the turn in which `will-quit` came, only in a later one. Electron
+ * ignores a quit that is asked for while it is still sending `will-quit` (`Browser::Quit` in its
+ * shell/browser/browser.cc starts with `if (is_quitting_) return;`), and with no write under way
+ * the wait below is over before Electron has the answer of this listener. That happens when
+ * Electron goes on with a quit by itself after the window has gone: with Cmd+Q pressed twice
+ * while the page is slow to save, and after the page has crashed.
  */
 export function quitAfterWrites(settled: () => Promise<unknown>, quit: () => void, limitMs: number): (event: { preventDefault(): void }) => void {
   let state: 'open' | 'waiting' | 'done' = 'open'
@@ -18,7 +25,7 @@ export function quitAfterWrites(settled: () => Promise<unknown>, quit: () => voi
       if (state === 'done') return
       state = 'done'
       clearTimeout(limit)
-      quit()
+      setImmediate(quit)
     }
     const limit = setTimeout(go, limitMs)
     void settled().then(go, go)

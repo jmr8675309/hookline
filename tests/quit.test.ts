@@ -13,6 +13,8 @@ const write = () => {
   const done = new Promise<void>((resolve, reject) => { [finish, fail] = [resolve, reject] })
   return { done, finish, fail }
 }
+/** The quit is handed to the turn after the one in which the wait was over. The clock of the tests puts that turn 1 ms later when the wait ended in a timer. */
+const laterTurn = () => vi.advanceTimersByTimeAsync(1)
 
 describe('quitting after the writes', () => {
   beforeEach(() => { vi.useFakeTimers() })
@@ -46,6 +48,7 @@ describe('quitting after the writes', () => {
     await vi.advanceTimersByTimeAsync(2999)
     expect(quit).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
+    await laterTurn()
     expect(quit).toHaveBeenCalledTimes(1)
     const next = quitEvent()
     onWillQuit(next)
@@ -80,7 +83,23 @@ describe('quitting after the writes', () => {
     quitAfterWrites(() => slow.done, quitSlow, 3000)(quitEvent())
     await vi.advanceTimersByTimeAsync(3000)
     slow.finish()
-    await vi.advanceTimersByTimeAsync(0)
+    await laterTurn()
     expect(quitSlow).toHaveBeenCalledTimes(1)
+  })
+
+  it('never goes on with the quit in the turn that holds it back, where Electron would ignore it', async () => {
+    // As Electron: a quit asked for while it is still sending `will-quit` does nothing. And it is still
+    // sending it while the promise jobs of the listener run, when no other code of the app is around it.
+    let sending = true
+    const quit = vi.fn(() => { if (sending) throw new Error('Asked to quit while will-quit was being sent') })
+    const onWillQuit = quitAfterWrites(() => Promise.resolve(), quit, 3000)
+    onWillQuit(quitEvent())
+    for (let job = 0; job < 20; job++) await Promise.resolve()
+    expect(quit).not.toHaveBeenCalled()
+    sending = false
+    await laterTurn()
+    expect(quit).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(quit).toHaveBeenCalledTimes(1)
   })
 })
