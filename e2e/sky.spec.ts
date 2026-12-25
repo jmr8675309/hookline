@@ -82,13 +82,22 @@ test('a past scan gets the satellite picture of its own time', async () => {
     const at = Number((await asked(app)).filter((a) => a.startsWith('sky IR ')).at(-1)!.split(' ')[2])
     return Math.round((Date.now() - at) / 60_000)
   }).toBeGreaterThanOrEqual(60)
-  const time = new Date(Date.now() - 62 * 60_000).getTime()
-  // In the hour after midnight the picture is from yesterday, and the heading then leads with the date.
-  const shown = /over infrared (?:[A-Z][a-z]+ \d+, )?(\d+):(\d+)/.exec(await page.getByTestId('heading-0').innerText())!
-  const minutes = (Number(shown[1]) % 12) * 60 + Number(shown[2])
-  const wanted = (new Date(time).getHours() % 12) * 60 + new Date(time).getMinutes()
-  const apart = Math.abs(minutes - wanted)
-  expect(Math.min(apart, 720 - apart)).toBeLessThanOrEqual(2) // Twelve o'clock comes right after eleven.
+  const shown = (await page.getByTestId('heading-0').innerText()).split(' · ').find((part) => part.startsWith('over infrared '))
+  // The picture is from 62 minutes ago, give or take two. Its time is written as this computer writes one, with the
+  // zone: "7:58 PM EST" in US English, "19:58 MEZ" in German. In the hour after midnight the picture is from
+  // yesterday, and the heading then leads with the date: "Dec 24, 11:58 PM EST" or "24. Dez., 23:58 MEZ".
+  const wanted = await page.evaluate(() => {
+    const zone = (ms: number) => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(ms).find((p) => p.type === 'timeZoneName')!.value
+    const written = (ms: number, nowMs: number) => {
+      const [then, now] = [new Date(ms), new Date(nowMs)]
+      const date = then.toDateString() === now.toDateString() ? '' : `${then.toLocaleDateString([], { month: 'short', day: 'numeric' })}, `
+      return `over infrared ${date}${then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${zone(ms)}`
+    }
+    const now = Date.now()
+    // The heading was written a moment ago, which may have been before midnight.
+    return [...new Set([64, 63, 62, 61, 60].flatMap((old) => [now, now - 60_000].map((then) => written(now - old * 60_000, then))))]
+  })
+  expect(wanted).toContain(shown)
   await app.close()
 })
 
