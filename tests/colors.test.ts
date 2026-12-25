@@ -80,9 +80,40 @@ describe('velocity for color-blind viewers', () => {
     })
   }
   it.each(Object.entries(SIGHT))('toward and away stay apart with %s', (_name, matrix) => {
-    for (let speed = 10; speed <= 45; speed += 2.5) {
+    // Up to the last color, and past it, where every faster wind takes the color of the end.
+    for (let speed = 10; speed <= 70; speed += 2.5) {
       const [t, a] = [-speed, speed].map((v) => lab(seen(colorAt(PALETTES.VEL, v), matrix)))
-      expect(Math.hypot(t![0] - a![0], t![1] - a![1], t![2] - a![2])).toBeGreaterThan(25)
+      expect(Math.hypot(t![0] - a![0], t![1] - a![1], t![2] - a![2]), `at ${speed} m/s`).toBeGreaterThan(25)
+    }
+  })
+})
+
+describe('the fastest winds', () => {
+  const END = PALETTES.VEL.stops.at(-1)![0]
+  const light = (v: number) => lab(colorAt(PALETTES.VEL, v))[0]
+
+  it('reach to 60 m/s on both sides', () => {
+    expect([PALETTES.VEL.stops[0]![0], END]).toEqual([-60, 60])
+  })
+  it('keep their hue to the end: blue toward the radar, orange away from it', () => {
+    for (const speed of [45, 50, 55, 60, 80]) {
+      const [toward, away] = [colorAt(PALETTES.VEL, -speed), colorAt(PALETTES.VEL, speed)]
+      expect(toward[2], `${-speed} m/s`).toBeGreaterThan(toward[0] + 100)
+      expect(toward[2], `${-speed} m/s`).toBeGreaterThan(toward[1])
+      expect(away[0], `${speed} m/s`).toBeGreaterThan(away[2] + 100)
+      expect(away[1] > away[2] && away[1] < away[0], `${speed} m/s`).toBe(true)
+    }
+  })
+  it('stay far apart for everyone, where they once faded to nearly the same white', () => {
+    for (let speed = 10; speed <= 70; speed += 2.5) {
+      const [t, a] = [-speed, speed].map((v) => lab(colorAt(PALETTES.VEL, v)))
+      expect(Math.hypot(t![0] - a![0], t![1] - a![1], t![2] - a![2]), `at ${speed} m/s`).toBeGreaterThan(60)
+    }
+  })
+  it('are still the lightest of their side, and each side only gets lighter away from zero', () => {
+    for (const side of [-1, 1]) {
+      for (let speed = 0.5; speed <= END; speed += 0.5) expect(light(side * speed), `${side * speed} m/s`).toBeGreaterThanOrEqual(light(side * (speed - 0.5)) - 0.01)
+      expect(light(side * END) - light(side * 40), `side ${side}`).toBeGreaterThan(8)
     }
   })
 })
@@ -93,7 +124,7 @@ describe('the palettes', () => {
   // Written out again on purpose: a swapped or shifted color must fail a test.
   it.each([
     ['REF', [[5, '#24414d'], [15, '#2b7078'], [25, '#38a187'], [35, '#9cc75a'], [42, '#f0cf4e'], [50, '#f08a35'], [57, '#dc4440'], [64, '#b82f7c'], [70, '#c986e0'], [80, '#fbf3ff']]],
-    ['VEL', [[-60, '#e3f8ff'], [-40, '#86d3fa'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'], [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#fbba62'], [60, '#fff3dc']]],
+    ['VEL', [[-60, '#8fd8ff'], [-40, '#53b5fe'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'], [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#f59c3c'], [60, '#ffc878']]],
     ['SW', [[0, '#1d2733'], [4, '#2f5f7d'], [8, '#4fa39a'], [12, '#d9c65c'], [18, '#f2803c'], [30, '#fff0e2']]],
     ['ZDR', [[-4, '#5d4b8c'], [-1, '#4a5a78'], [0, '#39434d'], [1, '#2f8291'], [2, '#5cb87b'], [3.5, '#e6cf55'], [5, '#e8743b'], [8, '#ffe6ee']]],
     ['PHI', [[0, '#1f2f52'], [60, '#2b6c9b'], [120, '#3aa694'], [180, '#a5c95b'], [240, '#efb045'], [360, '#fbe9dc']]],

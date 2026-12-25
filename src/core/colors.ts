@@ -32,11 +32,16 @@ const REFLECTIVITY: Palette = {
     [50, '#f08a35'], [57, '#dc4440'], [64, '#b82f7c'], [70, '#c986e0'], [80, '#fbf3ff'],
   ],
 }
+/**
+ * Blue toward the radar, orange away from it. Both sides get lighter away from zero, and both
+ * keep their hue to the end: were they to fade to white, the fastest wind toward the radar
+ * and the fastest away from it would look alike, right where the difference matters most.
+ */
 const WIND: Palette = {
   unit: 'm/s',
   stops: [
-    [-60, '#e3f8ff'], [-40, '#86d3fa'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'],
-    [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#fbba62'], [60, '#fff3dc'],
+    [-60, '#8fd8ff'], [-40, '#53b5fe'], [-25, '#3d93e6'], [-10, '#24549c'], [0, '#22262b'],
+    [10, '#8a4a1c'], [25, '#dd7f27'], [40, '#f59c3c'], [60, '#ffc878'],
   ],
 }
 /** Inches. Small amounts get as much room as large ones. */
