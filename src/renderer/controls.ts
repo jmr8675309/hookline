@@ -10,6 +10,9 @@ const GROUPS = ['Main', 'Storms', 'Rain and snow', 'Fine detail'] as const satis
 /** Keys 1 to 6. */
 const KEYS = 6
 
+/** How many maps, in words. "1x" read as a speed beside the loop. */
+export const mapCount = (count: number): string => (count === 1 ? '1 map' : `${count} maps`)
+
 export interface ControlDeps {
   product(product: Product): void
   tilt(index: number): void
@@ -50,7 +53,10 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
   const buttons = CATALOG.map(({ id }) => {
     const button = make('button', '', `product-${id}`)
     button.dataset['product'] = id // The card beneath the list explains the one under the pointer.
-    button.append(make('span'), make('small'))
+    // Its name, its key if it has one, and why it cannot be had.
+    const key = make('kbd')
+    key.setAttribute('aria-hidden', 'true')
+    button.append(make('span'), key, make('small'))
     button.addEventListener('click', () => choose(id))
     return { id, button }
   })
@@ -61,8 +67,7 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
   full.addEventListener('click', () => deps.simple(false))
 
   const counts = PANE_COUNTS.map((count) => {
-    const button = make('button', `${count}x`, `panes-${count}`)
-    button.setAttribute('aria-label', count === 1 ? '1 map' : `${count} maps`)
+    const button = make('button', mapCount(count), `panes-${count}`)
     button.addEventListener('click', () => {
       shut(counter)
       deps.panes(count)
@@ -95,6 +100,13 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
       return box
     })))
     offered = isSimple ? [...SIMPLE] : GROUPS.flatMap(of)
+    for (const { id, button } of buttons) {
+      const place = offered.indexOf(id)
+      const key = place >= 0 && place < KEYS ? String(place + 1) : ''
+      button.children[1]!.textContent = key
+      if (key) button.setAttribute('aria-keyshortcuts', key)
+      else button.removeAttribute('aria-keyshortcuts')
+    }
   }
 
   function showTilts({ scan, products, tilt, view }: ControlState): void {
@@ -133,12 +145,12 @@ export function createControls(deps: ControlDeps): (state: ControlState) => void
     for (const { id, button } of buttons) {
       const reason = reasonFor(id)
       button.children[0]!.textContent = infoOf(id)[view.simple ? 'plain' : 'name']
-      button.children[1]!.textContent = reason ?? ''
+      button.children[2]!.textContent = reason ?? ''
       allow(button, reason)
       button.setAttribute('aria-pressed', String(products[active] === id))
     }
     part('product-open').firstElementChild!.textContent = infoOf(products[active]!)[view.simple ? 'plain' : 'name']
-    part('panes-open').firstElementChild!.textContent = `${view.panes}x`
+    part('panes-open').firstElementChild!.textContent = mapCount(view.panes)
     showTilts(next)
   }
 }

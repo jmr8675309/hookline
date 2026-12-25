@@ -3,7 +3,7 @@ import { colorAt, FOLDED_RGB, PALETTES } from '../src/core/colors'
 import { CATALOG, infoOf, MAKERS, SIMPLE } from '../src/core/products/catalog'
 import type { Moment, Product } from '../src/core/types'
 import type { Storm, TiltInfo } from '../src/shared/api'
-import { asked, changeAnswer, countOf, drawn, KTLX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setSize, type FakeFeed, tiltTo, setSimple } from './fake'
+import { asked, changeAnswer, countOf, drawn, KTLX, openFake, PAEC, pick, pixelsOf, saved, scanInfo, sendStatus, sendStorms, setPanes, setSize, type FakeFeed, tiltTo, setSimple } from './fake'
 import { pixelOf } from './launch'
 
 const ALL: Moment[] = ['REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI']
@@ -172,6 +172,45 @@ test('the tilt menu says what a tilt is, and the simple view calls it height', a
   await expect(button).toHaveText('Height: High')
   await setSimple(page, false)
   await expect(button).toHaveText('Tilt 6.0°')
+  expect(errors).toEqual([])
+  await app.close()
+})
+
+test('the bar names its keys, the menu numbers the first six products, and maps are counted in words', async () => {
+  const { app, page, errors } = await open()
+  const count = page.getByTestId('panes-open')
+  await expect(count).toHaveText('1 map')
+  await count.click()
+  await expect(page.locator('#panes button')).toHaveText(['1 map', '2 maps', '4 maps', '8 maps'])
+  await page.getByTestId('panes-4').click()
+  await expect(count).toHaveText('4 maps')
+  await setPanes(page, 1)
+  await expect(count).toHaveText('1 map')
+  for (const [id, key] of [['product-open', 'Keys 1 to 6'], ['tilt-open', '[ and ]'], ['loop-play', 'Space'], ['loop-track', ', and .']] as const) {
+    expect(await page.getByTestId(id).getAttribute('title'), id).toContain(key)
+  }
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    const first: Product[] = simple ? [...SIMPLE] : ['REF', 'CLEAN', 'SRV', 'RHO', 'ZDR', 'CREF']
+    await page.getByTestId('product-open').click()
+    const keys = await page.locator('#product-list button').evaluateAll((buttons) => buttons.flatMap((b) => {
+      const [name, key] = [b.querySelector('span')!, b.querySelector('kbd')!]
+      if (!key.textContent) return []
+      const words = document.createRange()
+      words.selectNodeContents(name)
+      // The number stands right behind the name, on its last line if it has two, and is not read out as part of it.
+      const [last, box, edge] = [[...words.getClientRects()].at(-1)!, key.getBoundingClientRect(), b.getBoundingClientRect()]
+      const clear = box.left >= last.right && box.left < last.right + 12 && box.right <= edge.right && box.top >= last.top - 2 && box.bottom <= last.bottom + 2
+      return [{ product: (b as HTMLElement).dataset['product'], key: key.textContent, shortcut: b.getAttribute('aria-keyshortcuts'), clear, unread: key.getAttribute('aria-hidden') }]
+    }))
+    expect(keys).toEqual(first.map((product, i) => ({ product, key: String(i + 1), shortcut: String(i + 1), clear: true, unread: 'true' })))
+    await page.keyboard.press('Escape')
+    // Each number is the key that really chooses it.
+    for (const [i, product] of [...first.entries()].reverse()) {
+      await page.keyboard.press(String(i + 1))
+      await expect(page.getByTestId(`product-${product}`)).toHaveAttribute('aria-pressed', 'true')
+    }
+  }
   expect(errors).toEqual([])
   await app.close()
 })
@@ -433,17 +472,30 @@ test('places that no radar covers are not drawn, and a map of nothing else is em
 
 test('a long name and a loaded loop leave every button of the bar free', async () => {
   const past = [{ minutesOld: 125, code: 100 }, { minutesOld: 62, code: 120, broken: true }, { minutesOld: 30, code: 120 }, { minutesOld: 1, code: 210 }]
-  const { app, page } = await open({ past, view: { products: ['ZDR'] } }, { waitFor: 'made-KTLX|ZDR|0' })
+  const tilts: TiltInfo[] = [{ elevationDeg: 0.5, moments: ALL }, { elevationDeg: 0.5, moments: ALL, far: true }, { elevationDeg: 1.5, moments: ALL }]
+  const { app, page } = await open({ past, view: { products: ['ZDR'] }, scans: { KTLX: { ...hot, tilts } } }, { waitFor: 'made-KTLX|ZDR|0' })
   await page.keyboard.press(',')
   await expect(page.getByTestId('loop-note')).toHaveText('2 h 4 min, 1 missing')
-  for (const width of [900, 950, 1000, 1050, 1101, 1200, 1440]) {
+  const crowded = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('#bar > :not(#loop), #loop > *')].map((e) => ({ name: e.dataset['testid'], r: e.getBoundingClientRect() })).filter(({ r }) => r.width > 0)
+    return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.r.left < b.r.right - 0.5 && b.r.left < a.r.right - 0.5).map((b) => `${a.name} and ${b.name}`)).concat(all.filter((a) => a.r.right > innerWidth).map((a) => `${a.name} is cut off`))
+  })
+  // Squeezed, it would cut its own word.
+  const play = async () => (await page.getByTestId('loop-play').boundingBox())!.width
+  for (const width of [1440, 1200, 1181, 1101, 1050, 1000, 961, 950, 900]) {
     await setSize(app, width, 600)
     await page.waitForTimeout(300)
-    const over = await page.evaluate(() => {
-      const all = [...document.querySelectorAll<HTMLElement>('#bar > :not(#loop), #loop > *')].map((e) => ({ name: e.dataset['testid'], r: e.getBoundingClientRect() })).filter(({ r }) => r.width > 0)
-      return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.r.left < b.r.right - 0.5 && b.r.left < a.r.right - 0.5).map((b) => `${a.name} and ${b.name}`)).concat(all.filter((a) => a.r.right > innerWidth).map((a) => `${a.name} is cut off`))
-    })
-    expect({ width, over }).toEqual({ width, over: [] })
+    expect({ width, over: await crowded(), play: await play() }).toEqual({ width, over: [], play: width > 1180 ? 60 : 48 })
   }
+  // The narrowest window with the longest words: eight maps, and the far sweep of an airport radar in the simple view.
+  await setPanes(page, 8)
+  await expect(page.getByTestId('panes-open')).toHaveText('8 maps')
+  expect({ maps: 8, over: await crowded(), play: await play() }).toEqual({ maps: 8, over: [], play: 48 })
+  await tiltTo(page, 1)
+  await expect(page.getByTestId('tilt-open')).toHaveText('Tilt 0.5° far')
+  expect({ far: true, over: await crowded() }).toEqual({ far: true, over: [] })
+  await setSimple(page, true)
+  await expect(page.getByTestId('tilt-open')).toHaveText('Height: Low, far')
+  expect({ simple: true, over: await crowded() }).toEqual({ simple: true, over: [] })
   await app.close()
 })

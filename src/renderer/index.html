@@ -20,11 +20,11 @@
     <aside id="alerts" class="panel" aria-label="Warnings" data-testid="alerts" hidden></aside>
     <aside id="colors" class="panel" aria-label="Colors" data-testid="colors" hidden></aside>
     <nav id="bar" aria-label="Controls">
-      <button id="product-open" data-testid="product-open" popovertarget="product-pop"><span></span></button>
-      <button id="tilt-open" data-testid="tilt-open" popovertarget="tilts"><span></span></button>
+      <button id="product-open" data-testid="product-open" popovertarget="product-pop" title="Keys 1 to 6 choose the first six products"><span></span></button>
+      <button id="tilt-open" data-testid="tilt-open" popovertarget="tilts" title="The [ and ] keys look lower or higher"><span></span></button>
       <section id="loop" aria-label="Loop">
-        <button data-testid="loop-play" disabled>Play</button>
-        <div data-testid="loop-track" role="slider" tabindex="0" aria-label="Time"></div>
+        <button data-testid="loop-play" title="Space plays or pauses the loop" aria-keyshortcuts="Space" disabled>Play</button>
+        <div data-testid="loop-track" role="slider" tabindex="0" aria-label="Time" title="The , and . keys go one scan back or forward"></div>
         <span data-testid="loop-note"></span>
         <button data-testid="loop-live" disabled>Newest</button>
         <select data-testid="loop-length" aria-label="Loop length"></select>
@@ -34,7 +34,7 @@
       <button id="alerts-open" data-testid="alerts-open" aria-expanded="false" aria-controls="alerts">Warnings <b></b></button>
       <button id="layers-open" data-testid="layers-open" popovertarget="layers"><span>Layers</span></button>
       <button id="colors-open" data-testid="colors-open" aria-expanded="false" aria-controls="colors">Colors</button>
-      <button id="panes-open" data-testid="panes-open" popovertarget="panes" aria-label="Number of maps"><span></span></button>
+      <button id="panes-open" data-testid="panes-open" popovertarget="panes" title="How many maps to show side by side"><span></span></button>
       <button id="about-open" data-testid="about-open">About</button>
     </nav>
     <div id="product-pop" data-testid="product-pop" class="pop" popover aria-label="Products">
