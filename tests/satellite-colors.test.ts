@@ -47,6 +47,13 @@ describe('satellite texts', () => {
     expect(table.at(-1)).toBe(128)
     expect(buildColors('IR')[3]).toBe(255)
   })
+  test('say so where the picture is left clear, and nowhere else', () => {
+    expect(describeSatellite('IR', value(-58.2), -40)).toBe('Cloud top -58 °C (not drawn)')
+    expect(describeSatellite('IR', value(-40), -40)).toBe('Ground or cloud -40 °C')
+    expect(describeSatellite('VAPOR', value(-60), -55)).toBe('Water vapor layer -60 °C (not drawn)')
+    expect(describeSatellite('VISIBLE', value(0.04), 0.1)).toBe('Sunlight reflected 4% (not drawn)')
+    expect(describeSatellite('VISIBLE', value(0.624), 0.1)).toBe('Sunlight reflected 62%')
+  })
   test('spread the table over the same values whatever the palette, so that one far-off point cannot coarsen the picture', () => {
     const far = { unit: '°C', stops: [[-90, '#ffffff'], [40, '#000000'], [100_000, '#ff0000']] as const }
     const [usual, stretched] = [buildColors('IR'), buildColors('IR', far)]
@@ -58,6 +65,7 @@ describe('satellite texts', () => {
   })
   test('say when there is nothing', () => {
     expect(describeSatellite('IR', { kind: 'none' })).toBe('No satellite data')
+    expect(describeSatellite('IR', { kind: 'none' }, -40)).toBe('No satellite data')
     expect(describeSatellite('IR', { kind: 'outside' })).toBe('No satellite data')
   })
   test('tell a newcomer that high clouds are shifted', () => {

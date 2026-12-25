@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, describeReading, describeSimply, MAKERS, PRODUCTS, SIMPLE } from '../src/core/products/catalog'
-import { colorAt, PALETTES } from '../src/core/colors'
+import { buildLookup, colorAt, PALETTES } from '../src/core/colors'
 import { bandsOf, slotInfo } from '../src/core/palettes'
 import type { Product } from '../src/core/types'
 
@@ -70,6 +70,63 @@ describe('the simple view never says more than the radar knows', () => {
     for (const product of ['REF', 'CREF'] as const) {
       for (const dbz of [-20, -5, 4.5, 19.9]) expect(simply(product, dbz)).toBe('Very weak echo: drizzle, flurries, or not weather at all')
       expect(simply(product, 20)).toBe('Light rain or snow')
+    }
+  })
+})
+
+describe('a value that the palette on the map does not draw', () => {
+  const at = (value: number) => ({ kind: 'value' as const, value })
+  const lowest = PALETTES.REF.hideBelow!
+
+  it('is never given the name of something falling in the simple view', () => {
+    expect(lowest).toBe(5)
+    for (const product of ['REF', 'CREF'] as const) {
+      for (const dbz of [-20, -5, 0, 4.5]) expect(describeSimply(product, at(dbz), lowest), `${dbz} dBZ`).toBe('Too weak to be drawn')
+      expect(describeSimply(product, at(5), lowest)).toBe('Very weak echo: drizzle, flurries, or not weather at all')
+    }
+    expect(describeSimply('MESHMAX', at(2), PALETTES.MESHMAX.hideBelow)).toBe('Too small to be drawn')
+    expect(describeSimply('ROTATION', at(2), PALETTES.ROTATION.hideBelow)).toBe('Too weak to be drawn')
+    expect(describeSimply('RAINT', at(0.004), PALETTES.RAINT.hideBelow)).toBe('Too little to be drawn')
+    expect(describeSimply('TOPS', at(0.5), PALETTES.TOPS.hideBelow)).toBe('Too low to be drawn')
+  })
+  it('says so beside the number in the full view', () => {
+    expect(describeReading('REF', at(-5), lowest)).toBe('-5.0 dBZ (not drawn)')
+    expect(describeReading('REF', at(5), lowest)).toBe('5.0 dBZ')
+    expect(describeReading('RAINT', at(0.004), 0.01)).toBe('0.00 in (not drawn)')
+    // No two brackets in a row.
+    expect(describeReading('SW', at(1), 2)).toBe('2 mph (1.0 m/s), not drawn')
+  })
+  it('follows the lowest value that someone sets', () => {
+    expect(describeSimply('REF', at(30), 35)).toBe('Too weak to be drawn')
+    expect(describeReading('REF', at(30), 35)).toBe('30.0 dBZ (not drawn)')
+    expect(describeSimply('REF', at(-5), -10)).toBe('Very weak echo: drizzle, flurries, or not weather at all')
+    expect(describeSimply('REF', at(-5))).toBe('Very weak echo: drizzle, flurries, or not weather at all')
+    expect(describeReading('REF', at(-5), -10)).toBe('-5.0 dBZ')
+  })
+  it('is not called weak where a low value is not a weak one', () => {
+    // Wind toward the radar is below zero: 20 m/s toward is strong, and hidden by a lowest value of -10 m/s.
+    for (const product of ['VEL', 'CLEAN', 'SRV', 'ZDR', 'KDP', 'SHEAR'] as const) {
+      expect(describeSimply(product, at(-20), -10), product).toBe('Not drawn in these colors')
+    }
+    expect(describeReading('CLEAN', at(-20), -10)).toBe('45 mph toward (-20.0 m/s), not drawn')
+  })
+  it('leaves what is not a value as it was', () => {
+    for (const kind of ['folded', 'none', 'uncovered'] as const) {
+      for (const say of [describeReading, describeSimply]) expect(say('REF', { kind }, lowest)).toBe(say('REF', { kind }))
+    }
+  })
+  it.each(PRODUCTS)('%s: the reading says "not drawn" exactly where the map is left clear', (product) => {
+    const palette = PALETTES[product]
+    const [low, high] = [palette.stops[0]![0], palette.stops.at(-1)![0]]
+    // Codes 2 to 255 run from well below the palette to well above it.
+    const scale = 253 / ((high - low) * 1.4)
+    const offset = 2 - (low - (high - low) * 0.2) * scale
+    const lut = buildLookup(product, scale, offset)
+    for (let code = 2; code < 256; code++) {
+      const clear = lut[code * 4 + 3] === 0
+      const reading = at((code - offset) / scale)
+      expect(/not drawn\)?$/.test(describeReading(product, reading, palette.hideBelow)), `${product} code ${code}, full`).toBe(clear)
+      expect(/^(Too \w+ to be drawn|Not drawn in these colors)$/.test(describeSimply(product, reading, palette.hideBelow)), `${product} code ${code}, simple`).toBe(clear)
     }
   })
 })

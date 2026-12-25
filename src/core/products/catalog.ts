@@ -1,4 +1,4 @@
-import { CLASSES, slotInfo, stepAt } from '../palettes'
+import { CLASSES, SLOT_OF, slotInfo, stepAt, type ColorSet } from '../palettes'
 import type { Reading } from '../sample'
 import type { Product } from '../types'
 
@@ -61,8 +61,25 @@ const MM_PER_INCH = 25.4
 
 const UNCOVERED_TEXT = 'No radar covers this place'
 
-/** The value under the cursor, in the units people use. */
-export function describeReading(product: Product, reading: Reading): string {
+/**
+ * What the simple view calls a value under the lowest one that is drawn, by what a lower
+ * value means there. Wind, drop shape and the like are left out: a low value is not a weak
+ * one, since wind toward the radar is below zero.
+ */
+const TOO: Partial<Record<ColorSet, string>> = { reflectivity: 'weak', rotation: 'weak', hail: 'small', rain: 'little', rate: 'little', vil: 'little', width: 'little', tops: 'low' }
+
+/**
+ * The value under the cursor, in the units people use. `lowest`: the lowest value that the
+ * palette on that map draws, where it has one (its `hideBelow`). The reading of a weaker
+ * value says that the map shows nothing there.
+ */
+export function describeReading(product: Product, reading: Reading, lowest?: number): string {
+  const text = inUnits(product, reading)
+  if (reading.kind !== 'value' || lowest === undefined || reading.value >= lowest) return text
+  return text.endsWith(')') ? `${text}, not drawn` : `${text} (not drawn)`
+}
+
+function inUnits(product: Product, reading: Reading): string {
   if (reading.kind === 'folded') return 'Range folded'
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT
   // Where no radar looked, the hail maps say so. The rotation map cannot tell.
@@ -89,12 +106,16 @@ export function describeReading(product: Product, reading: Reading): string {
   }
 }
 
-/** The same in everyday words. */
-export function describeSimply(product: Product, reading: Reading): string {
+/** The same in everyday words. A value that is not drawn is never given the name of something falling. */
+export function describeSimply(product: Product, reading: Reading, lowest?: number): string {
   if (reading.kind === 'folded') return 'Cannot tell'
   if (reading.kind === 'uncovered') return UNCOVERED_TEXT
   if (reading.kind !== 'value') return 'Nothing here'
   const { value: v } = reading
+  if (lowest !== undefined && v < lowest) {
+    const too = TOO[SLOT_OF[product]]
+    return too ? `Too ${too} to be drawn` : 'Not drawn in these colors'
+  }
   // The same steps that the Colors panel names, so that a color and a reading mean one thing.
   const step = (slot: 'reflectivity' | 'rotation' | 'hail') => stepAt(slotInfo(slot).steps!, v).name
   switch (product) {

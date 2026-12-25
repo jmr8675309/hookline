@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { colorAt, PALETTES } from '../src/core/colors'
 import { rangeAzimuth, slantRangeKm } from '../src/core/geometry'
-import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, scanInfo, sendStatus, type FakeScan, tiltTo } from './fake'
+import { changeFeed, countOf, KTLX, KVNX, openFake, PAEC, pick, pixelsOf, scanInfo, sendStatus, setSimple, type FakeScan, tiltTo } from './fake'
 import { pixelOf } from './launch'
 
 const HOT = colorAt(PALETTES.REF, 72)
@@ -35,6 +35,33 @@ test('distance, bearing and scan time are right', async () => {
   const expected = await page.evaluate(() => [0, 1].map((s) => new Date(Date.now() - 25 * 60_000 - s * 60_000)
     .toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
   expect(expected.map((t) => t.replace(/ [AP]M$/, ''))).toContain(shown.replace(/:\d\d [AP]M$/, ''))
+  await app.close()
+})
+
+test('the reading says where the map draws nothing, and follows the lowest value shown', async () => {
+  // -5 dBZ everywhere, under the 5 dBZ that the palette starts at.
+  const { app, page, errors } = await openFake(at(KTLX, { code: 56 }), ready)
+  const weakest = colorAt(PALETTES.REF, -5)
+  const read = async (x: number) => {
+    await page.mouse.move(x, 300)
+    return page.getByTestId('readout')
+  }
+  expect(await countOf(app, page, weakest)).toBe(0)
+  await expect(await read(700)).toHaveText(/^-5\.0 dBZ \(not drawn\) {4}[\d.]+ mi at \d+°/)
+  await setSimple(page, true)
+  await expect(await read(702)).toHaveText(/^Too weak to be drawn {4}\d+ mi from the radar$/)
+  await expect(page.getByTestId('reading-0')).toHaveText('Too weak to be drawn')
+  // Drawn from -10 dBZ on, the same echo is on the map and has its name again.
+  await setSimple(page, false)
+  await page.getByTestId('colors-open').click()
+  await page.getByTestId('colors-lowest').fill('-10')
+  await page.getByTestId('colors-lowest').press('Enter')
+  await expect.poll(() => countOf(app, page, weakest)).toBeGreaterThan(100_000)
+  await expect(await read(700)).toHaveText(/^-5\.0 dBZ {4}[\d.]+ mi at \d+°/)
+  await page.getByTestId('colors-close').click()
+  await setSimple(page, true)
+  await expect(await read(702)).toHaveText(/^Very weak echo: drizzle, flurries, or not weather at all {4}\d+ mi from the radar$/)
+  expect(errors).toEqual([])
   await app.close()
 })
 

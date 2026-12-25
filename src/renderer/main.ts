@@ -624,7 +624,8 @@ async function start(): Promise<void> {
       const sample = 'grid' in s.picture ? null : sampleSweep(s.site, s.picture.sweep, s.beams, place)
       const reading = sample ? sample.reading : sampleGrid((s.picture as { grid: Parameters<typeof sampleGrid>[0] }).grid, place)
       if (reading.kind === 'outside') return panes.read(i, '')
-      const text = (view.simple ? describeSimply : describeReading)(product, reading)
+      // The palette on this map may leave weak values out. The reading then says so.
+      const text = (view.simple ? describeSimply : describeReading)(product, reading, paletteFor(colors.get(), product).hideBelow)
       panes.read(i, text)
       if (i !== active) return
       const miles = ((sample?.rangeKm ?? rangeAzimuth(s.site, place).rangeKm) * MILES_PER_KM).toFixed(view.simple ? 0 : 1)
@@ -636,7 +637,10 @@ async function start(): Promise<void> {
       }
     })
     const under = place && overhead.image && sampleSatellite(overhead.image, place)
-    if (under && under.kind !== 'outside') line = [line, describeSatellite(overhead.image!.band, under)].filter(Boolean).join('    ')
+    if (under && under.kind !== 'outside') {
+      const { band } = overhead.image!
+      line = [line, describeSatellite(band, under, paletteOf(colors.get(), `sat-${band}`).hideBelow)].filter(Boolean).join('    ')
+    }
     out.textContent = line
   }
 

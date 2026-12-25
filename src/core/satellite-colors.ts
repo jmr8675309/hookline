@@ -78,9 +78,11 @@ export function valueRange(band: SatelliteBand): [low: number, high: number] {
   return [stops[0]![0], stops.at(-1)![0]]
 }
 
-export function describeSatellite(band: SatelliteBand, reading: Reading): string {
+/** `lowest`: the lowest value that the palette in use draws, where it has one. */
+export function describeSatellite(band: SatelliteBand, reading: Reading, lowest?: number): string {
   if (reading.kind !== 'value') return 'No satellite data'
-  if (band === 'VISIBLE') return `Sunlight reflected ${Math.round(reading.value * 100)}%`
+  const hidden = lowest !== undefined && reading.value < lowest ? ' (not drawn)' : ''
+  if (band === 'VISIBLE') return `Sunlight reflected ${Math.round(reading.value * 100)}%${hidden}`
   const what = band === 'VAPOR' ? 'Water vapor layer' : reading.value < CLOUD_TOP_C ? 'Cloud top' : 'Ground or cloud'
-  return `${what} ${Math.round(reading.value) || 0} °C` // Never "-0".
+  return `${what} ${Math.round(reading.value) || 0} °C${hidden}` // Never "-0".
 }
