@@ -1,4 +1,5 @@
 import type { Rotation, Storm, StormStatus } from '../shared/api'
+import { rangeAzimuth } from './geometry'
 
 /**
  * What the user can show or hide. The weaker ones start hidden, or steady rain fills the map with tracks.
@@ -157,4 +158,94 @@ export function stormFacts(s: Storm, status: StormStatus, simple: boolean): stri
 export function stormLabel(s: Storm, marks: { tvs: boolean; hail: boolean }, simple: boolean): string {
   const lines = [simple ? '' : s.id, marks.tvs ? (simple ? PLAIN_TVS_SHORT : 'TVS') : '', marks.hail ? `Hail ${hailSize(s.details!.hail!)}` : '']
   return lines.filter(Boolean).join('\n')
+}
+
+// The same storms as a table, for the full view: one row a storm, with the radar's own numbers
+// side by side, so that storms can be compared and put in order by any of them.
+
+/** NIST Special Publication 811 (2008), appendix B. */
+const MILES_PER_KM = 0.621371
+
+/**
+ * The columns, in the order of the table. `down`: a first click on the heading puts the highest
+ * value first, which is what one looks for in a strength. `help` is said when the pointer rests
+ * on the heading. `said`: what the column is sorted by, and which end comes first, highest and lowest.
+ */
+export const STORM_COLUMNS = [
+  { key: 'id', name: 'ID', down: false, help: 'The radar\'s code for the storm', said: ['ID', 'Z to A', 'A to Z'] },
+  { key: 'bearing', name: 'Bearing', down: false, help: 'Direction from the radar to the storm', said: ['bearing', 'highest first', 'lowest first'] },
+  { key: 'distance', name: 'Distance', down: false, help: 'From the radar, over the ground', said: ['distance', 'farthest first', 'nearest first'] },
+  { key: 'dbz', name: 'Max dBZ', down: true, help: 'Strongest echo', said: ['max dBZ', 'highest first', 'lowest first'] },
+  { key: 'top', name: 'Top', down: true, help: 'Height of the top of the storm', said: ['top', 'highest first', 'lowest first'] },
+  { key: 'vil', name: 'VIL', down: true, help: 'Water in the storm, in kg/m²', said: ['VIL', 'highest first', 'lowest first'] },
+  { key: 'hail', name: 'Hail', down: true, help: 'Chance of hail', said: ['chance of hail', 'highest first', 'lowest first'] },
+  { key: 'severe', name: 'Severe hail', down: true, help: 'Chance of severe hail', said: ['chance of severe hail', 'highest first', 'lowest first'] },
+  { key: 'size', name: 'Hail size', down: true, help: 'Largest hail expected', said: ['hail size', 'largest first', 'smallest first'] },
+  { key: 'movement', name: 'Moves from', down: true, help: 'Where it comes from, as with wind, and its speed in knots. Sorted by speed.', said: ['speed', 'fastest first', 'slowest first'] },
+  { key: 'rotation', name: 'Rotation', down: true, help: 'Strength of its strongest rotation on the map, from 1 to 25. TVS marks a tornado signature.', said: ['rotation strength', 'strongest first', 'weakest first'] },
+] as const
+export type StormColumn = (typeof STORM_COLUMNS)[number]['key']
+export interface StormSort { column: StormColumn; down: boolean }
+
+/** What a cell says, and the value it is sorted by. Null where the radar gives nothing: such a cell says so, and goes last either way. */
+export interface StormCell { text: string; value: number | string | null }
+export interface StormTableRow { storm: Storm; tvs: boolean; cells: Record<StormColumn, StormCell> }
+
+/** In place of a value that the radar does not give. */
+const NONE: StormCell = { text: 'no data', value: null }
+const cell = (text: string, value: number | string): StormCell => ({ text, value })
+
+/**
+ * The rows of the table, in the order of the list: the most dangerous first. `radar` is where the
+ * radar stands, for the bearing and the distance. As in the list, rotation counts only while the map shows it.
+ */
+export function stormTable({ storms, rotations }: StormView, radar: { lat: number; lon: number } | null): StormTableRow[] {
+  return storms.map((s) => {
+    const from = radar && rangeAzimuth(radar, s)
+    const d = s.details
+    const hail = d?.hail
+    const tvs = hasTvs(s, rotations)
+    const rank = Math.max(0, ...rotations.filter((r) => r.storm === s.id).map((r) => r.rank))
+    const cells: Record<StormColumn, StormCell> = {
+      id: cell(s.id, s.id),
+      // Sorted by what the cell says: 359.7 degrees reads 0, and belongs with north.
+      bearing: from ? cell(`${Math.round(from.azimuthDeg) % 360}°`, Math.round(from.azimuthDeg) % 360) : NONE,
+      distance: from ? cell(`${Math.round(from.rangeKm * MILES_PER_KM)} mi`, from.rangeKm) : NONE,
+      dbz: d ? cell(String(d.maxDbz), d.maxDbz) : NONE,
+      top: d ? cell(`${Math.round(d.topKft * 1000).toLocaleString('en-US')}${d.topAtLeast ? '+' : ''} ft`, d.topKft + (d.topAtLeast ? 0.001 : 0)) : NONE,
+      vil: d ? cell(String(d.vil), d.vil) : NONE,
+      hail: hail ? cell(`${hail.chance}%`, hail.chance) : NONE,
+      severe: hail ? cell(`${hail.severeChance}%`, hail.severeChance) : NONE,
+      // "Under half an inch" is not a size. It keeps its word, and sorts just below that size.
+      size: hail ? cell(hail.maxInches === 0 && !hail.under ? 'none' : hailSize(hail), hail.maxInches - (hail.under ? 0.001 : 0)) : NONE,
+      movement: s.movement ? cell(s.movement.knots === 0 ? 'not moving' : `${Math.round(s.movement.fromDeg) % 360}° ${Math.round(s.movement.knots)} kt`, s.movement.knots) : NONE,
+      rotation: rank || tvs ? cell([rank || '', tvs ? 'TVS' : ''].filter(Boolean).join(' '), rank + (tvs ? 100 : 0)) : cell('none', 0),
+    }
+    return { storm: s, tvs, cells }
+  })
+}
+
+/** Puts the rows in order by one column. Rows that are equal there keep the order they came in, and rows without a value go last. */
+export function sortTable(rows: readonly StormTableRow[], sort: StormSort | null): StormTableRow[] {
+  if (!sort) return [...rows]
+  const order = (a: StormCell['value'], b: StormCell['value']): number => {
+    if (a === null || b === null) return Number(a === null) - Number(b === null)
+    const up = typeof a === 'string' || typeof b === 'string' ? String(a).localeCompare(String(b)) : a - b
+    return sort.down ? -up : up
+  }
+  return rows.map((row, i) => ({ row, i })).sort((a, b) => order(a.row.cells[sort.column].value, b.row.cells[sort.column].value) || a.i - b.i).map(({ row }) => row)
+}
+
+/** A click on a heading: its usual order first, then the other way round, then back to the most dangerous first. */
+export function nextSort(sort: StormSort | null, column: StormColumn): StormSort | null {
+  const { down } = STORM_COLUMNS.find((c) => c.key === column)!
+  if (sort?.column !== column) return { column, down }
+  return sort.down === down ? { column, down: !down } : null
+}
+
+/** Said above the table, so that the order is never a guess. */
+export function describeSort(sort: StormSort | null): string {
+  if (!sort) return 'Most dangerous first, as in the list. Click a heading to sort by it.'
+  const { said } = STORM_COLUMNS.find((c) => c.key === sort.column)!
+  return `Sorted by ${said[0]}, ${said[sort.down ? 1 : 2]}.`
 }

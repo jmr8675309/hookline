@@ -227,6 +227,24 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 .panel .ends { color: var(--text); font-weight: 600; }
 .panel small { color: var(--dim); display: block; margin-top: 2px; }
 .panel article > small { margin-top: 14px; }
+/* The storms as a table, in the full view: the panel grows to hold it. In a narrow window it leaves room for a notice beside it, and the table moves sideways. */
+.panel.wide { width: min(748px, 100% - 264px); }
+#notices:has(~ .panel.wide:not([hidden])) { margin-right: calc(min(748px, 100% - 264px) + 26px); }
+.shapes { display: flex; padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.storm-table { overflow-x: auto; }
+.storm-table table { width: 100%; border-collapse: collapse; font: 12px/1.3 var(--figures); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.storm-table caption { caption-side: top; padding: 6px 14px; text-align: left; color: var(--dim); font: 14px/1.4 -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; white-space: normal; }
+.storm-table th { padding: 0; font-weight: 400; text-align: right; vertical-align: bottom; border-bottom: 1px solid var(--line); }
+.storm-table th button { width: 100%; padding: 4px 6px; text-align: inherit; white-space: normal; }
+.storm-table th[aria-sort='ascending'] button, .storm-table th[aria-sort='descending'] button { color: var(--text); font-weight: 600; }
+.storm-table th[aria-sort='ascending'] button::after { content: ' \25b4'; font-size: 9px; }
+.storm-table th[aria-sort='descending'] button::after { content: ' \25be'; font-size: 9px; }
+.storm-table td { padding: 4px 6px; text-align: right; color: var(--text); border-bottom: 1px solid var(--line); }
+.storm-table td.none { color: var(--dim); }
+.storm-table :is(th, td):first-child { text-align: left; border-left: 3px solid var(--kind, transparent); }
+.storm-table td button { padding: 0; color: var(--text); font-weight: 600; }
+.storm-table tbody tr { cursor: pointer; }
+.storm-table tbody tr:hover td { background: var(--line); }
 /* Whose movement storm-relative velocity takes out. Only there while a map shows that picture. */
 .movement { padding: 8px 14px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
 .movement p { margin: 0 0 6px; }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { countParts, describeGone, describeHail, describeMovement, describeRotation, partName, PLAIN_TVS, STORM_PARTS, stormFacts, stormLabel, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, hailSize } from '../src/core/storm-view'
+import { countParts, describeGone, describeHail, describeMovement, describeRotation, describeSort, nextSort, partName, PLAIN_TVS, sortTable, STORM_COLUMNS, STORM_PARTS, stormFacts, stormLabel, stormName, stormRow, stormTable, tvsCaution, visibleStorms, type StormColumn, type StormPart, hailSize } from '../src/core/storm-view'
+import { destination } from '../src/core/geometry'
 import type { Rotation, Storm, StormStatus } from '../src/shared/api'
 
 const storm = (id: string, maxDbz: number, more: Partial<Storm> = {}, details: Partial<NonNullable<Storm['details']>> = {}): Storm => ({
@@ -174,5 +175,108 @@ describe('what is said about a storm, in the full and in the simple view', () =>
     expect(stormLabel(small, { tvs: false, hail: true }, true)).toBe('Hail under 0.50 in') // A limit, not a size.
     expect(stormLabel(alone, { tvs: true, hail: false }, false)).toBe('Rotation 1\nTVS')
     expect(stormLabel(alone, { tvs: true, hail: false }, true)).toBe('Possible tornado rotation')
+  })
+})
+
+describe('the storms as a table', () => {
+  const RADAR = { lat: 35.33305, lon: -97.27775 }
+  /** A storm at a bearing and a distance from the radar. */
+  const at = (id: string, azDeg: number, km: number, maxDbz: number, more: Partial<Storm> = {}, details: Partial<NonNullable<Storm['details']>> = {}): Storm =>
+    storm(id, maxDbz, { ...destination(RADAR.lat, RADAR.lon, azDeg, km), ...more }, details)
+  const small = { chance: 60, severeChance: 10, maxInches: 0.5, under: true }
+  const half = { chance: 70, severeChance: 20, maxInches: 0.5, under: false }
+  const storms = [
+    at('A1', 225, 100, 52, { movement: { fromDeg: 229.6, knots: 40.4 } }, { hail, vil: 45, topKft: 41.2, topAtLeast: true }),
+    at('B2', 90, 30, 60, { movement: { fromDeg: 270, knots: 25 } }, { hail: small, vil: 30, topKft: 35 }),
+    at('C3', 359.7, 200, 48, { movement: null }, { hail: null, vil: 12, topKft: 28 }),
+    at('D4', 180, 60, 0, { movement: { fromDeg: 10, knots: 0 }, details: null }),
+    at('E5', 300, 150, 55, {}, { hail: half, vil: 20, topKft: 41.2 }),
+  ]
+  const shown = [spin('A1', 7), spin('A1', 3), spin('E5', 12, true)]
+  const view = { storms, rotations: shown }
+  const rows = stormTable(view, RADAR)
+  const row = (id: string) => rows.find((r) => r.storm.id === id)!
+  const texts = (id: string) => STORM_COLUMNS.map((c) => row(id).cells[c.key].text)
+  const order = (column: StormColumn, down: boolean) => sortTable(rows, { column, down }).map((r) => r.storm.id).join(' ')
+
+  it('has the columns an expert compares storms by, in this order', () => {
+    expect(STORM_COLUMNS.map((c) => c.name)).toEqual(['ID', 'Bearing', 'Distance', 'Max dBZ', 'Top', 'VIL', 'Hail', 'Severe hail', 'Hail size', 'Moves from', 'Rotation'])
+  })
+
+  it('gives each storm a row with the radar\'s numbers, and the bearing and distance from the radar', () => {
+    expect(rows.map((r) => r.storm.id)).toEqual(['A1', 'B2', 'C3', 'D4', 'E5']) // The order they came in, which is the list's.
+    expect(texts('A1')).toEqual(['A1', '225°', '62 mi', '52', '41,200+ ft', '45', '80%', '30%', '1.25 in', '230° 40 kt', '7'])
+    expect(texts('E5')).toEqual(['E5', '300°', '93 mi', '55', '41,200 ft', '20', '70%', '20%', '0.50 in', '225° 40 kt', '12 TVS'])
+    expect(row('E5').tvs).toBe(true)
+    expect(row('A1').tvs).toBe(false)
+    expect(row('C3').cells.bearing.text).toBe('0°') // Never 360.
+  })
+
+  it('keeps "under" with a hail size that is only a limit, and says none where no hail is expected', () => {
+    expect(row('B2').cells.size.text).toBe('under 0.50 in')
+    const calm = stormTable({ storms: [storm('Z9', 40)], rotations: [] }, RADAR)[0]!
+    expect([calm.cells.hail.text, calm.cells.severe.text, calm.cells.size.text]).toEqual(['0%', '0%', 'none'])
+  })
+
+  it('says "no data" where the radar gives nothing, and never a made-up number', () => {
+    expect(texts('D4')).toEqual(['D4', '180°', '37 mi', 'no data', 'no data', 'no data', 'no data', 'no data', 'no data', 'not moving', 'none'])
+    expect(texts('C3').slice(6, 10)).toEqual(['no data', 'no data', 'no data', 'no data']) // Too far away for hail, and no movement yet.
+    const nowhere = stormTable(view, null)[0]!
+    expect([nowhere.cells.bearing, nowhere.cells.distance]).toEqual([{ text: 'no data', value: null }, { text: 'no data', value: null }])
+  })
+
+  it('speaks only of rotation that the map shows, as the list does', () => {
+    expect(stormTable({ storms, rotations: [] }, RADAR).map((r) => r.cells.rotation.text)).toEqual(['none', 'none', 'none', 'none', 'none'])
+    const table = stormTable({ storms: [storm('T1', 50, {}, { tvs: true })], rotations: [] }, RADAR)[0]!
+    expect(table.cells.rotation.text).toBe('TVS') // From the storm table, without a rotation of its own.
+    expect(table.tvs).toBe(true)
+  })
+
+  it('sorts by any column, both ways, with rows without a value last either way', () => {
+    expect(order('id', false)).toBe('A1 B2 C3 D4 E5')
+    expect(order('id', true)).toBe('E5 D4 C3 B2 A1')
+    expect(order('distance', false)).toBe('B2 D4 A1 E5 C3')
+    expect(order('bearing', false)).toBe('C3 B2 D4 A1 E5')
+    expect(order('dbz', true)).toBe('B2 E5 A1 C3 D4')
+    expect(order('dbz', false)).toBe('C3 A1 E5 B2 D4')
+    expect(order('vil', true)).toBe('A1 B2 E5 C3 D4')
+    expect(order('hail', true)).toBe('A1 E5 B2 C3 D4')
+    expect(order('severe', false)).toBe('B2 E5 A1 C3 D4')
+    expect(order('movement', true)).toBe('A1 E5 B2 D4 C3')
+    expect(order('movement', false)).toBe('D4 B2 E5 A1 C3')
+    expect(order('rotation', true)).toBe('E5 A1 B2 C3 D4') // A tornado signature before any rank.
+  })
+
+  it('sorts a limit just below the size it names, and a top that is "at least" just above', () => {
+    expect(order('size', true)).toBe('A1 E5 B2 C3 D4') // 1.25 in, 0.50 in, under 0.50 in.
+    expect(order('size', false)).toBe('B2 E5 A1 C3 D4')
+    expect(order('top', true)).toBe('A1 E5 B2 C3 D4') // 41,200+ ft before 41,200 ft.
+  })
+
+  it('leaves equal rows in the order of the list, and the rows it was given untouched', () => {
+    const same = stormTable({ storms: [storm('B2', 50), storm('A1', 50), storm('C3', 60)], rotations: [] }, RADAR)
+    expect(sortTable(same, { column: 'dbz', down: true }).map((r) => r.storm.id)).toEqual(['C3', 'B2', 'A1'])
+    expect(sortTable(same, { column: 'dbz', down: false }).map((r) => r.storm.id)).toEqual(['B2', 'A1', 'C3'])
+    expect(sortTable(same, null).map((r) => r.storm.id)).toEqual(['B2', 'A1', 'C3'])
+    expect(same.map((r) => r.storm.id)).toEqual(['B2', 'A1', 'C3'])
+  })
+
+  it('goes from a heading\'s usual order to the other way round, and then back to the most dangerous first', () => {
+    const first = nextSort(null, 'dbz')
+    expect(first).toEqual({ column: 'dbz', down: true })
+    const second = nextSort(first, 'dbz')
+    expect(second).toEqual({ column: 'dbz', down: false })
+    expect(nextSort(second, 'dbz')).toBeNull()
+    expect(nextSort(first, 'distance')).toEqual({ column: 'distance', down: false }) // Another heading starts anew: nearest first.
+    expect(nextSort(nextSort(null, 'id'), 'id')).toEqual({ column: 'id', down: true })
+  })
+
+  it('says how the table is sorted', () => {
+    expect(describeSort(null)).toBe('Most dangerous first, as in the list. Click a heading to sort by it.')
+    expect(describeSort({ column: 'dbz', down: true })).toBe('Sorted by max dBZ, highest first.')
+    expect(describeSort({ column: 'distance', down: false })).toBe('Sorted by distance, nearest first.')
+    expect(describeSort({ column: 'id', down: false })).toBe('Sorted by ID, A to Z.')
+    expect(describeSort({ column: 'movement', down: true })).toBe('Sorted by speed, fastest first.')
+    expect(describeSort({ column: 'size', down: false })).toBe('Sorted by hail size, smallest first.')
   })
 })

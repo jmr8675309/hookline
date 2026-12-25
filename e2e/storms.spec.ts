@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { colorOf, type Alert } from '../src/core/alerts'
 import { colorAt, PALETTES } from '../src/core/colors'
 import type { Rotation, Storm } from '../src/shared/api'
+import { rangeAzimuth } from '../src/core/geometry'
 import { averageMotion, describeMotion } from '../src/core/products/motion'
 import { countOf, KTLX, KVNX, openFake, pick, sendStatus, sendStorms, setSimple, type FakeFeed, pixelsOf } from './fake'
 import { clearCache, host } from './hosts'
@@ -367,7 +368,126 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await expect(inside).toHaveAttribute('aria-pressed', 'true')
   await expect(heading).toContainText('storm movement taken out: storm A1, north at 46 mph')
   await expect(page.getByTestId('movement-lost')).toHaveCount(0)
-  expect(errors).toEqual([])
+  // Opening a storm zooms the map in on it. See the table's test for what the map server may answer then.
+  expect(errors.filter((e) => !e.startsWith('Failed to load resource'))).toEqual([])
+  await app.close()
+})
+
+test('in the full view the storms can be shown as a table, sorted by any column, and a row opens its storm', async () => {
+  const { app, page, errors } = await open()
+  const details = { tvs: false, vil: 5, topKft: 30 }
+  const storms = [
+    storm('A1', -98.2, 34.6, 52, { details: { ...details, maxDbz: 52, vil: 45, hail: { chance: 80, severeChance: 30, maxInches: 1.25, under: false } } }),
+    storm('B2', -97, 34.5, 60, { movement: { fromDeg: 270, knots: 25 }, details: { ...details, maxDbz: 60, topKft: 41.2, topAtLeast: true, hail: { chance: 60, severeChance: 10, maxInches: 0.5, under: true } } }),
+    storm('C3', -96.5, 35.5, 48, { movement: null, details: { ...details, maxDbz: 48, hail: null } }),
+  ]
+  const status = { site: 'KTLX', storms, rotations: [spin('B2', -97, 34.5, 12, true)] }
+  await sendStorms(app, status)
+  const [panel, table, rows, caption] = [page.getByTestId('storms'), page.getByTestId('storm-table'), page.getByTestId('storm-row'), page.locator('[data-testid="storm-table"] caption')]
+  const order = () => rows.evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset['key']).join(' '))
+  const cells = (id: string) => page.locator(`[data-testid="storm-row"][data-key="${id}"] td`).allInnerTexts()
+  const sortBy = (column: string) => page.getByTestId(`sort-${column}`)
+  const from = (s: Storm) => { const { azimuthDeg, rangeKm } = rangeAzimuth(KTLX, s); return [`${Math.round(azimuthDeg) % 360}°`, `${Math.round(rangeKm * 0.621371)} mi`] }
+
+  // The list is the usual way. The table is one click away, and the panel grows to hold it.
+  await page.getByTestId('storms-open').click()
+  await expect(page.getByTestId('storms-as-list')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('storm-item')).toHaveCount(3)
+  await expect(table).toHaveCount(0)
+  const narrow = (await panel.boundingBox())!.width
+  await page.getByTestId('storms-as-table').click()
+  await expect(page.getByTestId('storms-as-table')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('storm-item')).toHaveCount(0)
+  await expect(table.locator('th')).toHaveText(['ID', 'Bearing', 'Distance', 'Max dBZ', 'Top', 'VIL', 'Hail', 'Severe hail', 'Hail size', 'Moves from', 'Rotation'])
+  expect((await panel.boundingBox())!.width).toBeGreaterThan(narrow + 200)
+  // In the order of the list at first: the most dangerous first.
+  await expect(caption).toHaveText('Most dangerous first, as in the list. Click a heading to sort by it.')
+  expect(await order()).toBe('B2 A1 C3')
+  expect(await cells('A1')).toEqual(['A1', ...from(storms[0]!), '52', '30,000 ft', '45', '80%', '30%', '1.25 in', '225° 40 kt', 'none'])
+  // A hail size that is only a limit keeps its word, and what the radar does not give is not made up.
+  expect(await cells('B2')).toEqual(['B2', ...from(storms[1]!), '60', '41,200+ ft', '5', '60%', '10%', 'under 0.50 in', '270° 25 kt', '12 TVS'])
+  expect(await cells('C3')).toEqual(['C3', ...from(storms[2]!), '48', '30,000 ft', '5', 'no data', 'no data', 'no data', 'no data', 'none'])
+  expect(await rows.first().evaluate((r) => (r as HTMLElement).style.getPropertyValue('--kind'))).toBe('var(--alarm)') // The tornado signature.
+
+  // A click on a heading sorts by it, a second one turns the order round, a third one goes back.
+  await sortBy('vil').click()
+  expect(await order()).toBe('A1 B2 C3')
+  await expect(table.locator('th').nth(5)).toHaveAttribute('aria-sort', 'descending')
+  await expect(caption).toHaveText('Sorted by VIL, highest first.')
+  await sortBy('vil').click()
+  expect(await order()).toBe('B2 C3 A1')
+  await expect(table.locator('th').nth(5)).toHaveAttribute('aria-sort', 'ascending')
+  await sortBy('vil').click()
+  expect(await order()).toBe('B2 A1 C3')
+  await expect(table.locator('th[aria-sort="none"]')).toHaveCount(11)
+  await sortBy('size').click()
+  expect(await order()).toBe('A1 B2 C3') // 1.25 in, under 0.50 in, and no data last.
+  await sortBy('size').click()
+  expect(await order()).toBe('B2 A1 C3') // No data is last this way round too.
+  // With the keyboard alone, and the heading keeps the keyboard.
+  await sortBy('distance').focus()
+  await page.keyboard.press('Enter')
+  await expect(caption).toHaveText('Sorted by distance, nearest first.')
+  await expect(sortBy('distance')).toBeFocused()
+  const near = [...storms].sort((a, b) => rangeAzimuth(KTLX, a).rangeKm - rangeAzimuth(KTLX, b).rangeKm).map((s) => s.id).join(' ')
+  expect(await order()).toBe(near)
+  // A new report keeps the order that was asked for.
+  await sendStorms(app, { ...status, storms: [...storms].reverse() })
+  await page.waitForTimeout(200)
+  expect(await order()).toBe(near)
+
+  // A click on a row opens the storm and takes the map there, beside the panel.
+  await page.locator('[data-testid="storm-row"][data-key="B2"] td').nth(4).click()
+  await expect(page.getByTestId('storm').locator('h3')).toHaveText('Storm B2')
+  expect((await panel.boundingBox())!.width).toBe(narrow)
+  await page.waitForTimeout(1200)
+  const marks = (await pixelsOf(app, page, TVS)).pixels
+  expect(marks.length).toBeGreaterThan(100)
+  const box = (await page.locator('#map').boundingBox())!
+  const middle = [marks.reduce((sum, p) => sum + p[0], 0) / marks.length, marks.reduce((sum, p) => sum + p[1], 0) / marks.length]
+  expect(Math.abs(middle[0]! - (box.width / 2 - 183))).toBeLessThan(25)
+  expect(Math.abs(middle[1]! - box.height / 2)).toBeLessThan(25)
+  // Back in the table, the order is still the one that was asked for. The storm's code opens it with the keyboard.
+  await page.getByTestId('storms-back').click()
+  expect(await order()).toBe(near)
+  await page.locator('[data-testid="storm-open"][data-key="A1"]').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('storm').locator('h3')).toHaveText('Storm A1')
+  await page.getByTestId('storms-back').click()
+
+  // The simple view keeps its plain list. The full view has the table again afterwards.
+  await setSimple(page, true)
+  await expect(table).toHaveCount(0)
+  await expect(page.getByTestId('storms-as-table')).toHaveCount(0)
+  await expect(page.getByTestId('storm-item').locator('strong')).toHaveText(['Strong storm', 'Strong storm', 'Strong storm'])
+  expect((await panel.boundingBox())!.width).toBe(narrow)
+  await setSimple(page, false)
+  await expect(rows).toHaveCount(3)
+  // In the narrowest window the table stays inside it. What does not fit can be moved sideways within the panel.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 600))
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(910)
+  const small = (await panel.boundingBox())!
+  expect(small.x).toBeGreaterThanOrEqual(0)
+  expect(small.x + small.width).toBeLessThanOrEqual(900)
+  expect(await panel.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(true)
+  // A notice still has room beside it, and is not covered.
+  await sendStatus(app, { site: 'KTLX', problem: 'Radar feed cannot be reached. Trying again shortly.' })
+  const notice = (await page.getByTestId('notice').boundingBox())!
+  expect(notice.x).toBeGreaterThanOrEqual(0)
+  expect(notice.x + notice.width).toBeLessThanOrEqual((await panel.boundingBox())!.x)
+  expect(notice.width).toBeGreaterThan(150)
+  // With no storms there is nothing to put in a table, and the panel says so in its usual words.
+  await sendStorms(app, { site: 'KTLX', timeMs: null })
+  await expect(table).toHaveCount(0)
+  await expect(page.getByTestId('storm-note')).toHaveText('No storms are being tracked.')
+  // Back to the list.
+  await sendStorms(app, status)
+  await expect(rows).toHaveCount(3)
+  await page.getByTestId('storms-as-list').click()
+  await expect(page.getByTestId('storm-item')).toHaveCount(3)
+  await expect(table).toHaveCount(0)
+  // Zoomed in on a storm, the base map can ask its server for letters that the map font does not have, as for Osage place names. That answer is the server's.
+  expect(errors.filter((e) => !e.startsWith('Failed to load resource'))).toEqual([])
   await app.close()
 })
 

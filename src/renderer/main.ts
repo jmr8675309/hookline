@@ -249,6 +249,7 @@ async function start(): Promise<void> {
     goTo: ({ lon, lat }) => void map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 8 + zoomOut()), offset: [view.panes === 1 ? -PANEL_WIDTH / 2 : 0, 0] }),
     opened: () => { warnings.close(); colorsPanel.close() },
     parts: kept.get().stormParts, switched: (stormParts) => kept.set({ stormParts }),
+    radar: () => site,
     movement: (next) => {
       taking = next
       askMotions()

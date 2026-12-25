@@ -2,7 +2,7 @@ import { clockTime } from '../core/format'
 import { infoOf } from '../core/products/catalog'
 import { AVERAGE, describeChoice, isOver as isStormOver, readTyped, scanMotion, type MotionChoice } from '../core/products/motion'
 import { SteadyTime } from '../core/steady-time'
-import { STORM_PARTS, countParts, describeGone, hasTvs, partName, stormFacts, stormName, stormRow, tvsCaution, visibleStorms, type StormPart, type StormView } from '../core/storm-view'
+import { STORM_COLUMNS, STORM_PARTS, countParts, describeGone, describeSort, hasTvs, nextSort, partName, sortTable, stormFacts, stormName, stormRow, stormTable, tvsCaution, visibleStorms, type StormPart, type StormSort, type StormView } from '../core/storm-view'
 import type { Storm, StormStatus } from '../shared/api'
 import { FIRST_KEPT } from '../shared/kept'
 import { make, refill } from './dom'
@@ -26,10 +26,12 @@ export interface StormPanelDeps {
   switched?(parts: StormPart[]): void
   /** Whose movement storm-relative velocity is to take out from now on. */
   movement(choice: MotionChoice): void
+  /** Where the chosen radar stands, for the bearing and distance of a storm. */
+  radar(): { lat: number; lon: number } | null
 }
 
 /** The storms of the chosen radar: what to show, the list, and the details of one. */
-export function createStormPanel({ panel, button, notice, changed, goTo, opened, parts = FIRST_KEPT.stormParts, switched, movement }: StormPanelDeps) {
+export function createStormPanel({ panel, button, notice, changed, goTo, opened, parts = FIRST_KEPT.stormParts, switched, movement, radar }: StormPanelDeps) {
   const shown = new Set<StormPart>(parts)
   let status: StormStatus | null = null
   let time: SteadyTime | null = null
@@ -49,6 +51,9 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
   let taking: MotionChoice = AVERAGE
   /** The chosen storm, when it stopped being tracked and the average took over. */
   let lost: string | null = null
+  /** The full view can show the storms as a table, in the order of one of its columns. Null: the most dangerous first, as in the list. */
+  let asTable = false
+  let sort: StormSort | null = null
   /** What stands in the two boxes for a typed movement, and why it could not be used. */
   const typed = { from: '', knots: '', error: '' }
 
@@ -72,7 +77,7 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       drawn = key
       changed(looping ? { storms: [], rotations: [] } : now, shown, picked, simple)
     }
-    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement)])
+    const content = JSON.stringify([key, utc, gone, status?.site, status?.timeMs, status?.problem, status?.loading, status?.detailed, status && countParts(status), relative, taking, lost, typed.error, relative && status?.storms.map((s) => s.movement), asTable, sort, asTable && radar()])
     if (!panel.hidden && content !== built) {
       built = content
       build(now)
@@ -100,11 +105,15 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       const back = make('button', 'All storms', 'storms-back')
       back.addEventListener('click', () => { picked = gone = null; panel.scrollTop = 0; update() })
       head.append(back, close)
+      panel.classList.remove('wide')
       refill(panel, [head, describe(storm), ...(relative ? [taken()] : [])])
     } else {
+      // The simple view keeps its plain list. An empty table would say nothing that the notes do not.
+      const tabled = asTable && !simple && now.storms.length > 0
+      panel.classList.toggle('wide', tabled)
       head.append(make('h2', 'Storms'), close)
       if (gone) head.append(make('p', describeGone(gone, simple), 'storm-gone'))
-      refill(panel, [head, switches(), ...(relative ? [taken()] : []), ...notes(now), list(now)])
+      refill(panel, [head, switches(), ...(relative ? [taken()] : []), ...(simple ? [] : [shapes()]), ...notes(now), tabled ? table(now) : list(now)])
     }
   }
 
@@ -228,6 +237,62 @@ export function createStormPanel({ panel, button, notice, changed, goTo, opened,
       items.append(row)
     }
     return items
+  }
+
+  /** List or table, in the full view. */
+  function shapes(): HTMLElement {
+    const box = make('div')
+    box.className = 'shapes'
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', 'Show the storms as')
+    for (const [name, on] of [['List', false], ['Table', true]] as const) {
+      const choice = make('button', name, `storms-as-${name.toLowerCase()}`)
+      choice.setAttribute('aria-pressed', String(asTable === on))
+      choice.addEventListener('click', () => { asTable = on; update() })
+      box.append(choice)
+    }
+    return box
+  }
+
+  /** One row a storm, with the radar's numbers side by side. A heading sorts, a row opens its storm. */
+  function table(now: StormView): HTMLElement {
+    const [wrap, grid, head, body] = [make('div'), make('table', '', 'storm-table'), make('thead'), make('tbody')]
+    wrap.className = 'storm-table'
+    const top = make('tr')
+    for (const { key, name, help } of STORM_COLUMNS) {
+      const th = make('th')
+      th.scope = 'col'
+      th.setAttribute('aria-sort', sort?.column !== key ? 'none' : sort.down ? 'descending' : 'ascending')
+      const by = make('button', name, `sort-${key}`)
+      by.dataset['key'] = key
+      by.title = help
+      by.addEventListener('click', () => { sort = nextSort(sort, key); update() })
+      th.append(by)
+      top.append(th)
+    }
+    head.append(top)
+    for (const { storm: s, tvs, cells } of sortTable(stormTable(now, radar()), sort)) {
+      const row = make('tr', '', 'storm-row')
+      row.dataset['key'] = s.id
+      row.style.setProperty('--kind', tvs ? 'var(--alarm)' : 'transparent')
+      for (const { key } of STORM_COLUMNS) {
+        const { text, value } = cells[key]
+        const td = make('td')
+        if (value === null) td.className = 'none'
+        if (key === 'id') {
+          // The way in for the keyboard. A click anywhere on the row does the same.
+          const open = make('button', text, 'storm-open')
+          open.dataset['key'] = s.id
+          td.append(open)
+        } else td.textContent = text
+        row.append(td)
+      }
+      row.addEventListener('click', () => { pick(s); goTo(s) })
+      body.append(row)
+    }
+    grid.append(make('caption', describeSort(sort)), head, body)
+    wrap.append(grid)
+    return wrap
   }
 
   function describe(s: Storm): HTMLElement {
