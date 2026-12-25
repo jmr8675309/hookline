@@ -10,8 +10,9 @@
   /* The height of the bar and the strip together. */
   --foot: 63px;
   color-scheme: dark;
-  /* The first of each that the system has: macOS, Windows, then anything else. */
-  --figures: 'DIN Alternate', Bahnschrift, system-ui, sans-serif;
+  /* The first of each that the system has. For numbers that is Bahnschrift on Windows and the system's own font
+     elsewhere. Not 'DIN Alternate': a Mac has it only in bold, so every number would be bold there. */
+  --figures: Bahnschrift, system-ui, sans-serif;
   font: 14px/1.4 -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #45484b transparent; }
@@ -277,7 +278,7 @@ output { white-space: pre; margin-left: auto; color: var(--text); font-family: v
 #about { bottom: calc(var(--foot) + 10px); max-height: calc(100vh - var(--foot) - 20px); }
 #about::backdrop, #disclaimer::backdrop { background: rgba(6, 9, 11, 0.6); }
 #about::backdrop { bottom: var(--foot); }
-#about h1, #disclaimer h1 { margin: 0 0 12px; font: 600 20px var(--figures); color: var(--text); }
+#about h1, #disclaimer h1 { margin: 0 0 12px; font: 600 20px 'DIN Alternate', var(--figures); color: var(--text); }
 #about h2 { margin: 18px 0 6px; font-size: 14px; }
 #about p, #disclaimer p { margin: 0 0 8px; }
 #about .caution { border-left: 3px solid var(--warn); padding-left: 12px; }

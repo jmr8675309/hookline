@@ -145,3 +145,17 @@ test('the running app is called Hookline, as the menu bar of a Mac and the setti
   expect(await app.evaluate(({ app }) => app.name)).toBe('Hookline')
   await app.close()
 })
+
+test('numbers are not set in a font that a Mac has only in bold, and the titles keep their look', async () => {
+  const { app, page } = await launch(await freshProfile())
+  const fontOf = (selector: string) => page.locator(selector).first().evaluate((node) => {
+    const { fontFamily, fontWeight } = getComputedStyle(node)
+    return `${fontWeight} ${fontFamily}`
+  })
+  // The reading under the pointer and the key hints of the product menu, at a normal weight.
+  expect(await fontOf('output')).toBe('400 Bahnschrift, system-ui, sans-serif')
+  expect(await fontOf('#product-list kbd')).toBe('400 Bahnschrift, system-ui, sans-serif')
+  // Bold on every system, so the bold face is the right one there.
+  expect(await fontOf('#about h1')).toBe('600 "DIN Alternate", Bahnschrift, system-ui, sans-serif')
+  await app.close()
+})
