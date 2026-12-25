@@ -611,7 +611,8 @@ async function start(): Promise<void> {
       }
       if (found === null) return blank(i, 'The radar gave no storm movement for this scan, so this picture cannot be made.')
       if (!found) {
-        if (old?.scanId === scanId && old.product === product) return // It was the newest scan until now.
+        // It was the newest scan until now. Only a picture made with the movement that is chosen now may stay.
+        if (old?.scanId === scanId && old.product === product && old.by === taking) return
         if (pastMotions.failed(scanId)) return blank(i, 'Could not load the movement of the storms. Trying again.')
         return makeWay(i)
       }

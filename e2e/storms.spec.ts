@@ -381,6 +381,40 @@ test('storm-relative velocity takes out a chosen storm\'s movement or a typed on
   await app.close()
 })
 
+test('on a past scan, a picture made with a typed movement does not stay under another choice', async () => {
+  // The movement of the storms at the past scan cannot be loaded, as when the feed cannot be reached.
+  const past = [{ minutesOld: 20, code: 130 }, { minutesOld: 10, code: 130 }, { minutesOld: 1, code: 130 }]
+  const { app, page } = await open({ past, motions: { 'past-10': 'fails' }, answers: { CLEAN: { code: 23_500, scale: 100, offset: 22_500 } } })
+  await sendStorms(app, { site: 'KTLX', storms: [storm('A1', -98.2, 34.6, 52, { movement: { fromDeg: 180, knots: 40 } })] })
+  await pick(page, 'SRV')
+  await page.locator('body[data-drawn="made-KTLX|SRV|0"]').waitFor()
+  const [heading, message] = [page.getByTestId('heading-0'), page.getByTestId('message-0')]
+  await page.getByTestId('storms-open').click()
+  await page.getByTestId('movement-from').fill('270')
+  await page.getByTestId('movement-speed').fill('30')
+  await page.getByTestId('movement-use').click()
+  await expect(heading).toContainText('typed by you, from 270° at 30 mph')
+  // A typed movement needs nothing from the feed, so the past scan has its picture.
+  await page.getByTestId('movement-use').focus()
+  await page.keyboard.press(',')
+  await page.locator('body[data-drawn="past-10|SRV|loop"]').waitFor()
+  await expect(heading).toContainText('typed by you, from 270° at 30 mph')
+  // Back to the average, which this scan does not have: the typed picture goes, and the map says why.
+  await page.getByTestId('movement-average').click()
+  await expect(page.getByTestId('movement-now')).toHaveText('Storm-relative velocity takes out the average movement of all storms, as it was at the time of each scan.')
+  await expect(message).toHaveText('Could not load the movement of the storms. Trying again.')
+  await expect(heading).not.toContainText('taken out')
+  // One storm's movement is not there either.
+  await page.locator('[data-testid="storm-use"][data-key="A1"]').click()
+  await expect(message).toHaveText('Could not load the movement of the storms. Trying again.')
+  await page.getByTestId('movement-average').click()
+  // The next try brings it.
+  await app.evaluate(() => { (globalThis as any).feed.motions['past-10'] = { fromDeg: 270, ms: 10, storms: { A1: { fromDeg: 270, ms: 10 } } } })
+  await expect(heading).toContainText('storm movement taken out: from 270° at 22 mph, average of 1 storm', { timeout: 15_000 })
+  await expect(message).toBeHidden()
+  await app.close()
+})
+
 test('in the full view the storms can be shown as a table, sorted by any column, and a row opens its storm', async () => {
   const { app, page, errors } = await open()
   const details = { tvs: false, vil: 5, topKft: 30 }
