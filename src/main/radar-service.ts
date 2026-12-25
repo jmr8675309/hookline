@@ -65,6 +65,8 @@ interface Session {
   checking: boolean
   /** Someone asked for a check while one was running. */
   hurry: boolean
+  /** Pieces of a scan have already started a check since the scan files last answered. */
+  nudged: boolean
   cancelWait: () => void
 }
 
@@ -84,7 +86,7 @@ export class RadarService {
     this.stop()
     const session: Session = {
       site, abort: new AbortController(), file: null, live: null, screen: null, unusable: new Set(), stops: new Map(), settledKey: null, lookedBack: false,
-      failures: 0, checking: false, hurry: false, cancelWait: () => {},
+      failures: 0, checking: false, hurry: false, nudged: false, cancelWait: () => {},
       status: { site, scan: null, loading: true, problem: null, nowMs: this.deps.nowMs() },
     }
     this.session = session
@@ -131,7 +133,11 @@ export class RadarService {
     // What is on screen is new, so nothing is said about trouble with the scan files.
     this.tell(s, { problem: null })
     // The connection works again. The files are not left waiting for as long as it was down.
-    if (s.failures > 1) this.refresh()
+    // Only once until they answer: files that go on failing are still asked less and less often.
+    if (s.failures > 1 && !s.nudged) {
+      s.nudged = true
+      this.refresh()
+    }
   }
 
   /** Pieces of a scan have come a moment ago, so what is on screen is new whatever the scan files do. */
@@ -191,6 +197,7 @@ export class RadarService {
       }
       s.failures = 0
       s.hurry = false
+      s.nudged = false
     } catch (error) {
       if (signal.aborted) return
       console.warn(`Checking ${s.site} failed:`, error)

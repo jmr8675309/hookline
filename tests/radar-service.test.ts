@@ -195,6 +195,44 @@ describe('a scan that is still being made', () => {
     expect(lists).toBe(5)
   })
 
+  it('hurries only once for scan files that keep failing, however many pieces come', async () => {
+    const SECOND = 1000
+    let down = false
+    const failedAt: number[] = []
+    const timers: { dueMs: number; run: () => void; cancelled: boolean }[] = []
+    const t = follow({
+      latestKey: async () => { if (!down) return key(0); failedAt.push((t.now.ms - at(6)) / SECOND); throw new Error('offline') },
+      after: (ms, run) => { const timer = { dueMs: t.now.ms + ms, run, cancelled: false }; timers.push(timer); return () => { timer.cancelled = true } },
+    })
+    /** Lets the clock run, with a piece of the scan every ten seconds. */
+    const pass = async (seconds: number) => {
+      for (const end = t.now.ms + seconds * SECOND; t.now.ms < end; ) {
+        t.now.ms += 10 * SECOND
+        const due = timers.filter((timer) => !timer.cancelled && timer.dueMs <= t.now.ms)
+        for (const timer of due) timers.splice(timers.indexOf(timer), 1)
+        for (const timer of due) timer.run()
+        await settle()
+        t.service.receive('KTLX', live(6, [tilt(0.5, at(6))]))
+        await settle()
+      }
+    }
+    t.service.select('KTLX')
+    await settle()
+    down = true
+    await pass(30 * 60)
+    const gaps = failedAt.slice(1).map((s, i) => s - failedAt[i]!)
+    expect(gaps).toEqual([30, 0, 30, 60, 120, 240, 300, 300, 300, 300]) // The one hurry is the 0.
+    expect(t.last().problem).toBeNull() // The pieces are new, so nothing is said meanwhile.
+
+    // Once the files have answered, the next outage is hurried once again.
+    down = false
+    await pass(5 * 60)
+    down = true
+    failedAt.length = 0
+    await pass(3 * 60)
+    expect(failedAt.slice(1).map((s, i) => s - failedAt[i]!)).toEqual([30, 0, 30, 60])
+  })
+
   it('of another site is ignored', async () => {
     const t = follow()
     t.service.select('KTLX')
