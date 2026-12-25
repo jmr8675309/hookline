@@ -680,5 +680,38 @@ test('a long name and a loaded loop leave every button of the bar free', async (
   await setSimple(page, true)
   await expect(page.getByTestId('tilt-open')).toHaveText('Height: Low, far')
   for (const width of [1201, 900]) expect(await bar(width)).toMatchObject({ ...free(width), cut: 0 })
+
+  // A Mac writes the same words in its own font, and no Mac was at hand to measure them. So the letters of this
+  // computer's font are set 0.5 px apart, which makes every word of the bar about 7% wider. The rule is put on every
+  // element, because a button does not take the letter spacing of the page around it.
+  const warnings = async () => (await page.getByTestId('alerts-open').boundingBox())!.width
+  const before = await warnings()
+  await page.evaluate(() => {
+    const wider = new CSSStyleSheet()
+    wider.replaceSync('* { letter-spacing: 0.5px !important }')
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, wider]
+  })
+  expect(await warnings()).toBeGreaterThan(before + 5)
+  /** Words that do not fit their own button, the hint that some warnings are hidden, and whether About is in the window. */
+  const fit = () => page.evaluate(() => {
+    const box = (e: Element) => e.getBoundingClientRect()
+    // Every part but the time line, which holds no words. Of the product's button only the name inside may give way.
+    const parts = [...document.querySelectorAll<HTMLElement>('#bar > button, #loop > :is(button, select, span)')].filter((e) => box(e).width > 0)
+    const [hint, about] = [document.querySelector('[data-testid="alerts-hidden-count"]')!, document.querySelector('#about-open')!]
+    return {
+      clipped: parts.filter((e) => e.scrollWidth > e.clientWidth + 1 || box(e).left < 0).map((e) => e.dataset['testid']),
+      hint: box(hint).width > 0 && box(hint).left >= box(hint.parentElement!).left && box(hint).right <= box(hint.parentElement!).right,
+      about: box(about).width > 0 && box(about).right <= innerWidth,
+    }
+  })
+  for (const simple of [false, true]) {
+    await setSimple(page, simple)
+    for (const width of [1320, 1200, 1100, 1020, 1000, 950, 900]) {
+      const now = { simple, ...(await bar(width)), ...(await fit()) }
+      expect(now).toMatchObject({ simple, ...free(width), clipped: [], hint: true, about: true })
+      // The name may end in "…" sooner than with this computer's own letters. Its beginning stays.
+      expect(now.seen, `the name at ${width} with wider letters`).toBeGreaterThan(40)
+    }
+  }
   await app.close()
 })
