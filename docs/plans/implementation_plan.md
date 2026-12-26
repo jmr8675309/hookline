@@ -33,7 +33,7 @@ Electron's `LICENSES.chromium.html` (phase 11).
 - The Windows installer was not run by the review.
 - Found and not fixed: Hookline's own unfolded velocity differs from the radar's own at long range in up to
   about 2 of 100 gates (`node scripts/check-accuracy.ts` reports it).
-- Next: check on a Mac, then release. After that the large items L1 to L4 of `docs/review.md`, and phase 4.
+- Version 0.2.0 came out on December 25, 2026. Next: the large items L1 to L4 of `docs/review.md`, and phase 4.
 
 ## Phases
 
