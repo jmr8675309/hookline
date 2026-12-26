@@ -1,7 +1,7 @@
 import source from '../../DISCLAIMER.md?raw'
 
-/** The file without its heading, so that the app and the file always say the same. */
-const TEXT = source.replace(/^#.*$/m, '').trim()
+/** The safety text of the file, so that the app and the file always say the same. The part after the next heading, on how Hookline was made, is only in the file. */
+const TEXT = source.replace(/^#.*$/m, '').split(/^#/m)[0]!.trim()
 
 /** Stays open until the button is pressed. Asks again next time when that could not be saved. */
 export async function showDisclaimer(api: { disclaimerAccepted(): Promise<boolean>; acceptDisclaimer(): Promise<void> }): Promise<void> {
