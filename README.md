@@ -3,6 +3,9 @@
 >
 > **This software is experimental and is provided for educational and informational purposes only. It is not an official source of weather information and is not affiliated with or endorsed by NOAA or the National Weather Service. Radar data and calculated products may be wrong, delayed, incomplete or unavailable. Do not rely on this software to protect life or property, or to make storm chasing, travel or shelter decisions. Always follow official National Weather Service warnings and local emergency officials. You use this software at your own risk. To the fullest extent allowed by law, the authors and all contributors are not liable for any injury, death, damage or loss resulting from its use, or from any decision based on it.**
 
+> [!NOTE]
+> **Hookline was partially made using Claude Opus and Claude Fable, which are AI models.** All functionality was reviewed by a meteorology and UX major. That does not make Hookline an official source, and it can still be wrong.
+
 ![Hookline: live weather radar for your desktop](docs/images/banner.png)
 
 <p align="center">
@@ -15,9 +18,11 @@
 
 <p align="center">Version 0.2.0 &nbsp;·&nbsp; Windows and Mac &nbsp;·&nbsp; Free, MIT license &nbsp;·&nbsp; No account, no ads</p>
 
+https://github.com/user-attachments/assets/ba7028dd-dc00-4bf3-834f-8c01d367bee9
+
 ![A loop of live radar over South Florida, with satellite, lightning and warnings](docs/images/loop.gif)
 
-<p align="center"><i>Every picture on this page shows real data from the night of December 24, 2026.</i></p>
+<p align="center"><i>Every picture on this page shows real data from the night of December 24, 2026. The trailer shows radar and warnings recorded on May 4, 2022.</i></p>
 
 ## What it shows
 
@@ -122,8 +127,8 @@ Weather Service or any other radar app.
 
 ### Good to know
 
-- This is the first version. If something looks wrong, tell us, best with a picture and the time.
-- The Mac app is new. It drew live radar on a test Mac with an Apple chip. On an Intel Mac it opened and loaded live
+- Hookline is still new. If something looks wrong, [tell us](https://github.com/jmr8675309/hookline/issues), best with a picture and the time.
+- The Mac app was checked on one real Mac, an Apple M5 with macOS 27. On an Intel Mac it opened and loaded live
   radar, but that test Mac had no graphics card, so the map itself has not been seen there yet.
 - If the map moves slowly on your Mac, open **About** in the app and send us the line that starts with **For bug reports**.
 - There is no Linux download. The code is meant to run there but has not been tried.
