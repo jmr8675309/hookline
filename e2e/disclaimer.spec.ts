@@ -10,7 +10,8 @@ test('the first launch shows the whole disclaimer until "I understand" is presse
   const profile = await freshProfile({ firstLaunch: true })
   const first = await launch(profile)
   const dialog = first.page.getByRole('dialog', { name: 'Before you start' })
-  const written = (await readFile(join(import.meta.dirname, '../DISCLAIMER.md'), 'utf8')).split(/\r?\n/).filter((line) => line && !line.startsWith('#')).join(' ')
+  // Up to the second heading. What follows is about how Hookline was made, and is not on this screen.
+  const written = (await readFile(join(import.meta.dirname, '../DISCLAIMER.md'), 'utf8')).split(/^#.*$/m)[1]!.trim()
   await expect(dialog.locator('p')).toHaveText(written)
   expect(written).toMatch(/^This software is experimental .* or from any decision based on it\.$/)
   for (let i = 0; i < 3; i++) await first.page.keyboard.press('Escape')
