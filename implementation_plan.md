@@ -25,8 +25,8 @@ Electron's `LICENSES.chromium.html` (phase 11).
   The cause is not known. Two causes fit: the Intel (x64) file running translated on the Apple chip, or the map
   drawn without the graphics card. The app now says on the map when either is the case, and About ends with a
   line for bug reports that tells them apart. GitHub's Macs built and tested the branch on December 25: on the
-  Apple-chip one the finished app moved the map at 57 to 61 frames a second in a shown window. **No person has
-  seen it on a Mac.** `docs/mac-check.md` says what to run and look at there.
+  Apple-chip one the finished app moved the map at 57 to 61 frames a second in a shown window. The owner then checked it on an
+  M5 with macOS 27: 60 frames a second or more with 1, 4 and 8 maps, and nothing that should stop the release. `docs/mac-check.md` says what to run and look at there.
 - GitHub's Macs can now open the finished app in a shown window at Retina sharpness, and open the `.dmg`. Both
   steps ran once and passed. They still cannot stop a release. Starting the Downloads workflow by hand on the branch
   runs them without releasing anything.

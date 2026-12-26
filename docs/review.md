@@ -273,7 +273,7 @@ The same scale. Where a score did not move, that is said.
 
 ### What could not be checked
 
-- **A Mac in front of a person.** GitHub's Macs built it, ran the unit tests and opened the finished app (see the checks above), but nobody looked at it: not the fonts, not the menu bar, not the Dock. And those are virtual Macs with macOS 15, not an M5 with macOS 27.
+- **A Mac in front of a person, by me.** GitHub's Macs built it, ran the unit tests and opened the finished app (see the checks above). After this was written the owner checked it on an M5 with macOS 27: 60 frames a second or more with 1, 4 and 8 maps, and 7 window tests failed there, none of them a reason to hold the release. The results are in `docs/mac-check.md`.
 - **A visible window.** All tests and pictures used the hidden one. Hover, the system's color picker and the file windows for `.pal` files were not seen.
 - **The Windows installer.** Not run by this review. (The owner has 0.1.0 installed, so it has run at least once.)
 - **Severe weather.** No tornado, severe thunderstorm or flash flood warning was in effect on the afternoon of the 25th, and no storm had hail or rotation.

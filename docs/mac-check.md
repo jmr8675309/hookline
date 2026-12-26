@@ -2,7 +2,7 @@
 
 Written on December 25, 2026, for whoever sits at a Mac with this branch (`review-and-colors`).
 Everything on the branch was written and tested on a Windows PC. Since then GitHub's Macs have built and
-tested it once (see the next section). No person has seen it on a Mac yet. This page says what to run, what
+tested it once (see the next section). The owner then checked it on a real Mac and it passed (see the section after that). This page says what to run, what
 to look at, and how to read what the app says about itself.
 
 The background is in `docs/review.md` (Part E has a section on the Mac) and in
@@ -29,7 +29,40 @@ What this does and does not say: the `arm64` build draws at full speed with Appl
 in a virtual machine. It says nothing certain about an M5 with macOS 27. But it makes the first cause below
 more likely than a fault in the drawing code.
 
+## What the owner's Mac showed (December 25, 2026)
+
+Commit `7e8869a` was checked on a MacBook with an Apple M5, macOS 27.0.1, the built-in Retina screen, on
+battery. **It passes: nothing was found that should stop the release.**
+
+- **Map speed** (packaged `arm64` app, real window, live radar): 62 frames a second with 1 map of 2880 x 1458
+  pixels, 62 with 4 maps, 60 with 8 maps. No frame of the page took 50 ms or more. Drawn by "ANGLE Metal
+  Renderer, Apple M5"; the graphics process crashed 0 times.
+- **The one frame a second of 0.1.0 did not appear.** Likely cause, not proven: file times suggest that the
+  Intel build of 0.1.0 was run on this Mac first and the `arm64` build was installed about five minutes later.
+- **Checks:** typecheck, build and packaging pass. Unit tests: 2,028 passed, 1 skipped (Windows only).
+  `packed.spec` in a shown window with `arm64` and graphics required: passes. The app's seal is whole.
+- **Window tests:** 210 passed, 7 failed, 1 skipped. None of the 7 stops a release:
+  - `products.spec.ts:249`, `radar.spec.ts:53`, `reading.spec.ts:159`: with one map the velocity color bar
+    shows only its end numbers and 0. The Mac's font is wider: the space between "≤-135" and "-90" is about
+    5.5 px and `GAP` in `src/renderer/legend.ts` is 6. Seen in the real window too. Not fixed yet.
+  - `products.spec.ts:625`: long product names are shortened more than the test allows (for example
+    "Differential reflectivity (ZDR)" loses 116 of 195 px at 900 px wide with 8 maps). No buttons overlap.
+  - `kept.spec.ts:156`: fails now and then; it reads settings.json before the save that waits 250 ms. A
+    fault of the test. With a poll it passed 5 of 5.
+  - `staying-up.spec.ts:29`: needs SwiftShader, and WebGL2 does not start with it on this Mac. The app
+    rightly says that it cannot draw the map. A fault of the test.
+  - `speed.spec.ts:88`: the map ran at 60 frames a second although the test asked for 5. Not looked into.
+- **By hand, all work:** the first window above the Dock with the safety line visible; dark title bar and
+  export window; the menu bar and About; Cmd+C, V, H, W, Q and full screen; settings kept after Cmd+Q; the
+  red button quits the app; the color picker; 8 maps in a 900 px window in the Simple view.
+- **Memory with 8 maps:** about 1.1 GB, added up over all processes, which may count shared memory twice.
+- **Not checked:** saving and importing a .pal file through the real file windows, sleep with a loop on
+  screen, moving the window between two screens, the first opening of the downloaded `.dmg`, and the
+  settings of 0.1.0 carried over to 0.2.0.
+
 ## The open question
+
+*Answered for this Mac by the section above. Kept for the next Mac that is slow.*
 
 On the owner's Mac (Apple M5), version 0.1.0 moved the map at about one frame a second. The cause
 was never found. Reading the drawing code gave two causes that can make one map that slow, and
@@ -149,7 +182,7 @@ a tag such as `v0.2.0` makes a release.
 |---|---|
 | Typecheck, unit tests, packaging | Yes |
 | "Open the finished app on live radar" (hidden window; on the Intel Mac without drawing, because it has no graphics card) | Yes. It needs the radar KMHX to be sending scans. If only this fails, use "Re-run failed jobs". |
-| "Open it again in a window on the screen, as on a Mac" | No. New, never run. Read its output: it prints the line for bug reports from a real Mac. |
+| "Open it again in a window on the screen, as on a Mac" | No. Ran once and passed. Read its output: it prints the line for bug reports from a real Mac. |
 | Making the `.dmg` | Yes |
 | "Open the file that Mac users download and check the app inside it" | No. New, never run. |
 
