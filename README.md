@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/ba7028dd-dc00-4bf3-834f-8c01d367bee9
 
 ![A loop of live radar over South Florida, with satellite, lightning and warnings](docs/images/loop.gif)
 
-<p align="center"><i>Every picture on this page shows real data from the night of December 24, 2026. The trailer shows radar and warnings recorded on May 4, 2022.</i></p>
+<p align="center"><i>Every picture on this page shows real data, from the night of December 24, 2026, and for the buoys from December 28. The trailer shows radar and warnings recorded on May 4, 2022.</i></p>
 
 ## What it shows
 
@@ -53,6 +53,10 @@ https://github.com/user-attachments/assets/ba7028dd-dc00-4bf3-834f-8c01d367bee9
 ### Warnings with their full text, and a clear sign when you look at the past
 
 ![Storm-relative velocity on a past scan near Miami, with the list of warnings](docs/images/past.png)
+
+### Live buoys: wind, waves and water temperature
+
+![Buoys and coastal stations off South Carolina, with the readings of one buoy](docs/images/buoys.png)
 
 <details>
 <summary><b>All 21 products, and who makes them</b></summary>
@@ -132,9 +136,12 @@ Weather Service or any other radar app.
 ### Good to know
 
 - Hookline is still new. If something looks wrong, [tell us](https://github.com/jmr8675309/hookline/issues), best with a picture and the time.
-- The Mac app was checked on one real Mac, an Apple M5 with macOS 27. On an Intel Mac it opened and loaded live
+- Version 0.2.0 was checked on one real Mac, an Apple M5 with macOS 27. Version 0.3.0 opened on live radar on GitHub's
+  test Macs, but no person has looked at it on a Mac yet. On an Intel Mac it opened and loaded live
   radar, but that test Mac had no graphics card, so the map itself has not been seen there yet.
 - If the map moves slowly on your Mac, open **About** in the app and send us the line that starts with **For bug reports**.
+- The hurricane cones were tested with real advisories of past storms. No storm was active when they were made, so they
+  have not been seen with a live one yet.
 - There is no Linux download. The code is meant to run there but has not been tried.
 
 ## For people who want to change it
