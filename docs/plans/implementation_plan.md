@@ -7,8 +7,8 @@ Where each kind of data comes from, with tests, formats and terms:
 Reworked on December 24, 2026 around the owner's full feature list. Each phase ends
 with something that runs, and each feature gets a demo picture when it works.
 
-**Platform, since December 24, 2026:** Mac first, with the code kept cross-platform. The rules for all
-work are in `CLAUDE.md`, the license is MIT, and the disclaimer is in `DISCLAIMER.md`.
+**Platform, since December 24, 2026:** Mac first, with the code kept cross-platform. The license
+is MIT, and the disclaimer is in `DISCLAIMER.md`.
 Every copy of the app has to carry `LICENSE`, `DISCLAIMER.md`, `THIRD_PARTY_LICENSES.md` and
 Electron's `LICENSES.chromium.html` (phase 11).
 
