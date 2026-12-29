@@ -6,6 +6,8 @@ import type { Movement, RotationRow, TableRow } from '../core/level3/storms'
 import type { SystemInfo } from '../core/system'
 import type { Flash, SatelliteBand, SatelliteImage } from '../core/satellite'
 import type { Asked, Grid, Moment, MomentSweep, Product } from '../core/types'
+import type { Buoy } from '../core/buoys'
+import type { TropicalStorm } from '../core/tropical'
 import type { KeptSettings } from './kept'
 
 export interface Site {
@@ -65,6 +67,10 @@ export interface ViewSettings {
   /** Drawn beneath the radar on every map. */
   satellite: SatelliteBand | null
   lightning: boolean
+  /** Hurricanes and tropical storms: their cones, tracks and coastal watches. */
+  tropical: boolean
+  /** The newest readings of weather buoys and coastal stations. */
+  buoys: boolean
   /** Times in UTC. Only the full view follows it: the simple view always has the time of this computer. */
   utc: boolean
   /** For speeds and distances. Only the full view follows it: the simple view always has miles and miles per hour. */
@@ -89,6 +95,30 @@ export interface AlertStatus {
   nowMs: number
   /** The time that has surely been reached, for deciding which warnings are over. */
   atLeastMs: number
+}
+
+export interface TropicalStatus {
+  /** All that are active now, by the last list that arrived. */
+  storms: TropicalStorm[]
+  /** Storms in that list that could not be read. */
+  unread: number
+  /** How long ago the list was received, or null when it never was. */
+  agoMs: number | null
+  /** The last check got no good answer. */
+  failed: boolean
+  /** The time now, by the checked clock. */
+  nowMs: number
+}
+
+export interface BuoyStatus {
+  /** All that have reported in the last hours. */
+  buoys: Buoy[]
+  /** How long ago the readings were received, or null when they never were. */
+  agoMs: number | null
+  /** The last check got no good answer. */
+  failed: boolean
+  /** The time now, by the checked clock. */
+  nowMs: number
 }
 
 export interface Storm {
@@ -167,6 +197,12 @@ export interface HooklineApi {
   /** Starts reporting warnings through `onAlerts`. */
   watchAlerts(): Promise<void>
   onAlerts(listener: (status: AlertStatus) => void): () => void
+  /** Starts or stops reporting hurricanes through `onTropical`. */
+  watchTropical(on: boolean): Promise<void>
+  onTropical(listener: (status: TropicalStatus) => void): () => void
+  /** Starts or stops reporting buoys through `onBuoys`. */
+  watchBuoys(on: boolean): Promise<void>
+  onBuoys(listener: (status: BuoyStatus) => void): () => void
   onStorms(listener: (status: StormStatus) => void): () => void
   onStatus(listener: (status: RadarStatus) => void): () => void
   /** Which build this is and what it runs on, for a computer that it is slow on. */

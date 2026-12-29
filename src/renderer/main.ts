@@ -19,6 +19,8 @@ import type { Answer, HooklineApi, Picture, RadarStatus, ScanInfo, Site } from '
 import { FIRST_KEPT } from '../shared/kept'
 import { drawAlerts } from './alert-layer'
 import { createAlertPanel } from './alert-panel'
+import { drawBuoys } from './buoy-layer'
+import { createBuoyPanel } from './buoy-panel'
 import { createCard } from './card'
 import { drawCoast } from './coast-layer'
 import { createColorStore } from './color-store'
@@ -48,6 +50,8 @@ import { drawStorms } from './storm-layer'
 import { createStormPanel } from './storm-panel'
 import { watchSystem } from './system'
 import { fitTilt, reasonWords, type WantedTilt } from './tilt-choice'
+import { drawTropical } from './tropical-layer'
+import { createTropicalPanel } from './tropical-panel'
 import { readView, shownProducts, withPanes, withProduct, type PaneCount } from './view'
 
 declare global {
@@ -221,15 +225,21 @@ async function start(): Promise<void> {
   radar.split(panes.canvases())
   let outlines: { alerts: Alert[]; selected: string | null } = { alerts: [], selected: null }
   let redrawStorms = () => {}
+  let redrawTropical = () => {}
+  let redrawBuoys = () => {}
   const satellite = new SatelliteLayer()
   let overhead: SkyLook = { image: null, flashes: [], problem: null }
   let flashesOf = ''
   const install = (map: MapView) => {
     if (sites.length > 0) drawSites(map, sites, site?.id ?? null)
+    // The radar and the satellite first, so that the inside of a cone can go between them.
+    radar.addTo(map)
+    addSatellite(map, satellite)
+    redrawBuoys()
+    redrawTropical()
     drawAlerts(map, outlines.alerts, outlines.selected, warningColor)
     redrawStorms()
     radar.addTo(map)
-    addSatellite(map, satellite)
     drawCoast(map, overhead.image !== null)
     flashesOf = ''
     drawSky()
@@ -249,7 +259,7 @@ async function start(): Promise<void> {
     },
     // Moved aside, so that the panel does not cover it. Several maps have no room for that.
     goTo: ({ lon, lat }) => void map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 8 + zoomOut()), offset: [view.panes === 1 ? -PANEL_WIDTH / 2 : 0, 0] }),
-    opened: () => { warnings.close(); colorsPanel.close() },
+    opened: () => { warnings.close(); colorsPanel.close(); tropical.close(); buoys.close() },
     parts: kept.get().stormParts, switched: (stormParts) => kept.set({ stormParts }),
     radar: () => site,
     movement: (next) => {
@@ -260,7 +270,7 @@ async function start(): Promise<void> {
     },
   })
   const warnings = createAlertPanel({
-    opened: () => { storms.close(); colorsPanel.close() },
+    opened: () => { storms.close(); colorsPanel.close(); tropical.close(); buoys.close() },
     color: warningColor,
     hidden: kept.get().hiddenKinds, hid: (hiddenKinds) => kept.set({ hiddenKinds }),
     panel: el('alerts'), button: el('alerts-open'), notice: el('alert-notice'),
@@ -270,11 +280,7 @@ async function start(): Promise<void> {
       radar.addTo(map)
     },
     goTo: ({ rings }) => {
-      const points = rings.flat()
-      if (points.length === 0) return
-      const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])]
-      const padding = view.panes === 1 ? { top: 90, bottom: 90, left: 90, right: 400 } : 20
-      map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom: 9 })
+      showWhole(rings.flat(), 9)
     },
   })
   const showCard = createCard((product) => isUsual(colors.get(), SLOT_OF[product]), () => unitsNow().distance)
@@ -323,7 +329,52 @@ async function start(): Promise<void> {
       view = { ...view, lightning }
       changeView()
     },
+    tropical: (on) => {
+      view = { ...view, tropical: on }
+      changeView()
+    },
+    buoys: (on) => {
+      view = { ...view, buoys: on }
+      changeView()
+    },
   })
+  const tropical = createTropicalPanel({
+    panel: el('hurricanes'), notice: el('tropical-notice'), list: el('tropical-now'),
+    changed: (some, look) => {
+      redrawTropical = () => drawTropical(map, some, look)
+      redrawTropical()
+      radar.addTo(map)
+    },
+    goTo: ({ lon, lat, forecast }) => showWhole([[lon, lat], ...(forecast?.cone.flat(2) ?? [])], 7),
+    opened: () => { storms.close(); warnings.close(); colorsPanel.close(); buoys.close(); document.querySelector<HTMLElement>('#layers')!.hidePopover() },
+  })
+  let watching = false
+  /** Hurricanes are only asked for while they are shown. */
+  function watchTropical(): void {
+    tropical.setLook({ utc: inUtc(), unit: unitsNow().speed, simple: view.simple })
+    if (view.tropical === watching) return
+    watching = view.tropical
+    tropical.setOn(watching)
+    window.hookline.watchTropical(watching).catch((error) => console.error(error))
+  }
+  const buoys = createBuoyPanel({
+    panel: el('buoy-panel'), notice: el('buoy-notice'), about: el('buoys-now'),
+    changed: (some, look) => {
+      redrawBuoys = () => drawBuoys(map, some, look)
+      redrawBuoys()
+      radar.addTo(map)
+    },
+    opened: () => { storms.close(); warnings.close(); colorsPanel.close(); tropical.close() },
+  })
+  let watchingBuoys = false
+  /** Buoys are only asked for while they are shown. */
+  function watchBuoys(): void {
+    buoys.setLook({ utc: inUtc(), units: unitsNow(), simple: view.simple })
+    if (view.buoys === watchingBuoys) return
+    watchingBuoys = view.buoys
+    buoys.setOn(watchingBuoys)
+    window.hookline.watchBuoys(watchingBuoys).catch((error) => console.error(error))
+  }
   const sky = new Sky({
     image: (id, band, atMs) => window.hookline.getSatellite(id, band, atMs),
     flashes: (id, atMs) => window.hookline.getFlashes(id, atMs),
@@ -389,7 +440,7 @@ async function start(): Promise<void> {
       if (typeof saved === 'object') throw new Error(saved.error)
       return saved
     },
-    opened: () => { storms.close(); warnings.close() },
+    opened: () => { storms.close(); warnings.close(); tropical.close(); buoys.close() },
   })
   // Every color on screen follows the store: the map, the bar that explains it, the outlines and the lists.
   // Only what changed is done again, because a drag in a color picker changes the colors many times a second.
@@ -421,6 +472,8 @@ async function start(): Promise<void> {
     stormTrouble = status.timeMs === null ? status.problem : null
     drawAll()
   })
+  window.hookline.onTropical((status) => { if (view.tropical) tropical.receive(status) })
+  window.hookline.onBuoys((status) => { if (view.buoys) buoys.receive(status) })
   window.hookline.onAlerts((status) => warnings.receive(status))
   createSiteSearch({
     sites: () => sites,
@@ -440,17 +493,31 @@ async function start(): Promise<void> {
     place: (lon, lat, point) => {
       const storm = nearest(map, storms.drawn(), point)
       if (storm) return storms.pick(storm)
+      const hurricane = nearest(map, tropical.drawn(), point)
+      if (hurricane) return tropical.pick(hurricane.id)
+      const buoy = nearest(map, buoys.drawn(map.getZoom()), point)
+      if (buoy) return buoys.pick(buoy.id)
       const here = alertsAt(warnings.shown(), lon, lat)
       if (here.length > 0) warnings.pick(here)
     },
-    holds: (lon, lat, point) => nearest(map, storms.drawn(), point) !== null || alertsAt(warnings.shown(), lon, lat).length > 0,
+    holds: (lon, lat, point) => nearest(map, storms.drawn(), point) !== null || nearest(map, tropical.drawn(), point) !== null || nearest(map, buoys.drawn(map.getZoom()), point) !== null || alertsAt(warnings.shown(), lon, lat).length > 0,
   })
+
+  /** Moves the map so that all of these places are on it, beside the open panel. */
+  function showWhole(points: readonly (readonly [number, number])[], maxZoom: number): void {
+    if (points.length === 0) return
+    const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])]
+    const padding = view.panes === 1 ? { top: 90, bottom: 90, left: 90, right: 400 } : 20
+    map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding, maxZoom })
+  }
 
   /** Storms belong to the newest scan, so they are only shown on that one. */
   function placeStorms(): void {
     const past = player.cycling || isPast()
     storms.setLooping(past)
     warnings.setPast(past)
+    tropical.setPast(past)
+    buoys.setPast(past)
   }
   /** While a new scan is on its way to the screen, the one before it still counts as the newest. */
   function isPast(): boolean {
@@ -511,6 +578,8 @@ async function start(): Promise<void> {
     document.body.dataset['simple'] = String(view.simple)
     showControls({ view, products, active, scan, tilt })
     showLayers(view)
+    watchTropical()
+    watchBuoys()
     storms.setSimple(view.simple)
     storms.setUtc(inUtc())
     storms.setUnits(unitsNow())

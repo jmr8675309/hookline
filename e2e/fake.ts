@@ -1,9 +1,11 @@
 import { expect, type ElectronApplication, type Page } from '@playwright/test'
 import type { Alert } from '../src/core/alerts'
+import type { Buoy } from '../src/core/buoys'
 import type { SatelliteImage } from '../src/core/satellite'
 import type { Motion } from '../src/core/products/motion'
+import type { TropicalStorm } from '../src/core/tropical'
 import type { Grid, Moment, Product } from '../src/core/types'
-import type { RadarStatus, Site, StormStatus, TiltInfo, ViewSettings } from '../src/shared/api'
+import type { BuoyStatus, RadarStatus, Site, StormStatus, TiltInfo, TropicalStatus, ViewSettings } from '../src/shared/api'
 import { freshProfile, launch } from './launch'
 
 export const KTLX: Site = { id: 'KTLX', name: 'Norman', lat: 35.33305, lon: -97.27775, elevM: 369.72 }
@@ -51,6 +53,10 @@ export interface FakeFeed {
   motions?: Record<string, Motion | 'fails'>
   motionDelayMs?: number
   alerts?: Alert[]
+  /** Active hurricanes and tropical storms. None when left out. */
+  tropical?: TropicalStorm[]
+  /** The readings of buoys. None when left out. */
+  buoys?: Buoy[]
   /** Asking for the past scans fails. */
   listFails?: boolean
   /** How many times the station list fails before it works. */
@@ -70,14 +76,17 @@ export interface FakeFeed {
 export async function openFake(feed: FakeFeed, options: { waitFor?: string; profile?: string } = {}) {
   const opened = await launch(options.profile ?? await freshProfile())
   await opened.app.evaluate(({ ipcMain, BrowserWindow }, feed) => {
-    const g = globalThis as unknown as { feed: typeof feed; asked: string[]; saved: unknown[]; chosen: string | null; sendAlerts(status: object): void }
-    // The real warnings feed is already running. Keep what it sends away from the page.
+    const g = globalThis as unknown as { feed: typeof feed; asked: string[]; watched: boolean[]; saved: unknown[]; chosen: string | null; sendAlerts(status: object): void; sendTropical(status: object): void; sendBuoys(status: object): void }
+    // The real feeds of warnings, hurricanes and buoys are already running. Keep what they send away from the page.
     const contents = BrowserWindow.getAllWindows()[0]!.webContents
     const send = contents.send.bind(contents)
-    contents.send = (channel: string, ...args: unknown[]) => { if (channel !== 'alerts:status') send(channel, ...args) }
+    contents.send = (channel: string, ...args: unknown[]) => { if (channel !== 'alerts:status' && channel !== 'tropical:status' && channel !== 'buoys:status') send(channel, ...args) }
     g.sendAlerts = (status) => send('alerts:status', status)
+    g.sendTropical = (status) => send('tropical:status', { storms: [], unread: 0, agoMs: 0, failed: false, nowMs: Date.now(), ...status })
+    g.sendBuoys = (status) => send('buoys:status', { buoys: [], agoMs: 0, failed: false, nowMs: Date.now(), ...status })
     g.feed = feed
     g.asked = []
+    g.watched = []
     g.saved = []
     g.chosen = null
     const statusOf = (site: string) => {
@@ -90,7 +99,7 @@ export async function openFake(feed: FakeFeed, options: { waitFor?: string; prof
       }
       return { site, loading: false, problem: null, nowMs: Date.now(), scan: scan ?? null }
     }
-    for (const c of ['sites:list', 'site:last', 'site:select', 'radar:sweep', 'radar:product', 'loop:list', 'loop:frame', 'loop:motion', 'alerts:watch', 'view:load', 'view:save', 'sky:image', 'sky:flashes']) ipcMain.removeHandler(c)
+    for (const c of ['sites:list', 'site:last', 'site:select', 'radar:sweep', 'radar:product', 'loop:list', 'loop:frame', 'loop:motion', 'alerts:watch', 'tropical:watch', 'buoys:watch', 'view:load', 'view:save', 'sky:image', 'sky:flashes']) ipcMain.removeHandler(c)
     ipcMain.handle('view:load', () => {
       const { view } = g.feed
       if (view === 'refused') throw new Error('Request refused')
@@ -153,6 +162,11 @@ export async function openFake(feed: FakeFeed, options: { waitFor?: string; prof
       g.chosen = id
       if (g.feed.scans[id] && !g.feed.scans[id].silent) e.sender.send('radar:status', statusOf(id))
     })
+    ipcMain.handle('tropical:watch', (_e, on: boolean) => {
+      g.watched.push(on)
+      if (on) g.sendTropical({ storms: g.feed.tropical ?? [] })
+    })
+    ipcMain.handle('buoys:watch', (_e, on: boolean) => { if (on) g.sendBuoys({ buoys: g.feed.buoys ?? [] }) })
     ipcMain.handle('alerts:watch', () => {
       g.sendAlerts({ alerts: g.feed.alerts ?? [], agoMs: 0, nowMs: Date.now(), atLeastMs: Date.now() })
     })
@@ -211,6 +225,8 @@ export const scanInfo = (site: string) => ({
 
 /** Everything the page asked the feed for, and every view it saved. */
 export const asked = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)
+/** Each time the page switched the hurricanes on or off. */
+export const watched = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { watched: boolean[] }).watched)
 export const saved = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { saved: ViewSettings[] }).saved)
 export const changeAnswer = (app: ElectronApplication, product: Product, answer: FakeAnswer) =>
   app.evaluate((_electron, { product, answer }) => {
@@ -290,6 +306,12 @@ export const sendAlerts = (app: ElectronApplication, alerts: Alert[], checkedAgo
   app.evaluate((_electron, { alerts, checkedAgoMs }) => {
     ;(globalThis as unknown as { sendAlerts(status: object): void }).sendAlerts({ alerts, agoMs: checkedAgoMs, nowMs: Date.now(), atLeastMs: Date.now() })
   }, { alerts, checkedAgoMs })
+
+export const sendTropical = (app: ElectronApplication, status: Partial<TropicalStatus>) =>
+  app.evaluate((_electron, status) => (globalThis as unknown as { sendTropical(status: object): void }).sendTropical(status), status)
+
+export const sendBuoys = (app: ElectronApplication, status: Partial<BuoyStatus>) =>
+  app.evaluate((_electron, status) => (globalThis as unknown as { sendBuoys(status: object): void }).sendBuoys(status), status)
 
 export const sendStorms = (app: ElectronApplication, status: Partial<StormStatus> & { site: string }) =>
   app.evaluate(({ BrowserWindow }, status) => {

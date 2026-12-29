@@ -28,11 +28,11 @@ export const ALERT_KINDS: { kind: AlertKind; name: string; color: string; events
 ]
 export const ALERT_EVENTS = ALERT_KINDS.flatMap((k) => k.events)
 /**
- * Said wherever the kinds are listed. Only the events above are asked for, so a blizzard or
- * a hurricane warning never shows, and a list without one must not pass for "no warnings".
+ * Said wherever the kinds are listed. Only the events above are asked for, so a blizzard warning
+ * never shows, and a hurricane warning only as a line on the coast with the cone (tropical.ts), and a list without one must not pass for "no warnings".
  * The About text in index.html holds the same sentence.
  */
-export const NOT_SHOWN = 'Hookline does not show watches, or winter, high wind, tropical, coastal and most marine warnings, among others. Look those up at weather.gov.'
+export const NOT_SHOWN = 'Hookline does not show watches, or winter, high wind, tropical, coastal and most marine warnings, among others. Look those up at weather.gov. While a storm is active, hurricane and tropical storm watches and warnings are drawn along the coast, with Hurricanes under Layers.'
 export const rankOf = (kind: AlertKind): number => ALERT_KINDS.findIndex((k) => k.kind === kind)
 export const colorOf = (kind: AlertKind): string => ALERT_KINDS[rankOf(kind)]!.color
 

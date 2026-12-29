@@ -11,6 +11,8 @@
     <div id="notices">
       <p role="status" data-testid="notice" hidden></p>
       <p role="status" data-testid="alert-notice" data-level="alarm" hidden></p>
+      <p role="status" data-testid="tropical-notice" hidden></p>
+      <p role="status" data-testid="buoy-notice" hidden></p>
       <p role="status" data-testid="storm-notice" data-level="alarm" hidden></p>
       <p role="status" data-testid="sky-notice" hidden></p>
       <p role="status" data-testid="map-notice" hidden></p>
@@ -19,6 +21,8 @@
     <aside id="storms" class="panel" aria-label="Storms" data-testid="storms" hidden></aside>
     <aside id="alerts" class="panel" aria-label="Warnings" data-testid="alerts" hidden></aside>
     <aside id="colors" class="panel" aria-label="Colors" data-testid="colors" hidden></aside>
+    <aside id="hurricanes" class="panel" aria-label="Hurricanes" data-testid="hurricanes" hidden></aside>
+    <aside id="buoy-panel" class="panel" aria-label="Buoy" data-testid="buoy-panel" hidden></aside>
     <nav id="bar" aria-label="Controls">
       <button id="product-open" data-testid="product-open" popovertarget="product-pop" title="Keys 1 to 6 choose the first six products"><span></span></button>
       <button id="tilt-open" data-testid="tilt-open" popovertarget="tilts" title="The [ and ] keys look lower or higher"><span></span></button>
@@ -112,7 +116,9 @@
       <p>Hail and rotation maps: NOAA/NSSL MRMS. They are estimates from many radars, and a few minutes old.</p>
       <p>Satellite pictures and lightning: NOAA GOES-19 and GOES-18, through the NOAA Open Data Dissemination program. The colors are Hookline's own. High clouds appear shifted to the side, so they do not line up exactly with the radar.</p>
       <p>Velocity without wrapped values, wind inside storms, azimuthal shear, composite reflectivity and possible debris are Hookline's own estimates. They are not official, and they can be wrong.</p>
-      <p data-testid="about-warnings">Warnings: NOAA National Weather Service. New ones can take several minutes to appear. Hookline shows only these kinds: tornado, extreme wind, severe thunderstorm, flash flood, snow squall, dust storm, special marine, special statement (only those with an outline), and river and area flood. Hookline does not show watches, or winter, high wind, tropical, coastal and most marine warnings, among others. Look those up at weather.gov.</p>
+      <p data-testid="about-warnings">Warnings: NOAA National Weather Service. New ones can take several minutes to appear. Hookline shows only these kinds: tornado, extreme wind, severe thunderstorm, flash flood, snow squall, dust storm, special marine, special statement (only those with an outline), and river and area flood. Hookline does not show watches, or winter, high wind, tropical, coastal and most marine warnings, among others. Look those up at weather.gov. While a storm is active, hurricane and tropical storm watches and warnings are drawn along the coast, with Hurricanes under Layers.</p>
+      <p data-testid="about-tropical">Hurricanes: NOAA National Hurricane Center and Central Pacific Hurricane Center. The cone, the track, the forecast points and the coastal watches and warnings are theirs, drawn as they publish them. The colors of the points are Hookline's own. Storm surge watches and warnings are not shown. For everything official see hurricanes.gov.</p>
+      <p data-testid="about-buoys">Buoys and coastal stations: NOAA National Data Buoy Center, which also passes on the stations of others and names their owners. The readings are the newest it has, and each says when it was measured. They can be wrong or missing.</p>
       <p>Map: OpenFreeMap, OpenMapTiles and OpenStreetMap contributors. The design is Dark Matter by CARTO, Stamen and OpenMapTiles (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>), with some colors changed. Drawn with MapLibre.</p>
       <h2>Who made it</h2>
       <p>Made by the Hookline authors. Free to use under the MIT License. The parts by other people are listed in THIRD_PARTY_LICENSES.md.</p>

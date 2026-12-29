@@ -62,6 +62,9 @@ dust storm and marine warnings, special statements. Storm tracks with 15-minute 
 mesocyclones, tornado signatures. Loops up to 80 scans. Cursor readout. Live sweeps, airport radars,
 storm-relative velocity, composite, KDP, precipitation type, rain totals, VIL, echo tops, MRMS hail and
 rotation maps, GOES-East and GOES-West pictures, GOES lightning, and up to 8 maps.
+Hurricane cones, tracks, forecast points and coastal watches and warnings from the National Hurricane Center.
+Storm surge watches, wind fields and the seven-day outlook are not in yet.
+Live readings of buoys and coastal stations from the National Data Buoy Center.
 
 **Free, and planned above.**
 - Radar: storm-relative velocity, composite, KDP, both hydrometeor classes, rain or snow

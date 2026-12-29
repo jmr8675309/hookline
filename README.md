@@ -34,6 +34,8 @@ https://github.com/user-attachments/assets/ba7028dd-dc00-4bf3-834f-8c01d367bee9
 | **Satellite** | GOES infrared, water vapor and visible, under any radar product. |
 | **Lightning** | Flashes seen by the GOES satellites in the last 15 minutes. |
 | **Warnings** | National Weather Service warnings on the map, with their full text. |
+| **Hurricanes** | Cones, tracks and coastal watches and warnings from the National Hurricane Center, while a storm is active. Under Layers. |
+| **Buoys** | Live wind, waves, water temperature and pressure from NOAA's buoys and coastal stations. Under Layers. |
 | **Storms** | Tracks, hail and rotation, as found by the radar's own software. |
 | **Loops** | 10 to 80 scans. Shorter with several maps. |
 | **Two views** | *Simple*, in plain words, for people new to radar. *Full*, with everything. |
@@ -123,6 +125,8 @@ Weather Service or any other radar app.
 - **Hail and rotation maps:** NOAA/NSSL MRMS.
 - **Satellite pictures and lightning:** NOAA GOES-19 and GOES-18, through the NOAA Open Data Dissemination program.
 - **Warnings:** NOAA National Weather Service.
+- **Hurricanes:** NOAA National Hurricane Center and Central Pacific Hurricane Center.
+- **Buoys and coastal stations:** NOAA National Data Buoy Center and the owners it names.
 - **Map:** OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.
 
 ### Good to know

@@ -11,12 +11,14 @@ const CHOICES = [null, 'IR', 'VAPOR', 'VISIBLE'] as const satisfies readonly (Sa
 export interface LayersDeps {
   satellite(band: SatelliteBand | null): void
   lightning(on: boolean): void
+  tropical(on: boolean): void
+  buoys(on: boolean): void
   /** The colors that a satellite picture has now. Left out: the ones Hookline starts with. */
   palette?: (band: SatelliteBand) => Palette
 }
 
 /** What lies beneath the radar on every map, and what goes on top. Call the result again when the satellite colors change. */
-export function createLayersMenu({ satellite, lightning, palette = (band) => SATELLITE_PALETTES[band] }: LayersDeps): (view: ViewSettings) => void {
+export function createLayersMenu({ satellite, lightning, tropical, buoys, palette = (band) => SATELLITE_PALETTES[band] }: LayersDeps): (view: ViewSettings) => void {
   const menu = document.querySelector<HTMLElement>('#layers')!
   const group = (title: string, ...buttons: HTMLElement[]) => {
     const box = make('div')
@@ -35,13 +37,30 @@ export function createLayersMenu({ satellite, lightning, palette = (band) => SAT
   const help = make('p', '', 'satellite-help')
   const flashes = make('button', 'Lightning', 'lightning')
   const flashHelp = make('p', `${FLASH_HELP} Each mark stays for ${FLASH_MINUTES} minutes.`)
-  menu.append(group('Satellite, beneath the radar', ...bands.map((b) => b.button)), scale, help, group('On top', flashes), flashHelp)
+  const hurricanes = make('button', 'Hurricanes', 'tropical')
+  /** What there is now. The hurricane panel writes it. */
+  const now = make('div', '', 'tropical-now')
+  const stations = make('button', 'Buoys', 'buoys')
+  /** The buoy panel writes it. */
+  const readings = make('p', '', 'buoys-now')
+  menu.append(group('Satellite, beneath the radar', ...bands.map((b) => b.button)), scale, help, group('On top', flashes, flashHelp, hurricanes, now, stations, readings))
+
+  // Each of these is on or off by itself, unlike the satellite pictures, of which there is one at a time.
+  for (const button of [flashes, hurricanes, stations]) button.classList.add('switch')
 
   let isOn = false
+  let withHurricanes = false
+  let withBuoys = false
   flashes.addEventListener('click', () => lightning(!isOn))
+  hurricanes.addEventListener('click', () => tropical(!withHurricanes))
+  stations.addEventListener('click', () => buoys(!withBuoys))
 
   return (view) => {
     isOn = view.lightning
+    withHurricanes = view.tropical
+    hurricanes.setAttribute('aria-pressed', String(withHurricanes))
+    withBuoys = view.buoys
+    stations.setAttribute('aria-pressed', String(withBuoys))
     for (const { band, button } of bands) {
       button.textContent = band ? BANDS[band][view.simple ? 'plain' : 'name'] : 'Off'
       button.setAttribute('aria-pressed', String(band === view.satellite))

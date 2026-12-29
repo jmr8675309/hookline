@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { readJson, updateJson } from '../src/main/store'
 import { parseView } from '../src/main/view-settings'
 
-const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true, utc: true, units: { speed: 'kt', distance: 'nmi' } }
+const good = { simple: false, panes: 4, products: ['REF', 'SRV', 'MESH', 'KDP'], satellite: 'IR', lightning: true, tropical: false, buoys: true, utc: true, units: { speed: 'kt', distance: 'nmi' } }
 
 describe('parseView', () => {
   it('accepts what the page saves, and drops anything besides', () => {
@@ -35,12 +35,22 @@ describe('parseView', () => {
     expect(parseView({ ...good, units: { speed: 'kt', distance: 'km', height: 'm' } })!.units).toEqual({ speed: 'kt', distance: 'km' })
   })
 
+  it('accepts a view that was saved before there were hurricanes, and shows them', () => {
+    const { tropical, ...old } = good
+    expect(parseView(old)).toEqual({ ...old, tropical: true })
+  })
+
+  it('accepts a view that was saved before there were buoys, and leaves them off', () => {
+    const { buoys, ...old } = good
+    expect(parseView(old)).toEqual({ ...old, buoys: false })
+  })
+
   it('gives null for anything else', () => {
     const gap = ['REF', 'VEL']
     delete gap[0]
     const bad: unknown[] = [
       null, undefined, 7, 'view', [], {}, { ...good, simple: 1 }, { ...good, simple: undefined }, { ...good, panes: 3 }, { ...good, panes: '4' }, { ...good, panes: 0 },
-      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, utc: 'yes' }, { ...good, utc: 1 }, { ...good, utc: null },
+      { ...good, products: 'REF' }, { ...good, satellite: 'XRAY' }, { ...good, lightning: 'yes' }, { ...good, tropical: 'yes' }, { ...good, tropical: null }, { ...good, buoys: 1 }, { ...good, utc: 'yes' }, { ...good, utc: 1 }, { ...good, utc: null },
       { ...good, units: null }, { ...good, units: 'kt' }, { ...good, units: {} }, { ...good, units: { speed: 'kt' } }, { ...good, units: { speed: 'km/h', distance: 'km' } }, { ...good, units: { speed: 'kt', distance: 'ft' } }, { ...good, units: { speed: 'constructor', distance: 'mi' } }, { ...good, products: { 0: 'REF' } }, { ...good, products: ['NOPE'] }, { ...good, products: ['ref'] }, { ...good, products: [null] },
       { ...good, products: Array(9).fill('REF') }, { ...good, products: gap }, { ...good, products: ['constructor'] },
     ]

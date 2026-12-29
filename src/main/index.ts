@@ -21,6 +21,7 @@ import { cacheUse, clearCache, fetchScan, keysUpTo, latestKey, trimCache, type L
 import { fetchMovements, fetchProduct, latestProduct } from './feeds/level3'
 import { LiveFeed, fetchPiece, listFolders, listPieces } from './feeds/live'
 import { fetchGrid, inWorker } from './feeds/mrms'
+import { fetchForecast, fetchStormList } from './feeds/nhc'
 import { fetchOfficial } from './feeds/official'
 import { loadSites } from './feeds/stations'
 import createGridWorker from './grid-worker?nodeWorker'
@@ -37,6 +38,9 @@ import { inWorkers } from './feeds/ranges'
 import { RadarService } from './radar-service'
 import { readJson, readJsonSurely, settled, updateJson, writeJson } from './store'
 import { StormService } from './storm-service'
+import { BuoyService } from './buoy-service'
+import { fetchHour, fetchNewest, fetchStations } from './feeds/ndbc'
+import { TropicalService } from './tropical-service'
 import { isBand, parseView } from './view-settings'
 
 const ORIGIN = 'app://hookline'
@@ -183,6 +187,23 @@ const alerts = new AlertService({
   fetch: (url, init) => fetch(url, init),
   clocks: awake,
   emit: (status) => tell('alerts:status', status),
+  after,
+})
+const tropical = new TropicalService({
+  list: (signal) => fetchStormList({ signal }),
+  forecast: (file, signal) => fetchForecast(file, { signal }),
+  nowMs: () => clock.now(),
+  clocks: awake,
+  emit: (status) => tell('tropical:status', status),
+  after,
+})
+const buoys = new BuoyService({
+  newest: (signal) => fetchNewest({ signal }),
+  hour: (hour, signal) => fetchHour(hour, { signal }),
+  stations: (signal) => fetchStations({ signal }),
+  nowMs: () => clock.now(),
+  clocks: awake,
+  emit: (status) => tell('buoys:status', status),
   after,
 })
 const storms = new StormService({
@@ -363,7 +384,7 @@ handle('system:info', async (): Promise<SystemInfo> => {
 })
 /** After the PC slept or was offline, the feeds have waited long enough. */
 const lookNow = () => {
-  for (const service of [radar, live, alerts, storms]) service.refresh()
+  for (const service of [radar, live, alerts, storms, tropical, buoys]) service.refresh()
 }
 // Only the page hears that the connection is back.
 handle('net:online', async () => lookNow())
@@ -371,6 +392,8 @@ handle('net:online', async () => lookNow())
 let closeNow: (() => void) | null = null
 handle('page:saved', async () => closeNow?.())
 handle('alerts:watch', async () => alerts.start())
+handle('tropical:watch', async (on: unknown) => (on === true ? tropical.start() : tropical.stop()))
+handle('buoys:watch', async (on: unknown) => (on === true ? buoys.start() : buoys.stop()))
 const isWhen = (at: unknown): at is number | null => at === null || Number.isFinite(at)
 /** An answer for the site before must never pass for one of this site. */
 const isChosen = (site: unknown): site is string => isSiteId(site) && site === chosen
@@ -432,7 +455,7 @@ function openWindow(place: WindowPlace | null): void {
   win.on('maximize', placeChanged)
   win.on('unmaximize', placeChanged)
   win.on('closed', () => {
-    for (const service of [...services, alerts]) service.stop()
+    for (const service of [...services, alerts, tropical, buoys]) service.stop()
     chosen = null
     page = null
   })

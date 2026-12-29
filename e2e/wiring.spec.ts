@@ -285,10 +285,37 @@ test('a scan that is still being made appears circle by circle, with every produ
   await app.close()
 })
 
+test('the switches of hurricanes and buoys work apart from each other, and stay as they were after a restart', async () => {
+  const profile = await freshProfile()
+  const are = async (page: Page, hurricanes: boolean, buoys: boolean) => {
+    await expect(page.getByTestId('tropical')).toHaveAttribute('aria-pressed', String(hurricanes))
+    await expect(page.getByTestId('buoys')).toHaveAttribute('aria-pressed', String(buoys))
+  }
+  const first = await launch(profile)
+  await first.page.getByTestId('layers-open').click()
+  await are(first.page, true, false)
+  await first.page.getByTestId('tropical').click()
+  await are(first.page, false, false)
+  await first.page.getByTestId('buoys').click()
+  await are(first.page, false, true)
+  await first.app.close()
+  const second = await launch(profile)
+  await second.page.getByTestId('layers-open').click()
+  await are(second.page, false, true)
+  await second.page.getByTestId('buoys').click()
+  await second.page.getByTestId('tropical').click()
+  await are(second.page, true, false)
+  await second.app.close()
+  const third = await launch(profile)
+  await third.page.getByTestId('layers-open').click()
+  await are(third.page, true, false)
+  await third.app.close()
+})
+
 test('the view is saved beside the site, and refused when it is not a view', async () => {
   const profile = await freshProfile()
   const { app, page } = await launch(profile)
-  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true, utc: false, units: { speed: 'kt', distance: 'km' } }
+  const view = { simple: true, panes: 8, products: ['REF', 'SRV', 'MESH'], satellite: 'IR', lightning: true, tropical: false, buoys: true, utc: false, units: { speed: 'kt', distance: 'km' } }
   const r = await page.evaluate(async (view) => {
     const { hookline } = window as any
     const refused = (p: Promise<unknown>) => p.then(() => false, () => true)

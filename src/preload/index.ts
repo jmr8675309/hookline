@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AlertStatus, HooklineApi, RadarStatus, StormStatus } from '../shared/api'
+import type { AlertStatus, BuoyStatus, HooklineApi, RadarStatus, StormStatus, TropicalStatus } from '../shared/api'
 
 const listen = <T>(channel: string) => (listener: (status: T) => void) => {
   const relay = (_event: IpcRendererEvent, status: T) => listener(status)
@@ -29,6 +29,10 @@ const api: HooklineApi = {
   getFlashes: (site, atMs) => ipcRenderer.invoke('sky:flashes', site, atMs),
   watchAlerts: () => ipcRenderer.invoke('alerts:watch'),
   onAlerts: listen<AlertStatus>('alerts:status'),
+  watchTropical: (on) => ipcRenderer.invoke('tropical:watch', on),
+  onTropical: listen<TropicalStatus>('tropical:status'),
+  watchBuoys: (on) => ipcRenderer.invoke('buoys:watch', on),
+  onBuoys: listen<BuoyStatus>('buoys:status'),
   onStorms: listen<StormStatus>('storms:status'),
   onStatus: listen<RadarStatus>('radar:status'),
   connectionBack: () => ipcRenderer.invoke('net:online'),
