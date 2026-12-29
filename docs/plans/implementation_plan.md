@@ -12,11 +12,11 @@ work are in `CLAUDE.md`, the license is MIT, and the disclaimer is in `DISCLAIME
 Every copy of the app has to carry `LICENSE`, `DISCLAIMER.md`, `THIRD_PARTY_LICENSES.md` and
 Electron's `LICENSES.chromium.html` (phase 11).
 
-## Where things stand (December 25, 2026, evening)
+## Where things stand (December 28, 2026)
 
 - Version 0.1.0 is out for Windows, Apple-chip Macs and Intel Macs, at
-  <https://github.com/jmr8675309/hookline/releases>. A tag such as `v0.2.0` builds, tests and releases the next
-  one. It needs the same version in `package.json` and notes in `docs/releases/0.2.0.md` (a draft is there).
+  <https://github.com/jmr8675309/hookline/releases>. A tag such as `v0.3.0` builds, tests and releases the next
+  one. It needs the same version in `package.json` and notes in `docs/releases/0.3.0.md`.
 - **The branch `review-and-colors`** holds an outside review of 0.1.0 and the fixes that followed: `docs/review.md`.
   It adds the Colors panel, legends with values, time zones and UTC, units, a storm table, a choice of storm
   movement, radar search, loop speed, settings that are kept, and about fifty smaller fixes. It was pushed on
@@ -33,7 +33,8 @@ Electron's `LICENSES.chromium.html` (phase 11).
 - The Windows installer was not run by the review.
 - Found and not fixed: Hookline's own unfolded velocity differs from the radar's own at long range in up to
   about 2 of 100 gates (`node scripts/check-accuracy.ts` reports it).
-- Version 0.2.0 came out on December 25, 2026. Next: the large items L1 to L4 of `docs/review.md`, and phase 4.
+- Version 0.2.0 came out on December 25, 2026. Version 0.3.0 adds hurricane cones and live buoys, each with its own
+  switch. The cones were tested on past storms only, because none was active. Next: the large items L1 to L4 of `docs/review.md`, and phase 4.
 
 ## Phases
 
